@@ -865,7 +865,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	self.resultLabel.Text = if result
 		then `Brewed {result.name} ×{result.doses}  ·  {string.rep("★", result.stars)} {result.label}  ·  {result.seconds}s (par {result.parSeconds}s)`
 		else "Practice ingredients are restocked for each brew"
-	self.dosesLabel.Text = `Potions brewed this session: {snap.totalDoses} doses`
+	self.dosesLabel.Text = `Potions brewed: {snap.totalDoses} doses`
 
 	-- Recipe bar + meters. The bar stays up (showing the hint) while a finished
 	-- potion waits to be collected.

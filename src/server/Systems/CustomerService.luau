@@ -1,0 +1,612 @@
+--!strict
+-- Grey-box customers who buy potions. Server-owned: it spawns customers at
+-- map spots, gives each a readable request, and decides every sale. Players
+-- sell through the ProximityPrompt on a customer; the server re-checks who,
+-- where and how often, then takes the FRONT potion of the satchel (FIFO).
+-- Any player can serve any customer; the first valid sale wins and the
+-- customer is marked served before anything else can happen.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
+local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
+local SaleRules = require(ReplicatedStorage.Shared.Selling.SaleRules)
+local SellTypes = require(ReplicatedStorage.Shared.Selling.SellTypes)
+
+local DataService = require(script.Parent.DataService)
+local DayCycleService = require(script.Parent.DayCycleService)
+local InventoryService = require(script.Parent.InventoryService)
+local Network = require(script.Parent.Network)
+local PotionService = require(script.Parent.PotionService)
+local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
+
+type CustomerType = SellTypes.CustomerType
+type CustomerState = "waiting" | "served" | "leaving"
+
+type Spot = {
+	id: string,
+	marker: BasePart,
+	occupied: boolean,
+	freeAt: number, -- os.clock() when the spot can take a new customer
+	markerTransparency: number, -- restored when the customer leaves
+}
+
+type Customer = {
+	id: number,
+	spot: Spot,
+	customerType: CustomerType,
+	request: SellTypes.Request,
+	state: CustomerState,
+	leavesAt: number, -- os.clock() when patience runs out
+	model: Model,
+	body: BasePart,
+	speech: TextLabel,
+}
+
+local CustomerService = {}
+
+local SELL = Config.Selling
+local TYPES: { CustomerType } = SELL.Types :: any
+local PRICE_RULES: SellTypes.PriceRules = {
+	BasePrice = SELL.BasePrice,
+	QualityBase = SELL.QualityBase,
+	QualityBonusAtMax = SELL.QualityBonusAtMax,
+	MaxGoldPerSale = SELL.MaxGoldPerSale,
+}
+local MAX_VERTICAL_REACH = 8
+local GREY = Color3.fromRGB(163, 162, 165)
+
+local rng = Random.new()
+local spots: { Spot } = {}
+local customers: { [number]: Customer } = {}
+local nextId = 0
+local nextSpawnAt = 0
+local folder: Folder
+local stateRemote: RemoteEvent
+local recipeIds: { string } = {}
+
+-- Ingredient rewards given per player in the current in-game day.
+local ingredientDay: { [Player]: { day: number, count: number } } = {}
+
+-- Helpers ------------------------------------------------------------------------
+
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function potionName(recipeId: string): string
+	local recipe = Recipes.byId[recipeId]
+	return if recipe then recipe.name else "?"
+end
+
+-- A potion's colour is its last ingredient's colour (matches the brew).
+local function potionColor(recipeId: string): Color3
+	local recipe = Recipes.byId[recipeId]
+	local lastStep = recipe and recipe.steps[#recipe.steps]
+	local ingredient = lastStep and Ingredients.byId[lastStep.ingredientId]
+	return if ingredient then ingredient.color else GREY
+end
+
+local function sendState(player: Player)
+	if player.Parent ~= Players then
+		return
+	end
+	local view: SellTypes.SellView = {
+		coins = DataService.getCoins(player),
+		front = PotionService.satchel(player)[1],
+		ready = PotionService.isReady(player),
+	}
+	stateRemote:FireClient(player, "state", view)
+end
+
+local function toast(player: Player, text: string, tone: SellTypes.ToastTone)
+	stateRemote:FireClient(player, "toast", text, tone)
+end
+
+-- Spots ----------------------------------------------------------------------------
+
+local function addSpot(marker: BasePart, id: string)
+	for _, spot in spots do
+		if spot.marker == marker then
+			return
+		end
+	end
+	table.insert(spots, {
+		id = id,
+		marker = marker,
+		occupied = false,
+		freeAt = 0,
+		markerTransparency = marker.Transparency,
+	})
+end
+
+local function collectSpots()
+	for i, instance in CollectionService:GetTagged(SELL.SpotTag) do
+		if instance:IsA("BasePart") then
+			local spotId = instance:GetAttribute("SpotId")
+			addSpot(instance, if typeof(spotId) == "string" then spotId else `map{i}`)
+		end
+	end
+	CollectionService:GetInstanceAddedSignal(SELL.SpotTag):Connect(function(instance: Instance)
+		if instance:IsA("BasePart") then
+			local spotId = instance:GetAttribute("SpotId")
+			addSpot(instance, if typeof(spotId) == "string" then spotId else instance:GetFullName())
+		end
+	end)
+	if #spots > 0 then
+		return
+	end
+	-- No map markers: make plain fallback markers from Config so they can be moved.
+	local markers = Instance.new("Folder")
+	markers.Name = "CustomerSpots"
+	for i, position in SELL.FallbackSpots do
+		local marker = Instance.new("Part")
+		marker.Name = `CustomerSpot{i}`
+		marker.Anchored = true
+		marker.CanCollide = false
+		marker.CanQuery = false
+		marker.Size = Vector3.new(4, 0.2, 4)
+		marker.Position = position + Vector3.new(0, 0.1, 0)
+		marker.Color = Color3.fromRGB(120, 110, 100)
+		marker.Material = Enum.Material.SmoothPlastic
+		marker:SetAttribute("SpotId", `fallback{i}`)
+		marker.Parent = markers
+		addSpot(marker, `fallback{i}`)
+	end
+	markers.Parent = Workspace
+end
+
+local function freeSpot(now: number): Spot?
+	local free: { Spot } = {}
+	for _, spot in spots do
+		if not spot.occupied and now >= spot.freeAt and spot.marker.Parent ~= nil then
+			table.insert(free, spot)
+		end
+	end
+	if #free == 0 then
+		return nil
+	end
+	return free[rng:NextInteger(1, #free)]
+end
+
+-- Customer model ------------------------------------------------------------------
+
+local function part(model: Model, name: string, size: Vector3, cframe: CFrame, color: Color3): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.Size = size
+	p.CFrame = cframe
+	p.Color = color
+	p.Material = Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = model
+	return p
+end
+
+local function textLabel(
+	parent: Instance,
+	name: string,
+	text: string,
+	y: number,
+	height: number
+): TextLabel
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.Text = text
+	l.BackgroundTransparency = 1
+	l.Size = UDim2.new(1, -12, 0, height)
+	l.Position = UDim2.fromOffset(6, y)
+	l.Font = Enum.Font.FredokaOne
+	l.TextScaled = true
+	l.TextColor3 = Color3.fromRGB(255, 248, 232)
+	l.Parent = parent
+	return l
+end
+
+-- The request card above the head: who, which potion, which quality, patience.
+local function buildBillboard(
+	head: BasePart,
+	customerType: CustomerType,
+	request: SellTypes.Request
+): TextLabel
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Request"
+	gui.Size = UDim2.fromOffset(190, 92)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 3.2, 0)
+	gui.MaxDistance = 90
+	gui.LightInfluence = 0
+	gui.ResetOnSpawn = false
+	gui.Adornee = head
+
+	local card = Instance.new("Frame")
+	card.Name = "Card"
+	card.Size = UDim2.fromScale(1, 1)
+	card.BackgroundColor3 = Color3.fromRGB(60, 43, 58)
+	card.BackgroundTransparency = 0.1
+	card.BorderSizePixel = 0
+	card.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = card
+	local outline = Instance.new("UIStroke")
+	outline.Name = "Outline"
+	outline.Color = customerType.hat or Color3.fromRGB(200, 155, 83)
+	outline.Thickness = 2
+	outline.Parent = card
+
+	local who = textLabel(card, "Who", customerType.name, 4, 18)
+	who.TextColor3 = customerType.hat or Color3.fromRGB(220, 205, 180)
+
+	local swatch = Instance.new("Frame")
+	swatch.Name = "Swatch"
+	swatch.Size = UDim2.fromOffset(22, 22)
+	swatch.Position = UDim2.fromOffset(8, 25)
+	swatch.BackgroundColor3 = potionColor(request.recipeId)
+	swatch.BorderSizePixel = 0
+	swatch.Parent = card
+	local round = Instance.new("UICorner")
+	round.CornerRadius = UDim.new(1, 0)
+	round.Parent = swatch
+
+	local want = textLabel(card, "Want", potionName(request.recipeId), 24, 24)
+	want.Size = UDim2.new(1, -44, 0, 24)
+	want.Position = UDim2.fromOffset(36, 24)
+	want.TextXAlignment = Enum.TextXAlignment.Left
+
+	local wish = textLabel(
+		card,
+		"Wish",
+		SaleRules.wishText(request.minQuality, Config.Brewing.QualityBands),
+		50,
+		18
+	)
+	wish.TextColor3 = Color3.fromRGB(245, 215, 120)
+	wish.Font = Enum.Font.GothamMedium
+
+	-- Patience bar: the client animates Fill from the customer's LeavesAt attribute.
+	local track = Instance.new("Frame")
+	track.Name = "Patience"
+	track.Size = UDim2.new(1, -16, 0, 8)
+	track.Position = UDim2.fromOffset(8, 76)
+	track.BackgroundColor3 = Color3.fromRGB(37, 29, 36)
+	track.BorderSizePixel = 0
+	track.Parent = card
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = Color3.fromRGB(143, 196, 94)
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	-- Only customers who can give up show a patience bar.
+	if not customerType.leavesWhenImpatient then
+		track.Visible = false
+		gui.Size = UDim2.fromOffset(190, 78)
+	end
+
+	-- Speech line (thanks / grumble), hidden until the customer leaves.
+	local speech = textLabel(gui, "Speech", "", -30, 26)
+	speech.Size = UDim2.new(1, 0, 0, 26)
+	speech.Position = UDim2.fromOffset(0, -30)
+	speech.TextStrokeTransparency = 0.3
+	speech.Visible = false
+
+	gui.Parent = head
+	return speech
+end
+
+local function buildModel(
+	spot: Spot,
+	customerType: CustomerType,
+	request: SellTypes.Request,
+	id: number
+): (Model, BasePart, TextLabel)
+	local marker = spot.marker
+	local ground = marker.Position - Vector3.new(0, marker.Size.Y / 2, 0)
+	-- Face the hub centre so the request card reads from the market.
+	local toHub = Config.Camps.HubCenter - ground
+	local flat = Vector3.new(toHub.X, 0, toHub.Z)
+	local facing = if flat.Magnitude > 0.1
+		then CFrame.lookAt(ground, ground + flat)
+		else CFrame.new(ground)
+
+	local model = Instance.new("Model")
+	model.Name = `Customer{id}`
+	local body = part(
+		model,
+		"Body",
+		Vector3.new(2.2, 3.2, 1.4),
+		facing * CFrame.new(0, 1.6, 0),
+		customerType.color
+	)
+	local head =
+		part(model, "Head", Vector3.new(1.7, 1.7, 1.7), facing * CFrame.new(0, 4.05, 0), GREY)
+	head.Shape = Enum.PartType.Ball
+	if customerType.hat then
+		local hat = part(
+			model,
+			"Hat",
+			Vector3.new(1.9, 0.5, 1.9),
+			facing * CFrame.new(0, 4.95, 0),
+			customerType.hat
+		)
+		hat.Shape = Enum.PartType.Cylinder
+		hat.CFrame = hat.CFrame * CFrame.Angles(0, 0, math.rad(90))
+	end
+	model.PrimaryPart = body
+	model:SetAttribute("CustomerType", customerType.id)
+	model:SetAttribute("RecipeId", request.recipeId)
+	model:SetAttribute("MinQuality", request.minQuality)
+	model:SetAttribute("State", "waiting")
+	local speech = buildBillboard(head, customerType, request)
+	return model, body, speech
+end
+
+-- Lifecycle ----------------------------------------------------------------------
+
+local function leave(customer: Customer, text: string)
+	if customer.state == "leaving" then
+		return
+	end
+	if customer.state ~= "served" then
+		customer.state = "leaving"
+	end
+	customer.model:SetAttribute("State", customer.state)
+	local prompt = customer.body:FindFirstChildOfClass("ProximityPrompt")
+	if prompt then
+		prompt.Enabled = false
+	end
+	customer.speech.Text = text
+	customer.speech.Visible = true
+	task.delay(SELL.LeaveDelaySeconds, function()
+		customers[customer.id] = nil
+		customer.spot.occupied = false
+		customer.spot.marker.Transparency = customer.spot.markerTransparency
+		customer.spot.freeAt = os.clock() + SELL.SpotCooldownSeconds
+		customer.model:Destroy()
+	end)
+end
+
+local function ingredientAllowed(player: Player): boolean
+	local _, day = DayCycleService.now()
+	local record = ingredientDay[player]
+	if not record or record.day ~= day then
+		record = { day = day, count = 0 }
+		ingredientDay[player] = record
+	end
+	if record.count >= SELL.MaxIngredientRewardsPerDay then
+		return false
+	end
+	record.count += 1
+	return true
+end
+
+local function refusalText(
+	customer: Customer,
+	front: SellTypes.PotionItem,
+	refusal: SellTypes.Refusal?
+): string
+	if refusal == "wrongPotion" then
+		return `They want {potionName(customer.request.recipeId)}. Your next potion is {potionName(
+			front.recipeId
+		)}.`
+	end
+	return "They won't take that potion."
+end
+
+-- The whole sale. Runs without yielding, so two players can't both win it.
+local function trySell(player: Player, customer: Customer)
+	if customer.state ~= "waiting" or customers[customer.id] ~= customer then
+		return
+	end
+	if not RateLimiter.allow(player, "sell", SELL.SellRate, SELL.SellBurst) then
+		return
+	end
+	local root = rootOf(player)
+	if not root then
+		return
+	end
+	local delta = root.Position - customer.body.Position
+	if
+		Vector2.new(delta.X, delta.Z).Magnitude > SELL.InteractRange + 1
+		or math.abs(delta.Y) > MAX_VERTICAL_REACH
+	then
+		return
+	end
+	if not PotionService.isReady(player) then
+		toast(player, "Your potions are still loading.", "info")
+		return
+	end
+	local front = PotionService.satchel(player)[1]
+	if not front then
+		toast(player, "Your satchel is empty. Fill it at a potion dispenser.", "info")
+		return
+	end
+
+	local outcome = SaleRules.evaluate(
+		customer.customerType,
+		customer.request,
+		front,
+		PRICE_RULES,
+		rng:NextNumber(),
+		rng:NextNumber()
+	)
+	if not outcome.accepted then
+		toast(player, refusalText(customer, front, outcome.refusal), "bad")
+		return
+	end
+
+	-- Claim the customer first, then take the potion.
+	customer.state = "served"
+	local sold = PotionService.popFront(player)
+	if not sold or sold.recipeId ~= front.recipeId or sold.quality ~= front.quality then
+		-- The satchel changed under us; should not happen (no yields). Undo the claim.
+		warn(`[Selling] satchel front changed during sale for {player.Name}`)
+		customer.state = "waiting"
+		sendState(player)
+		return
+	end
+
+	local gold = outcome.gold
+	if not DataService.addCoins(player, gold) then
+		warn(`[Selling] could not add {gold} coins for {player.Name}`)
+	end
+	local reward = `+{gold} coins`
+	local ingredientId = outcome.ingredientId
+	if ingredientId and Ingredients.byId[ingredientId] and ingredientAllowed(player) then
+		InventoryService.give(player, ingredientId, 1)
+		reward ..= ` and 1 {Ingredients.byId[ingredientId].name}`
+	end
+
+	local lead = if outcome.match == "perfect"
+		then "Perfect!"
+		else "Sold! (Below the quality they hoped for.)"
+	toast(player, `{lead} {reward}`, if outcome.match == "perfect" then "good" else "info")
+	leave(customer, if outcome.match == "perfect" then "Thank you!" else "Hmm, thanks.")
+	sendState(player)
+end
+
+local function spawnCustomer(now: number)
+	local spot = freeSpot(now)
+	if not spot or #recipeIds == 0 then
+		return
+	end
+	local customerType = SaleRules.pickType(TYPES, rng:NextNumber())
+	local request =
+		SaleRules.makeRequest(customerType, recipeIds, rng:NextNumber(), rng:NextNumber())
+	nextId += 1
+	local id = nextId
+	local model, body, speech = buildModel(spot, customerType, request, id)
+	local customer: Customer = {
+		id = id,
+		spot = spot,
+		customerType = customerType,
+		request = request,
+		state = "waiting",
+		leavesAt = if customerType.leavesWhenImpatient
+			then now + customerType.patience
+			else math.huge,
+		model = model,
+		body = body,
+		speech = speech,
+	}
+	if customerType.leavesWhenImpatient then
+		model:SetAttribute("LeavesAt", Workspace:GetServerTimeNow() + customerType.patience)
+		model:SetAttribute("Patience", customerType.patience)
+	end
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "Sell"
+	prompt.ActionText = "Sell"
+	prompt.ObjectText = customerType.name
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = SELL.InteractRange
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = body
+	prompt.Triggered:Connect(function(who: Player)
+		trySell(who, customer)
+	end)
+
+	spot.occupied = true
+	-- The map's stand-in box is hidden while a real customer stands there.
+	spot.marker.Transparency = 1
+	customers[id] = customer
+	model.Parent = folder
+end
+
+local function countWaiting(): number
+	local n = 0
+	for _, customer in customers do
+		if customer.state == "waiting" then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function tick()
+	local now = os.clock()
+	for _, customer in customers do
+		if customer.state == "waiting" and now >= customer.leavesAt then
+			leave(customer, "Too slow!")
+		end
+	end
+	if now >= nextSpawnAt and countWaiting() < SELL.MaxCustomers then
+		spawnCustomer(now)
+		local range = SELL.SpawnEverySeconds
+		nextSpawnAt = now + rng:NextNumber(range[1], range[2])
+	end
+end
+
+function CustomerService.init()
+	stateRemote = Network.get("SellState")
+	for _, recipe in Recipes.list do
+		if SELL.BasePrice[recipe.id] then
+			table.insert(recipeIds, recipe.id)
+		else
+			warn(`[Selling] no BasePrice for {recipe.id}; customers won't ask for it`)
+		end
+	end
+	local ratio = SaleRules.ingredientLoopRatio(TYPES, Recipes.list)
+	if ratio >= 1 then
+		warn(
+			`[Selling] ingredient rewards can return {ratio} ingredients per ingredient brewed; `
+				.. "lower ingredientChance (MaxIngredientRewardsPerDay still caps it)"
+		)
+	end
+	Players.PlayerRemoving:Connect(function(player: Player)
+		ingredientDay[player] = nil
+	end)
+end
+
+function CustomerService.start()
+	PotionService.onChanged(sendState)
+	DataService.onCoinsChanged(function(player: Player, _coins: number)
+		sendState(player)
+	end)
+
+	folder = Instance.new("Folder")
+	folder.Name = "Customers"
+	folder.Parent = Workspace
+
+	-- Wait briefly for the map to tag its spots before falling back.
+	task.wait(2)
+	collectSpots()
+
+	Players.PlayerAdded:Connect(function(player: Player)
+		task.delay(1, sendState, player)
+	end)
+	for _, player in Players:GetPlayers() do
+		sendState(player)
+	end
+
+	for _ = 1, SELL.InitialCustomers do
+		spawnCustomer(os.clock())
+	end
+	nextSpawnAt = os.clock() + SELL.SpawnEverySeconds[1]
+	while true do
+		task.wait(0.5)
+		tick()
+	end
+end
+
+return CustomerService
