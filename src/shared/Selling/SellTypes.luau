@@ -12,10 +12,9 @@ export type CustomerType = {
 	name: string,
 	weight: number,
 	patience: number,
+	leavesWhenImpatient: boolean,
 	priceMultiplier: number,
 	qualityWishes: { number },
-	acceptsOtherPotions: boolean,
-	otherPotionRate: number,
 	ingredientChance: number,
 	ingredientIds: { string },
 	color: Color3,
@@ -28,12 +27,12 @@ export type Request = { recipeId: string, minQuality: number }
 -- Prices and limits from Config.Selling that the pure rules need.
 export type PriceRules = {
 	BasePrice: { [string]: number },
-	QualityFloorFactor: number,
-	BelowPreferenceRate: number,
+	QualityBase: number,
+	QualityBonusAtMax: number,
 	MaxGoldPerSale: number,
 }
 
-export type Match = "perfect" | "lowQuality" | "otherPotion"
+export type Match = "perfect" | "lowQuality"
 export type Refusal = "wrongPotion" | "unknownPotion"
 
 export type SaleOutcome = {

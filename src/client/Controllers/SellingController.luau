@@ -172,9 +172,6 @@ local function matchKind(model: Model): Match
 		end
 		return "yes"
 	end
-	if model:GetAttribute("AcceptsOther") == true then
-		return "partly"
-	end
 	return "no"
 end
 

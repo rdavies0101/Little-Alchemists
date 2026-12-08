@@ -68,29 +68,19 @@ function SaleRules.evaluate(
 		return { accepted = false, refusal = "unknownPotion", gold = 0 }
 	end
 	local exact = potion.recipeId == request.recipeId
-	if not exact and not customerType.acceptsOtherPotions then
+	-- Only exactly the potion asked for ever sells.
+	if not exact then
 		return { accepted = false, refusal = "wrongPotion", gold = 0 }
 	end
 
+	-- Quality adds a bonus above base: QualityBase or lower = base price.
 	local quality = if finite(potion.quality) then math.clamp(potion.quality, 0, 100) else 0
-	local floorFactor = math.clamp(rules.QualityFloorFactor, 0, 1)
-	local qualityFactor = floorFactor + (1 - floorFactor) * quality / 100
-	local meets = quality >= request.minQuality
+	local span = math.max(100 - rules.QualityBase, 1)
+	local above = math.clamp((quality - rules.QualityBase) / span, 0, 1)
+	local qualityFactor = 1 + math.max(rules.QualityBonusAtMax, 0) * above
+	local match: SellTypes.Match = if quality >= request.minQuality then "perfect" else "lowQuality"
 
-	local match: SellTypes.Match
-	local matchFactor: number
-	if not exact then
-		match = "otherPotion"
-		matchFactor = customerType.otherPotionRate
-	elseif meets then
-		match = "perfect"
-		matchFactor = 1
-	else
-		match = "lowQuality"
-		matchFactor = rules.BelowPreferenceRate
-	end
-
-	local raw = base * customerType.priceMultiplier * qualityFactor * matchFactor
+	local raw = base * customerType.priceMultiplier * qualityFactor
 	local gold = if finite(raw) then math.floor(raw + 0.5) else 0
 	gold = math.clamp(gold, 1, math.max(1, math.floor(rules.MaxGoldPerSale)))
 

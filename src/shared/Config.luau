@@ -223,30 +223,34 @@ return table.freeze({
 			moonberry_brew = 18,
 			glowcap_elixir = 30,
 		} :: { [string]: number }),
-		-- Quality scales the price from QualityFloorFactor (quality 0) to 1 (quality 100).
-		QualityFloorFactor = 0.5,
-		-- The right potion but below the customer's quality wish still sells, for less.
-		BelowPreferenceRate = 0.6,
+		-- Quality only ever adds to the price. A potion at QualityBase (the lowest
+		-- quality brewing gives, Config.Brewing.MinQuality) sells at base price; a
+		-- quality-100 potion sells for base * (1 + QualityBonusAtMax), in a straight
+		-- line between. Below a customer's quality wish still sells at that price,
+		-- it just never earns an ingredient reward.
+		QualityBase = 25,
+		QualityBonusAtMax = 1,
 		-- Hard ceiling on gold from one sale, whatever the factors say.
-		MaxGoldPerSale = 120,
+		MaxGoldPerSale = 150,
 		-- Ingredient rewards: at most this many per player per in-game day, so
 		-- selling can never mint ingredients faster than brewing uses them. Each
 		-- type's ingredientChance must stay below 1 / (doses per brew) or the server
 		-- warns on start (SaleRules.ingredientLoopRatio).
 		MaxIngredientRewardsPerDay = 6,
-		-- Customer types. weight = how often they appear. patience = seconds they
-		-- wait. qualityWishes = minimum qualities they may ask for (0 = any).
-		-- acceptsOtherPotions: commoners will take the wrong potion at otherPotionRate.
+		-- Customer types. weight = how often they appear. qualityWishes = minimum
+		-- qualities they may ask for (0 = any). Every customer only buys exactly the
+		-- potion they asked for. leavesWhenImpatient: if true the customer gives up
+		-- after `patience` seconds; off for everyone for now (Rob: customers don't
+		-- drop requests). Intended later for VIPs as a rush mechanic.
 		Types = table.freeze({
 			{
 				id = "commoner",
 				name = "Villager",
 				weight = 6,
 				patience = 50,
+				leavesWhenImpatient = false,
 				priceMultiplier = 1,
 				qualityWishes = { 0, 35 },
-				acceptsOtherPotions = true,
-				otherPotionRate = 0.5,
 				ingredientChance = 0,
 				ingredientIds = {},
 				color = Color3.fromRGB(150, 150, 150),
@@ -256,10 +260,9 @@ return table.freeze({
 				name = "Guild member",
 				weight = 3,
 				patience = 45,
+				leavesWhenImpatient = false,
 				priceMultiplier = 1.4,
 				qualityWishes = { 35, 60 },
-				acceptsOtherPotions = false,
-				otherPotionRate = 0,
 				ingredientChance = 0.15,
 				ingredientIds = { "moonberry", "glowcap" },
 				color = Color3.fromRGB(120, 140, 125),
@@ -270,10 +273,9 @@ return table.freeze({
 				name = "VIP",
 				weight = 1,
 				patience = 35,
+				leavesWhenImpatient = false,
 				priceMultiplier = 2.2,
 				qualityWishes = { 60, 90 },
-				acceptsOtherPotions = false,
-				otherPotionRate = 0,
 				ingredientChance = 0.25,
 				ingredientIds = { "glowcap" },
 				color = Color3.fromRGB(140, 128, 150),

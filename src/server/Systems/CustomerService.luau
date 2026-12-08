@@ -53,8 +53,8 @@ local SELL = Config.Selling
 local TYPES: { CustomerType } = SELL.Types :: any
 local PRICE_RULES: SellTypes.PriceRules = {
 	BasePrice = SELL.BasePrice,
-	QualityFloorFactor = SELL.QualityFloorFactor,
-	BelowPreferenceRate = SELL.BelowPreferenceRate,
+	QualityBase = SELL.QualityBase,
+	QualityBonusAtMax = SELL.QualityBonusAtMax,
 	MaxGoldPerSale = SELL.MaxGoldPerSale,
 }
 local MAX_VERTICAL_REACH = 8
@@ -297,6 +297,11 @@ local function buildBillboard(
 	fill.BackgroundColor3 = Color3.fromRGB(143, 196, 94)
 	fill.BorderSizePixel = 0
 	fill.Parent = track
+	-- Only customers who can give up show a patience bar.
+	if not customerType.leavesWhenImpatient then
+		track.Visible = false
+		gui.Size = UDim2.fromOffset(190, 78)
+	end
 
 	-- Speech line (thanks / grumble), hidden until the customer leaves.
 	local speech = textLabel(gui, "Speech", "", -30, 26)
@@ -351,7 +356,6 @@ local function buildModel(
 	model:SetAttribute("CustomerType", customerType.id)
 	model:SetAttribute("RecipeId", request.recipeId)
 	model:SetAttribute("MinQuality", request.minQuality)
-	model:SetAttribute("AcceptsOther", customerType.acceptsOtherPotions)
 	model:SetAttribute("State", "waiting")
 	local speech = buildBillboard(head, customerType, request)
 	return model, body, speech
@@ -475,8 +479,7 @@ local function trySell(player: Player, customer: Customer)
 
 	local lead = if outcome.match == "perfect"
 		then "Perfect!"
-		elseif outcome.match == "lowQuality" then "Not quite the quality they hoped for."
-		else "Not what they asked for, but they'll take it."
+		else "Sold! (Below the quality they hoped for.)"
 	toast(player, `{lead} {reward}`, if outcome.match == "perfect" then "good" else "info")
 	leave(customer, if outcome.match == "perfect" then "Thank you!" else "Hmm, thanks.")
 	sendState(player)
@@ -499,13 +502,17 @@ local function spawnCustomer(now: number)
 		customerType = customerType,
 		request = request,
 		state = "waiting",
-		leavesAt = now + customerType.patience,
+		leavesAt = if customerType.leavesWhenImpatient
+			then now + customerType.patience
+			else math.huge,
 		model = model,
 		body = body,
 		speech = speech,
 	}
-	model:SetAttribute("LeavesAt", Workspace:GetServerTimeNow() + customerType.patience)
-	model:SetAttribute("Patience", customerType.patience)
+	if customerType.leavesWhenImpatient then
+		model:SetAttribute("LeavesAt", Workspace:GetServerTimeNow() + customerType.patience)
+		model:SetAttribute("Patience", customerType.patience)
+	end
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "Sell"
