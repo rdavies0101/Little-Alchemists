@@ -49,8 +49,8 @@ end
 local function planeAxes(camera: Camera): (Vector3, Vector3)
 	local rv = camera.CFrame.RightVector
 	local right = Vector3.new(rv.X, 0, rv.Z)
-	right = if right.Magnitude > 1e-3 then right.Unit else Vector3.xAxis
-	return right, Vector3.yAxis:Cross(right)
+	right = if right.Magnitude > 1e-3 then right.Unit else Vector3.new(1, 0, 0)
+	return right, Vector3.new(0, 1, 0):Cross(right)
 end
 
 local function makeRing(parent: Frame, name: string, symbol: string): Frame
