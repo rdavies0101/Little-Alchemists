@@ -12,7 +12,7 @@ export type PlayerProfile = {
 export type PrepKind = "chop" | "grind"
 -- How a step must be stirred. Only "circle" exists today; patterns such as
 -- "figure8" can be added later as new gesture recognisers (see StirMethods).
-export type StirPattern = "circle"
+export type StirPattern = "circle" | "figure8"
 export type Range = { number } -- { low, high }, 0-100
 
 export type Ingredient = {

@@ -30,7 +30,7 @@ spawn inside it and the overhead brewing view starts.
 2. Light the fire: take a log from the woodpile (kindling, split or big log) to the
    cauldron. The first log lights it; logs burn gradually and the pot cools between.
 3. Tap the cupboard prompt and pick the ingredient on the unlocked card.
-4. Chop / grind it if the card says so (Chop button or Space; circle or tap to grind).
+4. Chop / grind it if the card says so (Chop button or Space; scrub side to side, or tap, to grind).
 5. Bring it to the cauldron and stir (prompt on the cauldron) at the right speed: the
    brew only progresses while you stir, and the speed gauge tells you when you're too
    slow or too fast. Keep heat in range with more logs.
@@ -38,7 +38,10 @@ spawn inside it and the overhead brewing view starts.
    choose the next brew. Wrong item in hand? Walk to the bin to drop it.
 
 Stirring is swappable (top-right button): **Circle** (drag around the pot) or
-**Tap** (tapping pace sets the speed). Methods live in `src/client/Brewing/StirMethods`.
+**Tap** (tapping pace sets the speed). The Glowcap Elixir's last step asks for a
+**figure of 8** (two loops, opposite ways); Tap works for it too. Grinding is a side-to-side
+**scrub** (Config.Input.Scrub*). Par times are built from
+`Config.Brewing` (BrewTimeScale, Par*). Methods live in `src/client/Brewing/StirMethods`.
 
 Where things live:
 
