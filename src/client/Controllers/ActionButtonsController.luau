@@ -331,7 +331,7 @@ function ActionButtonsController.start()
 	local cluster = Instance.new("Frame")
 	cluster.Name = "Cluster"
 	cluster.AnchorPoint = Vector2.new(1, 1)
-	cluster.Position = UDim2.new(1, 0, 1, 0)
+	cluster.Position = UDim2.fromScale(1, 1)
 	cluster.Size = UDim2.fromOffset(260, 290)
 	cluster.BackgroundTransparency = 1
 	cluster.Parent = gui
