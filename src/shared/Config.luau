@@ -30,13 +30,27 @@ return table.freeze({
 		-- 1.6 gives roughly the hub plan's ~60 wide x ~65 deep camp.
 		ArenaScale = 1.6,
 		-- Camp wedge footprint in the UNSCALED template's local space (studs),
-		-- used to tell when a player is inside their camp. Multiplied by ArenaScale.
+		-- used to tell when a player is inside their camp. Multiplied by ArenaScale
+		-- (Margin is not), so it matches the scaled floor.
 		Footprint = table.freeze({
 			Depth = 38,
 			HalfWidthNear = 9,
 			HalfWidthFar = 21,
 			Margin = 1.5,
 		}),
+		-- The herb cupboard stands at the back of the camp between the two stairs,
+		-- facing the cauldron. Mount is in unscaled template space (x, z);
+		-- Scale is relative to the template's cupboard.
+		Cupboard = table.freeze({
+			Mount = Vector3.new(0, 0, 26),
+			Scale = 1.5,
+			-- Template cupboard faces -x; this turns it to face the cauldron (-z).
+			RotationDegrees = -90,
+		}),
+		-- Leaving the camp: the exit marker sits at the entrance (template space z).
+		-- After confirming, the player may walk out for this many seconds.
+		ExitZ = 0.6,
+		LeaveGraceSeconds = 20,
 		-- The camp's bin (drop a wrongly held item), unscaled camp-local studs.
 		-- Walking to it is the cost of a mistake.
 		BinOffset = Vector3.new(8, 0, 9),
@@ -96,7 +110,17 @@ return table.freeze({
 		-- unlimited anyway). Set false once ingredients become a real cost.
 		BinRefundsIngredient = true,
 		-- Preparation: chop taps / grind strokes needed.
-		ChopActions = 8,
+		-- Highlight the station a new player needs next.
+		StationGlow = true,
+		-- Chopping is a timing game: a marker sweeps up the bar every
+		-- ChopCycleSeconds; tap while it is inside ChopGreen (fractions of the bar)
+		-- to count. A tap outside it locks chopping for ChopMissDelay seconds.
+		-- One count per sweep. ChopForgiveSeconds absorbs network lag.
+		ChopActions = 6, -- good chops needed
+		ChopCycleSeconds = 1.2,
+		ChopGreen = { 0.58, 0.82 },
+		ChopMissDelay = 0.9,
+		ChopForgiveSeconds = 0.12,
 		GrindStrokes = 14, -- scrub sweeps at the mortar (a tap-pound counts as 2)
 		-- Quality bands for the result message (stars out of 3).
 		QualityBands = {

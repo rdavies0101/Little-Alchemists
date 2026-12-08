@@ -152,6 +152,10 @@ export type BrewSnapshot = {
 	stock: { StockView },
 	totalDoses: number,
 	lastResult: BrewResult?,
+	nextStation: string?, -- station key to highlight for new players
+	chopStart: number, -- server time the chop timing bar started
+	chopLockUntil: number, -- server time chopping unlocks after a mistimed tap
+	confirmLeave: boolean, -- asking whether to leave the camp and abandon the brew
 }
 
 -- Client -> server actions (all arguments re-validated on the server) ------
@@ -167,5 +171,7 @@ export type BrewVerb =
 	| "chop"
 	| "stir"
 	| "grind"
+	| "leaveCamp"
+	| "stayCamp"
 
 return nil

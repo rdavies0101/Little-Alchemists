@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -154,7 +155,63 @@ local function filterPrompt(prompt: Instance)
 	end
 end
 
+-- Station glow: a pulsing highlight on the station the player needs next.
+local STATION_MODELS: { [string]: string } = {
+	cauldron = "Cauldron",
+	wood = "WoodRack",
+	sand = "SandPile",
+	cupboard = "HerbCupboard",
+	chop = "ChoppingStation",
+	grind = "GrindingStation",
+	bin = "Bin",
+}
+local glow: Highlight? = nil
+local glowTween: Tween? = nil
+local glowTarget: Instance? = nil
+
+local function setGlow(camp: Model?, key: string?)
+	local target: Instance? = nil
+	local equipment = camp and camp:FindFirstChild("Equipment")
+	local modelName = key and STATION_MODELS[key]
+	if equipment and modelName then
+		target = equipment:FindFirstChild(modelName)
+	end
+	if target == glowTarget then
+		return
+	end
+	glowTarget = target
+	if glowTween then
+		glowTween:Cancel()
+		glowTween = nil
+	end
+	if not target then
+		if glow then
+			glow.Enabled = false
+		end
+		return
+	end
+	local highlight: Highlight = glow or Instance.new("Highlight")
+	highlight.Name = "StationGlow"
+	highlight.FillColor = Color3.fromRGB(255, 226, 140)
+	highlight.OutlineColor = Color3.fromRGB(255, 244, 205)
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	glow = highlight
+	highlight.Adornee = target
+	highlight.Parent = target
+	highlight.Enabled = true
+	highlight.FillTransparency = 0.8
+	highlight.OutlineTransparency = 0.1
+	local tween = TweenService:Create(
+		highlight,
+		TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ FillTransparency = 0.35 }
+	)
+	glowTween = tween
+	tween:Play()
+end
+
 local function leaveCamp()
+	setGlow(nil, nil)
 	stopCurrentGesture()
 	setControlsLocked(false)
 	ProximityPromptService.Enabled = true
@@ -231,6 +288,7 @@ local function onState(payload: unknown)
 		DebugState.serverStir = snap.recipe.stirSpeed
 	end
 
+	setGlow(camp, snap.nextStation)
 	hud:render(snap)
 	syncGesture(snap)
 end
@@ -278,6 +336,12 @@ function BrewingController.start()
 		end,
 		onChop = function()
 			fire("chop")
+		end,
+		onLeave = function()
+			fire("leaveCamp")
+		end,
+		onStay = function()
+			fire("stayCamp")
 		end,
 		onCycleView = function()
 			viewIndex = viewIndex % #Config.Camera.Views + 1

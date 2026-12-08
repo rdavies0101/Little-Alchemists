@@ -5,6 +5,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 local ServerStorage = game:GetService("ServerStorage")
 
 local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
@@ -21,7 +22,7 @@ local Network = require(script.Parent.Network)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
 type Camp = CampService.Camp
-type StationKey = "cauldron" | "wood" | "sand" | "cupboard" | "chop" | "grind" | "bin"
+type StationKey = "cauldron" | "wood" | "sand" | "exit" | "cupboard" | "chop" | "grind" | "bin"
 
 type Carry = {
 	kind: "wood" | "sand" | "ingredient",
@@ -53,6 +54,12 @@ type Session = {
 	dirty: boolean,
 	lastSent: number,
 	stirSpeed: StirSpeed.StirSpeed,
+	chopStart: number, -- server time the chop timing bar started
+	chopLockUntil: number, -- server time chopping unlocks after a mistimed tap
+	chopCycle: number, -- last sweep that already scored
+	confirmLeave: boolean, -- waiting for the player to confirm leaving
+	leaveUntil: number, -- os.clock() until which walking out of the camp is allowed
+	lastInside: Vector3?, -- last position seen inside the camp
 }
 
 local BrewingService = {}
@@ -74,6 +81,8 @@ local VERB_LIMITS: { [string]: { rate: number, burst: number } } = {
 	chop = { rate = 7, burst = 7 },
 	stir = { rate = 15, burst = 15 },
 	grind = { rate = 15, burst = 15 },
+	leaveCamp = { rate = 1, burst = 2 },
+	stayCamp = { rate = 2, burst = 2 },
 }
 
 local sessions: { [Player]: Session } = {}
@@ -423,6 +432,41 @@ local function recipeView(brew: Types.BrewState): Types.RecipeView
 	}
 end
 
+-- Which station a new player should go to next (highlighted with a glow).
+local function nextStation(session: Session): string?
+	local brew = session.brew
+	if session.potionReady then
+		return "cauldron"
+	end
+	if not brew or brew.complete or session.mode ~= "arena" then
+		return nil
+	end
+	local step = BrewRules.current(brew)
+	if not step then
+		return nil
+	end
+	local carry = session.carry
+	if carry then
+		if carry.kind == "ingredient" and step.prep ~= nil and not carry.prepared then
+			return step.prep
+		end
+		return "cauldron"
+	end
+	if not brew.lit then
+		return "wood"
+	end
+	if not brew.added then
+		return "cupboard"
+	end
+	local warning = BrewRules.warning(brew, TUNING)
+	if warning == "cold" then
+		return "wood"
+	elseif warning == "hot" then
+		return "sand"
+	end
+	return "cauldron"
+end
+
 local function send(session: Session)
 	local brew = session.brew
 	local carry = session.carry
@@ -448,6 +492,10 @@ local function send(session: Session)
 		carrying = carrying,
 		hint = hint(session),
 		recipe = if brew then recipeView(brew) else nil,
+		nextStation = if Config.Brewing.StationGlow then nextStation(session) else nil,
+		chopStart = session.chopStart,
+		chopLockUntil = session.chopLockUntil,
+		confirmLeave = session.confirmLeave,
 		canChooseRecipe = brew == nil or (brew.complete and not session.potionReady),
 		stock = InventoryService.stockView(session.player),
 		totalDoses = InventoryService.totalDoses(session.player),
@@ -659,6 +707,9 @@ local function interactPrep(session: Session, kind: Types.PrepKind)
 	session.mode = "prep"
 	session.station = kind
 	session.prepProgress = 0
+	session.chopStart = Workspace:GetServerTimeNow()
+	session.chopLockUntil = 0
+	session.chopCycle = -1
 	session.cupboardOpen = false
 	session.woodOpen = false
 	clearCarryVisual(session)
@@ -709,6 +760,61 @@ local function interactBin(session: Session)
 	say(session, "Dropped in the bin")
 end
 
+-- A chop tap. The marker sweeps the bar every ChopCycleSeconds from chopStart;
+-- a tap inside the green zone counts once per sweep, any other tap locks
+-- chopping for ChopMissDelay.
+local function chopTap(session: Session)
+	local now = Workspace:GetServerTimeNow()
+	if now < session.chopLockUntil then
+		return
+	end
+	local tune = Config.Brewing
+	local t = (now - session.chopStart) / tune.ChopCycleSeconds
+	local sweep = math.floor(t)
+	local phase = t - sweep
+	local forgive = tune.ChopForgiveSeconds / tune.ChopCycleSeconds
+	if phase >= tune.ChopGreen[1] - forgive and phase <= tune.ChopGreen[2] + forgive then
+		if sweep ~= session.chopCycle then
+			session.chopCycle = sweep
+			addPrepWork(session, "chop", 1)
+		end
+	else
+		session.chopLockUntil = now + tune.ChopMissDelay
+		cue(session, "Miss")
+		session.dirty = true
+	end
+end
+
+-- Leaving the camp. The camp keeps players inside (see step) unless they go out
+-- through the entrance; abandoning a brew in progress asks first.
+local function beginLeave(session: Session)
+	local brew = session.brew
+	if (brew and not brew.complete) or session.potionReady then
+		session.brew = nil
+		session.potionReady = false
+		session.finished = nil
+		session.stirSpeed:clear()
+	end
+	toArena(session)
+	returnCarry(session)
+	session.confirmLeave = false
+	session.leaveUntil = os.clock() + Config.Camps.LeaveGraceSeconds
+	session.dirty = true
+end
+
+local function interactExit(session: Session)
+	local brew = session.brew
+	if session.mode ~= "arena" then
+		return
+	end
+	if (brew and not brew.complete) or session.potionReady then
+		session.confirmLeave = true
+		session.dirty = true
+	else
+		beginLeave(session)
+	end
+end
+
 local STATION_PROMPTS: { { key: StationKey, object: string, action: string } } = {
 	{ key = "cauldron", object = "Cauldron", action = "Add / Stir" },
 	{ key = "wood", object = "Woodpile", action = "Choose logs" },
@@ -717,6 +823,7 @@ local STATION_PROMPTS: { { key: StationKey, object: string, action: string } } =
 	{ key = "chop", object = "Chopping board", action = "Chop" },
 	{ key = "grind", object = "Mortar", action = "Grind" },
 	{ key = "bin", object = "Bin", action = "Drop item" },
+	{ key = "exit", object = "Camp entrance", action = "Leave camp" },
 }
 
 local function onStation(session: Session, key: StationKey)
@@ -737,6 +844,8 @@ local function onStation(session: Session, key: StationKey)
 		interactPrep(session, "grind")
 	elseif key == "bin" then
 		interactBin(session)
+	elseif key == "exit" then
+		interactExit(session)
 	end
 end
 
@@ -776,6 +885,15 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 			refreshCarryVisual(session)
 		end
 		toArena(session)
+	elseif verb == "leaveCamp" then
+		if session.confirmLeave and near(session, "exit") then
+			beginLeave(session)
+		end
+	elseif verb == "stayCamp" then
+		if session.confirmLeave then
+			session.confirmLeave = false
+			session.dirty = true
+		end
 	elseif verb == "closeCupboard" then
 		session.cupboardOpen = false
 		session.dirty = true
@@ -847,7 +965,7 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		session.dirty = true
 	elseif verb == "chop" then
 		if session.mode == "prep" and session.station == "chop" and near(session, "chop") then
-			addPrepWork(session, "chop", 1)
+			chopTap(session)
 		end
 	elseif verb == "stir" or verb == "grind" then
 		if not isStrokeCount(arg) then
@@ -935,6 +1053,12 @@ local function onCampClaimed(camp: Camp)
 		dirty = true,
 		lastSent = 0,
 		stirSpeed = StirSpeed.new(Config.Brewing.StirSpeedWindow, Config.Brewing.StrokesPerTurn),
+		chopStart = 0,
+		chopLockUntil = 0,
+		chopCycle = -1,
+		confirmLeave = false,
+		leaveUntil = 0,
+		lastInside = nil,
 	}
 	sessions[player] = session
 	camp.model:SetAttribute("LiquidColor", BrewRules.BASE_COLOR)
@@ -942,6 +1066,7 @@ local function onCampClaimed(camp: Camp)
 	table.insert(
 		session.connections,
 		player.CharacterRemoving:Connect(function()
+			session.lastInside = nil
 			deactivate(session)
 		end)
 	)
@@ -964,6 +1089,26 @@ end
 local function step(session: Session, dt: number)
 	local root = rootOf(session.player)
 	local inside = root ~= nil and CampService.contains(session.camp, root.Position)
+	if root and inside then
+		session.lastInside = root.Position
+	elseif root and session.lastInside then
+		if os.clock() < session.leaveUntil then
+			-- Walking out through the entrance after confirming: no longer ours.
+			session.lastInside = nil
+		else
+			-- Keep players inside the arena: put them back where they were.
+			local character = session.player.Character
+			if character then
+				character:PivotTo(CFrame.new(session.lastInside) * root.CFrame.Rotation)
+				root.AssemblyLinearVelocity = Vector3.zero
+				inside = true
+			end
+		end
+	end
+	if session.confirmLeave and not near(session, "exit") then
+		session.confirmLeave = false
+		session.dirty = true
+	end
 	if inside ~= session.active then
 		if inside then
 			session.active = true
