@@ -34,7 +34,8 @@ echo "Uploading ${place} (${size} bytes) as ${version_type} to place ${ROBLOX_PL
 body="$(mktemp)"
 trap 'rm -f "$body"' EXIT
 
-# Retry on rate limiting (429, limit is 30 requests a minute) and server errors.
+# Retry on rate limiting (429, limit is 30 requests a minute), server errors and
+# "server is busy" answers, waiting 30s, 60s, 90s and 120s.
 attempt=1
 max_attempts=5
 while :; do
@@ -52,20 +53,26 @@ while :; do
 		exit 0
 	fi
 
+	retryable=false
 	case "$status" in
-	429 | 500 | 502 | 503 | 504 | 000)
-		if [ "$attempt" -lt "$max_attempts" ]; then
-			wait=$((attempt * 15))
-			echo "Got HTTP ${status}, retrying in ${wait}s (attempt ${attempt}/${max_attempts})"
-			sleep "$wait"
-			attempt=$((attempt + 1))
-			continue
-		fi
-		;;
+	429 | 500 | 502 | 503 | 504 | 000) retryable=true ;;
+	# Roblox answers "Save failed. Server is busy..." with a 400 when the place
+	# is locked (for example open in Studio / Team Create) or its backend is busy.
+	400) if grep -qi "busy" "$body"; then retryable=true; fi ;;
 	esac
+
+	if [ "$retryable" = true ] && [ "$attempt" -lt "$max_attempts" ]; then
+		wait=$((attempt * 30))
+		echo "Got HTTP ${status}: $(head -c 200 "$body")"
+		echo "Retrying in ${wait}s (attempt ${attempt}/${max_attempts})"
+		sleep "$wait"
+		attempt=$((attempt + 1))
+		continue
+	fi
 
 	echo "::error::Publish failed with HTTP ${status}: $(head -c 500 "$body")"
 	case "$status" in
+	400) echo "If it says the server is busy, close Studio on the test place and run the workflow again." ;;
 	401) echo "Check the API key, its universe-places:write permission on this experience, and its IP allow list (0.0.0.0/0)." ;;
 	403) echo "Publishing is not allowed on this place. The key must belong to the experience owner." ;;
 	404) echo "ROBLOX_UNIVERSE_ID or ROBLOX_PLACE_ID is wrong." ;;
