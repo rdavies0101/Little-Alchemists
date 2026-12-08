@@ -51,3 +51,9 @@ Where things live:
 - Lint: `selene src`
 
 CI runs both, plus a `rojo build`, on every push to `main` and every pull request.
+
+## Test place
+
+Every merge to `main` is built and published to a private Roblox test place, so
+it can be played from the Roblox app on a phone. Setup (API key and GitHub
+secrets): [docs/test-place-publishing.md](docs/test-place-publishing.md).

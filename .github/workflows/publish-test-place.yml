@@ -1,0 +1,75 @@
+name: Publish test place
+
+# Builds the place with Rojo and publishes it to the private Roblox test place
+# on every push to main (which includes every merged pull request).
+# Setup steps for the API key and secrets: docs/test-place-publishing.md
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Never run two publishes at once, and let the newest merge win.
+concurrency:
+  group: publish-test-place
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+      ROBLOX_UNIVERSE_ID: ${{ secrets.ROBLOX_UNIVERSE_ID }}
+      ROBLOX_PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        uses: CompeyDev/setup-rokit@v0.2.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install packages
+        run: |
+          # Only needed once wally.toml lists a dependency.
+          if grep -qE '^[^#]*=[[:space:]]*"[^"]+/[^"]+@' wally.toml; then
+            wally install
+          else
+            echo "No Wally dependencies yet."
+          fi
+
+      - name: Build place
+        run: |
+          rojo build default.project.json -o LittleAlchemists.rbxl
+          rojo build default.project.json -o LittleAlchemists.rbxlx
+
+      - name: Check camp and equipment models are in the place
+        run: scripts/check-place-assets.sh LittleAlchemists.rbxlx
+
+      - name: Check secrets are set
+        id: secrets
+        run: |
+          if [ -z "$ROBLOX_API_KEY" ] || [ -z "$ROBLOX_UNIVERSE_ID" ] || [ -z "$ROBLOX_PLACE_ID" ]; then
+            echo "::warning::Roblox secrets are not set yet, so the place was built but not published. See docs/test-place-publishing.md"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to Roblox
+        id: publish
+        if: steps.secrets.outputs.ready == 'true'
+        run: scripts/publish-place.sh LittleAlchemists.rbxl Published
+
+      - name: Summary
+        if: steps.publish.outcome == 'success'
+        run: |
+          {
+            echo "### Published test place version ${{ steps.publish.outputs.version }}"
+            echo ""
+            echo "Commit: ${GITHUB_SHA::7}"
+            echo "Open: https://www.roblox.com/games/${ROBLOX_PLACE_ID}"
+          } >> "$GITHUB_STEP_SUMMARY"
