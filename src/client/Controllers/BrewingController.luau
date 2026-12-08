@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
+local StirSpeed = require(ReplicatedStorage.Shared.Brewing.StirSpeed)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local BrewHUD = require(script.Parent.Parent.Brewing.BrewHUD)
@@ -36,18 +37,18 @@ local gestureKey = ""
 local controlsLocked = false
 local viewIndex = 1
 
--- Stir meter prediction: the server is authoritative, but the meter shows the
--- local estimate so it moves the instant a stroke is made.
-local predictedStir = 0
-local recentStrokes: { { at: number, count: number } } = {}
+-- Stir speed: the server measures it and decides the brew, but the gauge shows
+-- the same measurement made locally so it reacts the instant the finger moves.
+local localSpeed = StirSpeed.new(Config.Brewing.StirSpeedWindow, Config.Brewing.StrokesPerTurn)
+
+-- Strokes are batched and flushed a few times a second instead of one remote
+-- call per stroke.
+local pendingStrokes = { stir = 0, grind = 0 }
+local lastFlush = 0
 
 local function fire(verb: Types.BrewVerb, arg: any?)
 	if (verb == "stir" or verb == "grind") and typeof(arg) == "number" then
 		DebugState.recordStrokes(arg)
-		if verb == "stir" then
-			predictedStir = math.min(100, predictedStir + Config.Brewing.StirPerStroke * arg)
-			table.insert(recentStrokes, { at = os.clock(), count = arg })
-		end
 	elseif verb == "chop" then
 		DebugState.chopsSent += 1
 	end
@@ -101,7 +102,13 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 			verb = "grind"
 		end
 	end
-	local key = if verb then `{verb}:{currentMethodId()}` else ""
+	local pattern: Types.StirPattern = if snap
+			and snap.recipe
+			and verb == "stir"
+		then snap.recipe.stirPattern
+		else "circle"
+	local method = StirMethods.forPattern(currentMethodId(), pattern)
+	local key = if verb and method then `{verb}:{method.id}:{pattern}` else ""
 	if key == gestureKey then
 		return
 	end
@@ -110,7 +117,6 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 		return
 	end
 	local focus = CameraRig.focusFor(camp, snap.mode, snap.station)
-	local method = StirMethods.get(currentMethodId())
 	if not focus or not method then
 		return
 	end
@@ -119,7 +125,12 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 		focus = focus,
 		layer = hud.gestureLayer,
 		onStrokes = function(count: number)
-			fire(strokeVerb, math.clamp(math.floor(count), 1, Config.Network.MaxStrokesPerMessage))
+			if strokeVerb == "stir" then
+				pendingStrokes.stir += count
+				localSpeed:add(os.clock(), count)
+			else
+				pendingStrokes.grind += count
+			end
 		end,
 		onSpin = function(delta: number)
 			if strokeVerb == "stir" then
@@ -214,23 +225,8 @@ local function onState(payload: unknown)
 		ProximityPromptService.Enabled = snap.mode == "arena"
 	end
 
-	-- Re-base the prediction on the server value plus strokes it can't have
-	-- seen yet (sent within roughly one round trip).
-	local recipe = snap.recipe
-	if recipe then
-		local window = player:GetNetworkPing() * 2 + 1 / Config.Network.StateHz
-		local now = os.clock()
-		local pending = 0
-		local kept = {}
-		for _, entry in recentStrokes do
-			if now - entry.at <= window then
-				pending += entry.count
-				table.insert(kept, entry)
-			end
-		end
-		recentStrokes = kept
-		predictedStir = math.clamp(recipe.stir + pending * Config.Brewing.StirPerStroke, 0, 100)
-		DebugState.serverStir = recipe.stir
+	if snap.recipe then
+		DebugState.serverStir = snap.recipe.stirSpeed
 	end
 
 	hud:render(snap)
@@ -300,16 +296,33 @@ function BrewingController.start()
 	hud:setStirMethodLabel(if method then method.label else currentMethodId())
 	hud:setViewLabel(CameraRig.view())
 
-	-- Every frame while stirring: decay the predicted meter and redraw it.
-	RunService.RenderStepped:Connect(function(dt: number)
+	-- Every frame: flush batched strokes, and while stirring redraw the speed
+	-- gauge from the local measurement.
+	RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		if now - lastFlush >= Config.Network.StrokeFlushInterval then
+			lastFlush = now
+			local function flush(verb: Types.BrewVerb, count: number)
+				local remaining = count
+				while remaining > 0 do
+					local batch = math.min(remaining, Config.Network.MaxStrokesPerMessage)
+					fire(verb, batch)
+					remaining -= batch
+				end
+			end
+			flush("stir", pendingStrokes.stir)
+			flush("grind", pendingStrokes.grind)
+			pendingStrokes.stir = 0
+			pendingStrokes.grind = 0
+		end
 		local snap = last
 		if not snap or not snap.active or not snap.recipe then
 			return
 		end
-		predictedStir = math.max(0, predictedStir - Config.Brewing.StirDecayPerSecond * dt)
-		DebugState.predictedStir = predictedStir
+		local speed = localSpeed:measure(now)
+		DebugState.predictedStir = speed
 		if snap.mode == "stir" then
-			hud:showStir(predictedStir)
+			hud:showStir(speed)
 		end
 	end)
 

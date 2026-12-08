@@ -11,6 +11,7 @@ local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
+local StirSpeed = require(ReplicatedStorage.Shared.Brewing.StirSpeed)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local CampService = require(script.Parent.CampService)
@@ -45,6 +46,7 @@ type Session = {
 	connections: { RBXScriptConnection },
 	dirty: boolean,
 	lastSent: number,
+	stirSpeed: StirSpeed.StirSpeed,
 }
 
 local BrewingService = {}
@@ -327,17 +329,19 @@ local function hint(session: Session): string
 	if not brew.added then
 		return `Collect {name} from the cupboard`
 	end
-	local warning = BrewRules.warning(brew)
-	if warning == "cold" then
+	local warning = BrewRules.warning(brew, TUNING)
+	if warning == "still" then
+		return if session.mode == "stir" then "Stir to brew!" else "Stir the cauldron to brew"
+	elseif warning == "slow" then
+		return "Too slow: stir faster"
+	elseif warning == "fast" then
+		return "Too fast: slow down"
+	elseif warning == "cold" then
 		return "Heat is low: fetch firewood"
 	elseif warning == "hot" then
 		return "Too hot: let it cool"
-	elseif warning == "slow" then
-		return "Stir the cauldron"
-	elseif warning == "fast" then
-		return "Ease off the stirring"
 	end
-	return "Perfect! Hold both meters in the green"
+	return "Perfect! Keep that pace"
 end
 
 local function recipeView(brew: Types.BrewState): Types.RecipeView
@@ -362,9 +366,11 @@ local function recipeView(brew: Types.BrewState): Types.RecipeView
 		activeStep = brew.stepIndex,
 		progress = BrewRules.progress(brew),
 		heat = brew.heat,
-		stir = brew.stir,
+		stirSpeed = brew.stirSpeed,
 		heatRange = current.heat,
 		stirRange = current.stir,
+		stirPattern = BrewRules.stirPattern(brew),
+		warning = BrewRules.warning(brew, TUNING),
 		complete = brew.complete,
 		quality = BrewRules.quality(brew),
 	}
@@ -407,8 +413,12 @@ local function publishEffects(session: Session)
 	local brew = session.brew
 	model:SetAttribute("Brewing", brew ~= nil and not brew.complete and brew.added)
 	model:SetAttribute("Heat", if brew then math.floor(brew.heat + 0.5) else 0)
-	model:SetAttribute("Stir", if brew then math.floor(brew.stir + 0.5) else 0)
-	model:SetAttribute("Warning", if brew then BrewRules.warning(brew) else "")
+	-- Turns per second, to 2 decimals: other players' spoons turn at this speed.
+	model:SetAttribute(
+		"StirSpeed",
+		if brew then math.floor(brew.stirSpeed * 100 + 0.5) / 100 else 0
+	)
+	model:SetAttribute("Warning", if brew then BrewRules.warning(brew, TUNING) else "")
 	model:SetAttribute("Mode", session.mode)
 end
 
@@ -467,7 +477,7 @@ local function interactCauldron(session: Session)
 		clearCarryVisual(session)
 		session.camp.model:SetAttribute("LiquidColor", Ingredients.byId[id].color)
 		cue(session, "Add")
-		say(session, "Added! Keep heat and stirring in the green")
+		say(session, "Added! Stir at the right pace to brew")
 	else
 		say(session, "That isn't ready for this recipe card")
 	end
@@ -655,8 +665,7 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		if verb == "stir" then
 			local brew = session.brew
 			if session.mode == "stir" and brew and near(session, "cauldron") then
-				BrewRules.addStir(brew, strokes, TUNING)
-				cue(session, "Stir")
+				session.stirSpeed:add(os.clock(), strokes)
 			end
 		elseif session.mode == "prep" and session.station == "grind" and near(session, "grind") then
 			addPrepWork(session, "grind", strokes)
@@ -717,6 +726,7 @@ local function onCampClaimed(camp: Camp)
 		connections = {},
 		dirty = true,
 		lastSent = 0,
+		stirSpeed = StirSpeed.new(Config.Brewing.StirSpeedWindow, Config.Brewing.StrokesPerTurn),
 	}
 	sessions[player] = session
 	camp.model:SetAttribute("LiquidColor", BASE_LIQUID)
@@ -778,6 +788,11 @@ local function step(session: Session, dt: number)
 
 	local brew = session.brew
 	if brew and not brew.complete then
+		-- Stirring only counts while at the cauldron in stir mode.
+		if session.mode ~= "stir" then
+			session.stirSpeed:clear()
+		end
+		BrewRules.setStirSpeed(brew, session.stirSpeed:measure(os.clock()))
 		local result = BrewRules.tick(brew, dt, TUNING)
 		if result == "completed" then
 			local quality = BrewRules.quality(brew)

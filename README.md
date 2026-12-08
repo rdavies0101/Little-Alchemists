@@ -29,11 +29,12 @@ spawn inside it and the overhead brewing view starts.
 1. Pick a recipe (1, 2 or 3 ingredients).
 2. Tap the cupboard prompt and pick the ingredient on the unlocked card.
 3. Chop / grind it if the card says so (Chop button or Space; circle or tap to grind).
-4. Bring it to the cauldron. Fetch firewood for heat and stir (prompt on the cauldron)
-   to keep both meters in their green ranges until the progress bar fills.
+4. Bring it to the cauldron. Keep heat in range with firewood, and stir (prompt on
+   the cauldron) at the right speed: the brew only progresses while you stir, and
+   the speed gauge tells you when you're too slow or too fast.
 
 Stirring is swappable (top-right button): **Circle** (drag around the pot) or
-**Tap** (hit the sweet spot). Methods live in `src/client/Brewing/StirMethods`.
+**Tap** (tapping pace sets the speed). Methods live in `src/client/Brewing/StirMethods`.
 
 Where things live:
 
