@@ -76,6 +76,8 @@ click **New repository secret** three times:
 
 The failing step prints a hint. Most likely causes:
 
+- **400 "Server is busy"**: the test place is open in Studio (or Team Create).
+  Close it and re-run the workflow from the Actions tab.
 - **401**: wrong key, the key lacks **universe-places > Write** for this
   experience, or the IP list doesn't include `0.0.0.0/0`.
 - **403**: the experience isn't owned by the account that made the key.

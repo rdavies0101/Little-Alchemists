@@ -5,7 +5,7 @@ name: Publish test place
 # Setup steps for the API key and secrets: docs/test-place-publishing.md
 on:
   push:
-    branches: [main, claude/project-thread-19xaf8] # TEMP: test run from PR branch, remove before merge
+    branches: [main]
   workflow_dispatch:
 
 # Never run two publishes at once, and let the newest merge win.
