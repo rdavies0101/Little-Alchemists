@@ -9,12 +9,15 @@ local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
+local Fuels = require(ReplicatedStorage.Shared.Brewing.Fuels)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 export type Callbacks = {
 	onSelectRecipe: (recipeId: string) -> (),
 	onPick: (ingredientId: string) -> (),
 	onCloseCupboard: () -> (),
+	onPickLog: (fuelId: string) -> (),
+	onCloseWood: () -> (),
 	onBack: () -> (),
 	onChop: () -> (),
 	onCycleStir: () -> (),
@@ -215,7 +218,7 @@ local function meter(parent: Instance, title: string, accent: Color3, order: num
 end
 
 type MeterLabels = { low: string, good: string, high: string, idle: string? }
-local HEAT_LABELS: MeterLabels = { low = "LOW", good = "GOOD", high = "HIGH", idle = nil }
+local HEAT_LABELS: MeterLabels = { low = "LOW", good = "GOOD", high = "TOO HOT", idle = "UNLIT" }
 local STIR_LABELS: MeterLabels =
 	{ low = "TOO SLOW", good = "GOOD", high = "TOO FAST", idle = "STIR!" }
 
@@ -267,6 +270,48 @@ local function card(parent: Instance, order: number): Card
 	return { frame = f, swatch = swatch, name = name, action = action, outline = outline }
 end
 
+-- Bottom-centre tray of big tiles (cupboard, woodpile).
+local function tray(
+	parent: Instance,
+	name: string,
+	title: string,
+	onClose: () -> (),
+	scales: { UIScale }
+): (Frame, ScrollingFrame)
+	local panel, panelScale = group(
+		parent,
+		name,
+		Vector2.new(0.5, 1),
+		UDim2.new(0.5, 0, 1, -8),
+		UDim2.fromOffset(440, 176)
+	)
+	table.insert(scales, panelScale)
+	panel.BackgroundTransparency = 0.05
+	panel.BackgroundColor3 = COLORS.plum
+	corner(panel, 14)
+	stroke(panel, COLORS.gold, 2)
+	local titleLabel =
+		label(panel, "Title", title, UDim2.fromOffset(300, 30), 20, COLORS.cream, true)
+	titleLabel.Position = UDim2.fromOffset(14, 6)
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	local close = button(panel, "Close", "X", UDim2.fromOffset(52, 44), onClose)
+	close.Position = UDim2.fromOffset(440 - 60, 6)
+	local tiles = Instance.new("ScrollingFrame")
+	tiles.Name = "Tiles"
+	tiles.Size = UDim2.fromOffset(420, 120)
+	tiles.Position = UDim2.fromOffset(10, 50)
+	tiles.BackgroundTransparency = 1
+	tiles.BorderSizePixel = 0
+	tiles.ScrollingDirection = Enum.ScrollingDirection.X
+	tiles.AutomaticCanvasSize = Enum.AutomaticSize.X
+	tiles.CanvasSize = UDim2.new()
+	tiles.ScrollBarThickness = 4
+	tiles.Parent = panel
+	listLayout(tiles, Enum.FillDirection.Horizontal, 10).HorizontalAlignment =
+		Enum.HorizontalAlignment.Left
+	return panel, tiles
+end
+
 -- HUD -------------------------------------------------------------------------------
 
 local BrewHUD = {}
@@ -296,6 +341,7 @@ type HudFields = {
 	carryGroup: Frame,
 	cupboard: Frame,
 	cupboardTiles: ScrollingFrame,
+	wood: Frame,
 	recipePanel: Frame,
 	resultLabel: TextLabel,
 	dosesLabel: TextLabel,
@@ -425,39 +471,34 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		label(carryGroup, "Label", "", UDim2.fromOffset(420, 36), 20, COLORS.white, true)
 	carryLabel.TextStrokeTransparency = 0.25
 
-	-- Cupboard: bottom-centre tray of big ingredient tiles.
-	local cupboard, cupboardScale = group(
-		gui,
-		"Cupboard",
-		Vector2.new(0.5, 1),
-		UDim2.new(0.5, 0, 1, -8),
-		UDim2.fromOffset(440, 176)
-	)
-	table.insert(scales, cupboardScale)
-	cupboard.BackgroundTransparency = 0.05
-	cupboard.BackgroundColor3 = COLORS.plum
-	corner(cupboard, 14)
-	stroke(cupboard, COLORS.gold, 2)
-	local cupTitle =
-		label(cupboard, "Title", "Cupboard", UDim2.fromOffset(300, 30), 20, COLORS.cream, true)
-	cupTitle.Position = UDim2.fromOffset(14, 6)
-	cupTitle.TextXAlignment = Enum.TextXAlignment.Left
-	local close =
-		button(cupboard, "Close", "X", UDim2.fromOffset(52, 44), callbacks.onCloseCupboard)
-	close.Position = UDim2.fromOffset(440 - 60, 6)
-	local cupboardTiles = Instance.new("ScrollingFrame")
-	cupboardTiles.Name = "Tiles"
-	cupboardTiles.Size = UDim2.fromOffset(420, 120)
-	cupboardTiles.Position = UDim2.fromOffset(10, 50)
-	cupboardTiles.BackgroundTransparency = 1
-	cupboardTiles.BorderSizePixel = 0
-	cupboardTiles.ScrollingDirection = Enum.ScrollingDirection.X
-	cupboardTiles.AutomaticCanvasSize = Enum.AutomaticSize.X
-	cupboardTiles.CanvasSize = UDim2.new()
-	cupboardTiles.ScrollBarThickness = 4
-	cupboardTiles.Parent = cupboard
-	listLayout(cupboardTiles, Enum.FillDirection.Horizontal, 10).HorizontalAlignment =
-		Enum.HorizontalAlignment.Left
+	-- Cupboard and woodpile trays.
+	local cupboard, cupboardTiles =
+		tray(gui, "Cupboard", "Cupboard", callbacks.onCloseCupboard, scales)
+	local wood, woodTiles = tray(gui, "Woodpile", "Woodpile", callbacks.onCloseWood, scales)
+	for i, fuel in Fuels.list do
+		local tile = button(woodTiles, fuel.id, "", UDim2.fromOffset(112, 112), function()
+			callbacks.onPickLog(fuel.id)
+		end)
+		tile.LayoutOrder = i
+		-- A log icon sized by the log (kindling small, big log large).
+		local art = frame(
+			tile,
+			"Art",
+			UDim2.fromOffset(34 + 26 * fuel.scale, 14 + 12 * fuel.scale),
+			fuel.color,
+			0
+		)
+		art.AnchorPoint = Vector2.new(0.5, 0.5)
+		art.Position = UDim2.new(0.5, 0, 0, 30)
+		corner(art, 7)
+		stroke(art, COLORS.ink, 1.5)
+		local nameLabel =
+			label(tile, "Name", fuel.name, UDim2.fromOffset(104, 22), 16, COLORS.ink, true)
+		nameLabel.Position = UDim2.fromOffset(4, 62)
+		local blurb =
+			label(tile, "Blurb", fuel.blurb, UDim2.fromOffset(104, 20), 12, COLORS.ink, false)
+		blurb.Position = UDim2.fromOffset(4, 86)
+	end
 
 	-- Recipe chooser: centre modal.
 	local recipePanel, recipeScale = group(
@@ -551,6 +592,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		carryGroup = carryGroup,
 		cupboard = cupboard,
 		cupboardTiles = cupboardTiles,
+		wood = wood,
 		recipePanel = recipePanel,
 		resultLabel = resultLabel,
 		dosesLabel = dosesLabel,
@@ -720,14 +762,18 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 		else "Practice ingredients are restocked for each brew"
 	self.dosesLabel.Text = `Potions brewed this session: {snap.totalDoses} doses`
 
-	-- Recipe bar + meters.
+	-- Recipe bar + meters. The bar stays up (showing the hint) while a finished
+	-- potion waits to be collected.
 	local brewing = recipe ~= nil and not recipe.complete
-	self.top.Visible = brewing
-	self.meters.Visible = brewing and not cupboardOpen
+	local trayOpen = cupboardOpen or (snap.woodOpen and not choosing)
+	self.top.Visible = brewing or snap.potionReady
+	self.meters.Visible = brewing and not trayOpen
 	self.hint.Text = snap.hint
-	if recipe and brewing then
+	if recipe and (brewing or snap.potionReady) then
 		self:_renderCards(recipe)
-		updateMeter(self.heat, recipe.heat, recipe.heatRange, 100, HEAT_LABELS)
+	end
+	if recipe and brewing then
+		updateMeter(self.heat, recipe.heat, recipe.heatRange, 100, HEAT_LABELS, not recipe.lit)
 		self.stirRange = recipe.stirRange
 		self:showStir(recipe.stirSpeed)
 		local p = math.clamp(recipe.progress, 0, 1)
@@ -739,26 +785,27 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 		end
 		self.lastProgress = p
 		self.lastRecipeId = recipe.id
-	else
+	elseif not recipe then
 		self.lastStepKey = ""
 		self.lastProgress = 0
 	end
 
-	-- Cupboard.
+	-- Trays.
 	self.cupboard.Visible = cupboardOpen
 	if cupboardOpen then
 		self:_renderStock(snap.stock)
 	end
+	self.wood.Visible = snap.woodOpen and not choosing
 
 	-- Actions.
 	local inPrep = snap.mode == "prep"
-	self.actions.Visible = not cupboardOpen and not choosing
+	self.actions.Visible = not trayOpen and not choosing
 	self.chopButton.Visible = inPrep and snap.station == "chop"
 	self.backButton.Visible = snap.mode ~= "arena"
 	self.carryLabel.Text = if snap.carrying
 		then `Holding: {snap.carrying}  ·  drop it in the bin`
 		else ""
-	self.carryGroup.Visible = snap.carrying ~= nil and snap.mode == "arena" and not cupboardOpen
+	self.carryGroup.Visible = snap.carrying ~= nil and snap.mode == "arena" and not trayOpen
 
 	-- Prep bar above the head.
 	local character = Players.LocalPlayer.Character

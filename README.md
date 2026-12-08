@@ -27,11 +27,15 @@ Run `rojo serve`, connect from Studio and press Play. You claim a camp slot,
 spawn inside it and the overhead brewing view starts.
 
 1. Pick a recipe (1, 2 or 3 ingredients).
-2. Tap the cupboard prompt and pick the ingredient on the unlocked card.
-3. Chop / grind it if the card says so (Chop button or Space; circle or tap to grind).
-4. Bring it to the cauldron. Keep heat in range with firewood, and stir (prompt on
-   the cauldron) at the right speed: the brew only progresses while you stir, and
-   the speed gauge tells you when you're too slow or too fast.
+2. Light the fire: take a log from the woodpile (kindling, split or big log) to the
+   cauldron. The first log lights it; logs burn gradually and the pot cools between.
+3. Tap the cupboard prompt and pick the ingredient on the unlocked card.
+4. Chop / grind it if the card says so (Chop button or Space; circle or tap to grind).
+5. Bring it to the cauldron and stir (prompt on the cauldron) at the right speed: the
+   brew only progresses while you stir, and the speed gauge tells you when you're too
+   slow or too fast. Keep heat in range with more logs.
+6. When the potion is done a bottle floats over the cauldron: collect it there, then
+   choose the next brew. Wrong item in hand? Walk to the bin to drop it.
 
 Stirring is swappable (top-right button): **Circle** (drag around the pot) or
 **Tap** (tapping pace sets the speed). Methods live in `src/client/Brewing/StirMethods`.
@@ -39,7 +43,7 @@ Stirring is swappable (top-right button): **Circle** (drag around the pot) or
 Where things live:
 
 - `src/shared/Config.luau` — day length, camp ring, brewing tuning, input, rate limits
-- `src/shared/Brewing/` — ingredient + recipe catalogs and the pure `BrewRules`
+- `src/shared/Brewing/` — ingredient, recipe and fuel (log) catalogs and the pure `BrewRules`
 - `src/server/Systems/CampService.luau` — slot claim/release, camp spawning
 - `src/server/Systems/BrewingService.luau` — server-owned brew state, validated remotes
 - `src/server/Systems/InventoryService.luau` — session-only stock and potions

@@ -50,10 +50,13 @@ return table.freeze({
 		-- Seconds between server simulation steps, and the largest step allowed.
 		TickInterval = 0.15,
 		MaxTickDelta = 0.35,
-		-- Heat: firewood adds a big chunk, then heat decays slowly.
-		StartHeat = 35,
-		HeatPerLog = 30,
-		HeatDecayPerSecond = 1,
+		-- Fire and heat. The pot starts cold and the fire must be lit with a log
+		-- first. Burning logs add heat power (see Brewing/Fuels.luau); heat cools
+		-- towards AmbientHeat in proportion to how far above it the pot is, so a
+		-- steady fire settles at AmbientHeat + totalPower / HeatCoolPerSecond.
+		AmbientHeat = 15,
+		HeatCoolPerSecond = 0.05,
+		MaxBurningLogs = 4, -- logs the hearth holds at once
 		-- Stirring is about keeping the right SPEED. The brew only progresses while
 		-- you stir; each recipe step sets its target band in turns per second
 		-- (Recipes.luau). Speed is measured from strokes over a short window.

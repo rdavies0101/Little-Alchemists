@@ -41,13 +41,28 @@ export type Recipe = {
 -- Brewing tuning (subset of Config.Brewing the pure rules need) -----------
 
 export type BrewTuning = {
-	StartHeat: number,
-	HeatPerLog: number,
-	HeatDecayPerSecond: number,
+	AmbientHeat: number,
+	HeatCoolPerSecond: number,
+	MaxBurningLogs: number,
 	StirIdleSpeed: number,
 	PartialProgressRate: number,
 	QualityGraceSeconds: number,
 }
+
+-- Fuel (logs) -------------------------------------------------------------
+
+export type Fuel = {
+	id: string,
+	name: string,
+	blurb: string, -- one-line description for the woodpile tile
+	power: number, -- heat added per second while burning at full strength
+	burnTime: number, -- seconds the log burns
+	ramp: number, -- seconds to reach full power (big logs warm up slowly)
+	scale: number, -- size of the carried log
+	color: Color3,
+}
+
+export type BurningLog = { fuelId: string, age: number }
 
 -- Brewing state, server-owned ---------------------------------------------
 
@@ -57,6 +72,8 @@ export type BrewState = {
 	elapsed: number, -- progress seconds in current step
 	added: boolean, -- current step's ingredient is in the pot
 	heat: number,
+	lit: boolean, -- the fire has been lit with a first log
+	logs: { BurningLog }, -- logs currently in the hearth
 	stirSpeed: number, -- turns per second, measured by the server
 	complete: boolean,
 	goodTime: number, -- seconds with both meters in range
@@ -83,6 +100,8 @@ export type RecipeView = {
 	activeStep: number,
 	progress: number, -- 0-1 over the whole recipe
 	heat: number,
+	lit: boolean,
+	logsBurning: number,
 	stirSpeed: number, -- turns per second
 	heatRange: Range,
 	stirRange: Range, -- turns per second
@@ -114,6 +133,8 @@ export type BrewSnapshot = {
 	station: PrepKind?,
 	prepProgress: number,
 	cupboardOpen: boolean,
+	woodOpen: boolean, -- woodpile panel (choose a log)
+	potionReady: boolean, -- finished potion waits at the cauldron to be collected
 	carrying: string?, -- display name of held item
 	hint: string,
 	recipe: RecipeView?,
@@ -130,6 +151,8 @@ export type BrewVerb =
 	| "selectRecipe"
 	| "pick"
 	| "closeCupboard"
+	| "pickLog"
+	| "closeWood"
 	| "back"
 	| "chop"
 	| "stir"

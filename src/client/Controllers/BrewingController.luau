@@ -265,6 +265,12 @@ function BrewingController.start()
 		onCloseCupboard = function()
 			fire("closeCupboard")
 		end,
+		onPickLog = function(fuelId: string)
+			fire("pickLog", fuelId)
+		end,
+		onCloseWood = function()
+			fire("closeWood")
+		end,
 		onBack = function()
 			fire("back")
 		end,
