@@ -190,6 +190,100 @@ return table.freeze({
 		PracticeRestock = true,
 	}),
 
+	Selling = table.freeze({
+		-- Grey-box customers who buy potions from any player's satchel. All numbers
+		-- are playtest starting points. Customers stand at map markers tagged
+		-- "CustomerSpot" (CollectionService). If the map has none, these fallback
+		-- spots in the hub are created instead (world positions, studs; move freely).
+		SpotTag = "CustomerSpot",
+		FallbackSpots = {
+			Vector3.new(13, 0, 22.5),
+			Vector3.new(26, 0, 0),
+			Vector3.new(13, 0, -22.5),
+			Vector3.new(-13, 0, -22.5),
+			Vector3.new(-26, 0, 0),
+		},
+		-- Spawning. One new customer every SpawnEverySeconds (random in range)
+		-- while fewer than MaxCustomers wait. A spot rests SpotCooldownSeconds after
+		-- its customer leaves. InitialCustomers appear as soon as the server starts.
+		MaxCustomers = 4,
+		InitialCustomers = 2,
+		SpawnEverySeconds = { 6, 12 },
+		SpotCooldownSeconds = 8,
+		-- Seconds a served or annoyed customer lingers (speech bubble) before leaving.
+		LeaveDelaySeconds = 2.5,
+		-- How close (studs, horizontal) a player must stand to sell.
+		InteractRange = 8,
+		-- Rate limit on sale attempts per player (per second, burst).
+		SellRate = 2,
+		SellBurst = 3,
+		-- Base gold for one dose of each potion, before customer and quality factors.
+		BasePrice = table.freeze({
+			sunbloom_tonic = 10,
+			moonberry_brew = 18,
+			glowcap_elixir = 30,
+		} :: { [string]: number }),
+		-- Quality only ever adds to the price. A potion at QualityBase (the lowest
+		-- quality brewing gives, Config.Brewing.MinQuality) sells at base price; a
+		-- quality-100 potion sells for base * (1 + QualityBonusAtMax), in a straight
+		-- line between. Below a customer's quality wish still sells at that price,
+		-- it just never earns an ingredient reward.
+		QualityBase = 25,
+		QualityBonusAtMax = 1,
+		-- Hard ceiling on gold from one sale, whatever the factors say.
+		MaxGoldPerSale = 150,
+		-- Ingredient rewards: at most this many per player per in-game day, so
+		-- selling can never mint ingredients faster than brewing uses them. Each
+		-- type's ingredientChance must stay below 1 / (doses per brew) or the server
+		-- warns on start (SaleRules.ingredientLoopRatio).
+		MaxIngredientRewardsPerDay = 6,
+		-- Customer types. weight = how often they appear. qualityWishes = minimum
+		-- qualities they may ask for (0 = any). Every customer only buys exactly the
+		-- potion they asked for. leavesWhenImpatient: if true the customer gives up
+		-- after `patience` seconds; off for everyone for now (Rob: customers don't
+		-- drop requests). Intended later for VIPs as a rush mechanic.
+		Types = table.freeze({
+			{
+				id = "commoner",
+				name = "Villager",
+				weight = 6,
+				patience = 50,
+				leavesWhenImpatient = false,
+				priceMultiplier = 1,
+				qualityWishes = { 0, 35 },
+				ingredientChance = 0,
+				ingredientIds = {},
+				color = Color3.fromRGB(150, 150, 150),
+			},
+			{
+				id = "guild",
+				name = "Guild member",
+				weight = 3,
+				patience = 45,
+				leavesWhenImpatient = false,
+				priceMultiplier = 1.4,
+				qualityWishes = { 35, 60 },
+				ingredientChance = 0.15,
+				ingredientIds = { "moonberry", "glowcap" },
+				color = Color3.fromRGB(120, 140, 125),
+				hat = Color3.fromRGB(86, 150, 92),
+			},
+			{
+				id = "vip",
+				name = "VIP",
+				weight = 1,
+				patience = 35,
+				leavesWhenImpatient = false,
+				priceMultiplier = 2.2,
+				qualityWishes = { 60, 90 },
+				ingredientChance = 0.25,
+				ingredientIds = { "glowcap" },
+				color = Color3.fromRGB(140, 128, 150),
+				hat = Color3.fromRGB(230, 190, 80),
+			},
+		}),
+	}),
+
 	Camera = table.freeze({
 		-- Camera while walking around your camp. The HUD button cycles these so
 		-- they can be compared: "Follow" (angled third person, fixed direction),
