@@ -40,6 +40,8 @@ return table.freeze({
 		-- The camp's bin (drop a wrongly held item), unscaled camp-local studs.
 		-- Walking to it is the cost of a mistake.
 		BinOffset = Vector3.new(8, 0, 9),
+		-- The sand pile for cooling the fire (see Config.Brewing Sand*).
+		SandOffset = Vector3.new(-6, 0, 6),
 		-- Where an owner's character appears, in unscaled camp-local space.
 		SpawnOffset = Vector3.new(0, 3, 12),
 	}),
@@ -79,6 +81,17 @@ return table.freeze({
 		ParOverheadSeconds = 20, -- fire, fetching and adding the first ingredient
 		ParSlack = 1.3, -- allowance for speed/heat mistakes on top of brew time
 		ParPerPrepSeconds = 10, -- per chop/grind step
+		-- Sand cools the fire slowly (the opposite of a bellows). Hold at the pile
+		-- to scoop, carry it to the cauldron, hold to pour. One shovel takes
+		-- SandCoolTotal heat off, spread over SandCoolTotal / SandCoolPerSecond
+		-- seconds; a log adds heat at once, so sand is a recovery move.
+		SandScoopSeconds = 1.5,
+		SandPourSeconds = 1.5,
+		SandCoolTotal = 14,
+		SandCoolPerSecond = 3.5,
+		MaxSandCharge = 28, -- pending cooling that can be queued up
+		-- Look-ahead for the "this will overheat" warning, in seconds.
+		OverheatLookahead = 25,
 		-- Dropping an ingredient in the bin returns it to stock (practice stock is
 		-- unlimited anyway). Set false once ingredients become a real cost.
 		BinRefundsIngredient = true,

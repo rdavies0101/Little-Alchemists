@@ -775,6 +775,15 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	end
 	if recipe and brewing then
 		updateMeter(self.heat, recipe.heat, recipe.heatRange, 100, HEAT_LABELS, not recipe.lit)
+		-- Early warning: a log burning now will carry the heat past the band.
+		if
+			recipe.lit
+			and recipe.heat <= recipe.heatRange[2]
+			and recipe.heatForecast > recipe.heatRange[2]
+		then
+			self.heat.status.Text = "HEATING UP"
+			self.heat.status.TextColor3 = COLORS.warn
+		end
 		self.stirRange = recipe.stirRange
 		self:showStir(recipe.stirSpeed)
 		local p = math.clamp(recipe.progress, 0, 1)

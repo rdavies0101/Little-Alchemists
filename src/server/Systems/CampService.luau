@@ -13,6 +13,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 export type Markers = {
 	cauldron: BasePart,
 	wood: BasePart,
+	sand: BasePart,
 	cupboard: BasePart,
 	chop: BasePart,
 	grind: BasePart,
@@ -154,6 +155,99 @@ local function buildBin(model: Model, offset: Vector3, scale: number): BasePart
 	return marker
 end
 
+-- A mound of sand with a shovel stuck in it, for cooling the fire.
+local function buildSandPile(model: Model, offset: Vector3, scale: number): BasePart
+	local equipment = model:FindFirstChild("Equipment")
+	assert(equipment, "camp template is missing Equipment")
+	local pile = Instance.new("Model")
+	pile.Name = "SandPile"
+	local base = Vector3.new(offset.X * scale, offset.Y, offset.Z * scale)
+
+	local function part(
+		name: string,
+		shape: Enum.PartType,
+		size: Vector3,
+		cframe: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		collide: boolean
+	)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Shape = shape
+		p.Size = size
+		p.CFrame = cframe
+		p.Color = color
+		p.Material = material
+		p.Anchored = true
+		p.CanCollide = collide
+		p.CanTouch = false
+		p.CanQuery = true
+		p.Parent = pile
+		return p
+	end
+	local sand = Color3.fromRGB(222, 196, 140)
+	part(
+		"Mound",
+		Enum.PartType.Ball,
+		Vector3.new(4.6, 3, 4.6),
+		CFrame.new(base + Vector3.new(0, 0.4, 0)),
+		sand,
+		Enum.Material.Sand,
+		true
+	)
+	local handleColor = Color3.fromRGB(120, 84, 52)
+	part(
+		"ShovelHandle",
+		Enum.PartType.Block,
+		Vector3.new(0.25, 3.4, 0.25),
+		CFrame.new(base + Vector3.new(0.9, 2.3, 0.2)) * CFrame.Angles(0, 0, math.rad(-12)),
+		handleColor,
+		Enum.Material.Wood,
+		false
+	)
+	part(
+		"ShovelBlade",
+		Enum.PartType.Block,
+		Vector3.new(0.9, 0.9, 0.12),
+		CFrame.new(base + Vector3.new(0.65, 1.2, 0.2)) * CFrame.Angles(0, 0, math.rad(-12)),
+		Color3.fromRGB(110, 110, 118),
+		Enum.Material.Metal,
+		false
+	)
+
+	local marker = Instance.new("Part")
+	marker.Name = "Interact"
+	marker.Size = Vector3.new(0.45, 0.45, 0.45)
+	marker.Position = base + Vector3.new(0, 2.4, 0)
+	marker.Transparency = 1
+	marker.Anchored = true
+	marker.CanCollide = false
+	marker.CanTouch = false
+	marker.CanQuery = false
+	marker.Parent = pile
+
+	local tag = Instance.new("BillboardGui")
+	tag.Name = "Label"
+	tag.Size = UDim2.fromOffset(90, 26)
+	tag.StudsOffset = Vector3.new(0, 1.6, 0)
+	tag.MaxDistance = 70
+	tag.Adornee = marker
+	tag.Parent = pile
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Font = Enum.Font.FredokaOne
+	text.TextSize = 20
+	text.Text = "Sand"
+	text.TextColor3 = Color3.fromRGB(255, 248, 232)
+	text.TextStrokeTransparency = 0.3
+	text.Parent = tag
+
+	pile.Parent = equipment
+	return marker
+end
+
 function CampService.onClaimed(listener: (Camp) -> ())
 	table.insert(claimedListeners, listener)
 	for _, camp in campsBySlot do
@@ -194,6 +288,7 @@ function CampService.claim(player: Player): Camp?
 	model.WorldPivot = CFrame.identity
 	applyArenaScale(model, Config.Camps.ArenaScale)
 	local binMarker = buildBin(model, Config.Camps.BinOffset, Config.Camps.ArenaScale)
+	local sandMarker = buildSandPile(model, Config.Camps.SandOffset, Config.Camps.ArenaScale)
 	model:PivotTo(cframe)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
@@ -211,6 +306,7 @@ function CampService.claim(player: Player): Camp?
 			chop = findPart(model, { "Equipment", "ChoppingStation", "Interact" }),
 			grind = findPart(model, { "Equipment", "GrindingStation", "Interact" }),
 			bin = binMarker,
+			sand = sandMarker,
 		},
 	}
 	model.Parent = campsFolder
