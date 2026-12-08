@@ -88,6 +88,13 @@ return table.freeze({
 		CircleMaxRadius = 0.42,
 	}),
 
+	Debug = table.freeze({
+		-- Who sees the hidden debug toggle (top-left "dbg"): Studio, the place's
+		-- owner, and these Roblox UserIds. Display-only; grants no powers.
+		AllowedUserIds = {} :: { number },
+		AllowPlaceOwner = true,
+	}),
+
 	Network = table.freeze({
 		-- Max brewing state snapshots per second sent to a player.
 		StateHz = 6,

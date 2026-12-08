@@ -15,6 +15,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 
 local BrewHUD = require(script.Parent.Parent.Brewing.BrewHUD)
 local CameraRig = require(script.Parent.Parent.Brewing.CameraRig)
+local DebugState = require(script.Parent.Parent.Brewing.DebugState)
 local StirMethods = require(script.Parent.Parent.Brewing.StirMethods)
 local CampEffectsController = require(script.Parent.CampEffectsController)
 
@@ -34,6 +35,11 @@ local gestureKey = ""
 local controlsLocked = false
 
 local function fire(verb: Types.BrewVerb, arg: any?)
+	if (verb == "stir" or verb == "grind") and typeof(arg) == "number" then
+		DebugState.recordStrokes(arg)
+	elseif verb == "chop" then
+		DebugState.chopsSent += 1
+	end
 	actionRemote:FireServer(verb, arg)
 end
 
@@ -70,6 +76,7 @@ local function stopCurrentGesture()
 		stopGesture = nil
 	end
 	gestureKey = ""
+	DebugState.gesture = "-"
 end
 
 -- Start the chosen stir method for stirring, or for grinding at the mortar.
@@ -110,6 +117,7 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 		end,
 	})
 	gestureKey = key
+	DebugState.gesture = key
 end
 
 -- Only show prompts on the local player's own camp.
@@ -184,6 +192,9 @@ local function onState(payload: unknown)
 		enterCamp(camp)
 	end
 
+	DebugState.mode = if snap.active
+		then `{snap.mode}{if snap.station then ":" .. snap.station else ""}`
+		else "outside"
 	local key = `{snap.mode}:{snap.station or ""}`
 	if key ~= viewKey then
 		viewKey = key
