@@ -2,7 +2,8 @@
 -- Finished potions, server-owned and saved (DataService). Two places a dose
 -- can be:
 --   stock   - the player's own supply, shown at the communal dispensers
---   satchel - potions the player carries (Config.Satchel.Capacity), oldest
+--   satchel - potions the player carries (Config.Satchel.Capacity plus the
+--             Bigger Satchel upgrade, see capacity()), oldest
 --             pickup first; selling takes from the front
 -- Each dose carries its quality. Every change goes through this module, which
 -- checks the profile is loaded; DispenserService checks proximity.
@@ -17,6 +18,8 @@
 --   PotionService.takeFromSatchel(player, recipeId?): PotionItem?
 --   PotionService.pickup(player, recipeId): (PotionItem?, string?)  -- stock -> satchel
 --   PotionService.putBack(player, recipeId): (PotionItem?, string?) -- satchel -> stock
+--   PotionService.capacity(player): number  -- satchel slots incl. upgrades
+--   PotionService.refresh(player)           -- resend the owner's view
 --   PotionService.onChanged(listener: (Player) -> ())
 
 local Players = game:GetService("Players")
@@ -26,6 +29,7 @@ local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local Types = require(ReplicatedStorage.Shared.Types)
+local UpgradeRules = require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
 
 local DataService = require(script.Parent.DataService)
 local Network = require(script.Parent.Network)
@@ -48,6 +52,10 @@ end
 
 local function validRecipe(recipeId: unknown): boolean
 	return typeof(recipeId) == "string" and Recipes.byId[recipeId] ~= nil
+end
+
+local function capacityOf(profile: Types.PlayerProfile?): number
+	return UpgradeRules.satchelCapacity(if profile then profile.upgrades else nil)
 end
 
 local function snapshot(player: Player): Types.PotionSnapshot
@@ -75,7 +83,7 @@ local function snapshot(player: Player): Types.PotionSnapshot
 		saving = DataService.isPersistent(player),
 		stock = stock,
 		satchel = satchel,
-		capacity = Config.Satchel.Capacity,
+		capacity = capacityOf(profile),
 		brewed = if profile then profile.stats.brewed else 0,
 		message = messages[player],
 	}
@@ -206,18 +214,20 @@ end
 -- Stock -> satchel, one dose. Caller has checked the player is at the
 -- dispenser. Returns the item, or nil and a reason for the player.
 function PotionService.pickup(player: Player, recipeId: string): (PotionItem?, string?)
-	local potions = potionsOf(player)
-	if not potions then
+	local profile = DataService.get(player)
+	if not profile then
 		return nil, "Still loading your potions..."
 	end
+	local potions = profile.potions
 	if not validRecipe(recipeId) then
 		return nil, nil
 	end
-	if #potions.satchel >= Config.Satchel.Capacity then
+	local capacity = capacityOf(profile)
+	if #potions.satchel >= capacity then
 		notify(player, "Your satchel is full")
 		return nil, "Your satchel is full"
 	end
-	local item = PotionLedger.pickup(potions, recipeId, Config.Satchel.Capacity)
+	local item = PotionLedger.pickup(potions, recipeId, capacity)
 	if not item then
 		local reason = `No {Recipes.byId[recipeId].name} in stock: brew some first`
 		notify(player, reason)
@@ -239,6 +249,16 @@ function PotionService.putBack(player: Player, recipeId: string): (PotionItem?, 
 	end
 	changed(player, `Put back a {Recipes.byId[recipeId].name}`)
 	return item, nil
+end
+
+-- Satchel slots this player has (base plus upgrades).
+function PotionService.capacity(player: Player): number
+	return capacityOf(DataService.get(player))
+end
+
+-- Resend the owner's view (e.g. after an upgrade changed their capacity).
+function PotionService.refresh(player: Player)
+	sendSoon(player)
 end
 
 function PotionService.onChanged(listener: (Player) -> ())
