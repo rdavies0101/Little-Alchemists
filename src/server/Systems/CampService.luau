@@ -1,7 +1,9 @@
 --!strict
--- Camp ownership. Slots come from Config.Camps; a player claims a free slot and
--- the camp model is cloned there. Nothing is hard-wired to a player or slot, so
--- growing the ring (6 -> 12) is a config + geometry change.
+-- Camp ownership. Slots come from Config.Camps; a player (or a test bot) claims
+-- a free slot and the camp model is cloned there. Nothing is hard-wired to a
+-- player or slot, so growing the ring (6 -> 12) is a config + geometry change.
+-- Bots only borrow camps: when a player needs one and the ring is full, the
+-- first bot camp is released for them.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,7 +25,10 @@ export type Markers = {
 
 export type Camp = {
 	slot: number,
-	owner: Player,
+	-- The player who owns it, or nil for a bot camp (see BotService).
+	owner: Player?,
+	ownerName: string,
+	isBot: boolean,
 	model: Model,
 	cframe: CFrame,
 	markers: Markers,
@@ -305,24 +310,46 @@ function CampService.get(player: Player): Camp?
 	return campsByPlayer[player]
 end
 
--- Claim the next free slot for a player. Returns the existing camp if they
--- already own one, or nil when every slot is taken.
-function CampService.claim(player: Player): Camp?
-	local existing = campsByPlayer[player]
-	if existing then
-		return existing
-	end
-
+local function freeSlot(): number?
 	local taken: { [number]: boolean } = {}
 	for slot in campsBySlot do
 		taken[slot] = true
 	end
-	local slot = CampLayout.firstFree(Config.Camps.ClaimOrder, Config.Camps.SlotCount, taken)
-	if not slot then
-		warn(`[CampService] no free camp for {player.Name}`)
-		return nil
-	end
+	return CampLayout.firstFree(Config.Camps.ClaimOrder, Config.Camps.SlotCount, taken)
+end
 
+local function releaseCamp(camp: Camp)
+	if campsBySlot[camp.slot] ~= camp then
+		return
+	end
+	campsBySlot[camp.slot] = nil
+	local owner = camp.owner
+	if owner and campsByPlayer[owner] == camp then
+		campsByPlayer[owner] = nil
+	end
+	for _, listener in releasedListeners do
+		task.spawn(listener, camp)
+	end
+	camp.model:Destroy()
+end
+
+-- Hand the first bot camp (in slot order) back so a player can have it.
+local function evictBot(): boolean
+	local slots: { number } = {}
+	for slot, camp in campsBySlot do
+		if camp.isBot then
+			table.insert(slots, slot)
+		end
+	end
+	if #slots == 0 then
+		return false
+	end
+	table.sort(slots)
+	releaseCamp(campsBySlot[slots[1]])
+	return true
+end
+
+local function build(slot: number, owner: Player?, ownerName: string): Camp
 	local cframe = CampLayout.slotCFrame(slot, Config.Camps)
 	local model = template():Clone()
 	model.Name = `Camp_{slot}`
@@ -336,11 +363,15 @@ function CampService.claim(player: Player): Camp?
 	model:PivotTo(cframe)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
-	model:SetAttribute("OwnerUserId", player.UserId)
+	model:SetAttribute("OwnerUserId", if owner then owner.UserId else 0)
+	model:SetAttribute("OwnerName", ownerName)
+	model:SetAttribute("IsBot", owner == nil)
 
 	local camp: Camp = {
 		slot = slot,
-		owner = player,
+		owner = owner,
+		ownerName = ownerName,
+		isBot = owner == nil,
 		model = model,
 		cframe = cframe,
 		markers = {
@@ -356,7 +387,9 @@ function CampService.claim(player: Player): Camp?
 	}
 	model.Parent = campsFolder
 	campsBySlot[slot] = camp
-	campsByPlayer[player] = camp
+	if owner then
+		campsByPlayer[owner] = camp
+	end
 
 	for _, listener in claimedListeners do
 		task.spawn(listener, camp)
@@ -364,17 +397,50 @@ function CampService.claim(player: Player): Camp?
 	return camp
 end
 
+-- Claim the next free slot for a player. Returns the existing camp if they
+-- already own one, or nil when every slot is taken by players. A bot gives
+-- up its camp if that is the only way to fit the player in.
+function CampService.claim(player: Player): Camp?
+	local existing = campsByPlayer[player]
+	if existing then
+		return existing
+	end
+	local slot = freeSlot()
+	if not slot and evictBot() then
+		slot = freeSlot()
+	end
+	if not slot then
+		warn(`[CampService] no free camp for {player.Name}`)
+		return nil
+	end
+	return build(slot, player, player.DisplayName)
+end
+
+-- Claim a free slot for a test bot. Bots never push anyone out: nil when full.
+function CampService.claimForBot(name: string): Camp?
+	local slot = freeSlot()
+	if not slot then
+		return nil
+	end
+	return build(slot, nil, name)
+end
+
+-- Is this camp still claimed (bots check this to know they were evicted)?
+function CampService.isActive(camp: Camp): boolean
+	return campsBySlot[camp.slot] == camp
+end
+
 function CampService.release(player: Player)
 	local camp = campsByPlayer[player]
-	if not camp then
-		return
+	if camp then
+		releaseCamp(camp)
 	end
-	campsByPlayer[player] = nil
-	campsBySlot[camp.slot] = nil
-	for _, listener in releasedListeners do
-		task.spawn(listener, camp)
+end
+
+function CampService.releaseBot(camp: Camp)
+	if camp.isBot then
+		releaseCamp(camp)
 	end
-	camp.model:Destroy()
 end
 
 -- Is a world position inside this camp's wedge footprint?

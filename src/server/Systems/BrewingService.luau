@@ -1027,7 +1027,7 @@ end
 
 local function onCampClaimed(camp: Camp)
 	local player = camp.owner
-	if sessions[player] then
+	if not player or sessions[player] then -- bot camps are run by BotService
 		return
 	end
 	local session: Session = {
@@ -1074,11 +1074,12 @@ local function onCampClaimed(camp: Camp)
 end
 
 local function onCampReleased(camp: Camp)
-	local session = sessions[camp.owner]
-	if not session or session.camp ~= camp then
+	local player = camp.owner
+	local session = player and sessions[player]
+	if not player or not session or session.camp ~= camp then
 		return
 	end
-	sessions[camp.owner] = nil
+	sessions[player] = nil
 	for _, connection in session.connections do
 		connection:Disconnect()
 	end
