@@ -1,13 +1,14 @@
 --!strict
--- Rhythm fallback: a needle swings across a bar; tap (anywhere on the big
--- button, or Space / click) while it is inside the sweet spot. Good taps send a
--- small burst of strokes, misses send nothing and briefly lock input. Useful on
--- small screens or for players who find circling awkward.
+-- Rhythm fallback: a needle sweeps across a bar at constant speed; tap the big
+-- button (or Space / A) while it is in the green zone for a burst of strokes,
+-- or in the lighter "near" zone for a smaller one. Misses send nothing and
+-- briefly lock input. All widths and speeds are in Config.Input.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 
@@ -18,10 +19,11 @@ type Context = {
 	onSpin: (delta: number) -> (),
 }
 
-local HIT_COOLDOWN = 0.2
-local MISS_LOCK = 0.45
+local HIT_COOLDOWN = 0.15
 local GOOD = Color3.fromRGB(143, 196, 94)
+local NEAR = Color3.fromRGB(214, 196, 94)
 local BAD = Color3.fromRGB(235, 96, 80)
+local TRACK = Color3.fromRGB(37, 29, 36)
 local FLASH = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 local Rhythm = {
@@ -29,12 +31,38 @@ local Rhythm = {
 	label = "Tap",
 }
 
+-- Triangle wave 0 -> 1 -> 0: constant needle speed, so the time spent in the
+-- zone is simply zoneWidth * period.
+local function triangle(clock: number, period: number): number
+	local phase = (clock / period) % 1
+	return if phase < 0.5 then phase * 2 else 2 - phase * 2
+end
+
+local function zoneFrame(
+	parent: Instance,
+	name: string,
+	width: number,
+	color: Color3,
+	transparency: number
+): Frame
+	local zone = Instance.new("Frame")
+	zone.Name = name
+	zone.AnchorPoint = Vector2.new(0.5, 0)
+	zone.Position = UDim2.fromScale(0.5, 0)
+	zone.Size = UDim2.fromScale(math.clamp(width, 0, 1), 1)
+	zone.BackgroundColor3 = color
+	zone.BackgroundTransparency = transparency
+	zone.BorderSizePixel = 0
+	zone.Parent = parent
+	return zone
+end
+
 function Rhythm.start(ctx: Context): () -> ()
 	local connections: { RBXScriptConnection } = {}
 	local clock = 0
 	local lockedUntil = 0
+	local cfg = Config.Input
 
-	-- Widget sits above the bottom-centre thumb area; scaled like the HUD.
 	local root = Instance.new("Frame")
 	root.Name = "RhythmWidget"
 	root.AnchorPoint = Vector2.new(0.5, 1)
@@ -44,7 +72,7 @@ function Rhythm.start(ctx: Context): () -> ()
 	root.Parent = ctx.layer
 	local scale = Instance.new("UIScale")
 	scale.Parent = root
-	local camera = workspace.CurrentCamera
+	local camera = Workspace.CurrentCamera
 	if camera then
 		local s = math.min(camera.ViewportSize.X, camera.ViewportSize.Y)
 		scale.Scale = math.clamp(s / 400, 0.85, 1.6)
@@ -52,9 +80,9 @@ function Rhythm.start(ctx: Context): () -> ()
 
 	local bar = Instance.new("Frame")
 	bar.Name = "Bar"
-	bar.Size = UDim2.fromOffset(300, 30)
+	bar.Size = UDim2.fromOffset(300, 34)
 	bar.Position = UDim2.fromOffset(10, 0)
-	bar.BackgroundColor3 = Color3.fromRGB(37, 29, 36)
+	bar.BackgroundColor3 = TRACK
 	bar.BorderSizePixel = 0
 	bar.Parent = root
 	local barCorner = Instance.new("UICorner")
@@ -65,21 +93,13 @@ function Rhythm.start(ctx: Context): () -> ()
 	barStroke.Thickness = 2
 	barStroke.Parent = bar
 
-	local sweet = Config.Input.RhythmSweetSpot
-	local zone = Instance.new("Frame")
-	zone.Name = "SweetSpot"
-	zone.AnchorPoint = Vector2.new(0.5, 0)
-	zone.Position = UDim2.fromScale(0.5, 0)
-	zone.Size = UDim2.fromScale(sweet, 1)
-	zone.BackgroundColor3 = GOOD
-	zone.BackgroundTransparency = 0.35
-	zone.BorderSizePixel = 0
-	zone.Parent = bar
+	zoneFrame(bar, "NearSpot", cfg.RhythmNearSpot, NEAR, 0.65)
+	zoneFrame(bar, "SweetSpot", cfg.RhythmSweetSpot, GOOD, 0.3)
 
 	local needle = Instance.new("Frame")
 	needle.Name = "Needle"
 	needle.AnchorPoint = Vector2.new(0.5, 0.5)
-	needle.Size = UDim2.new(0, 6, 1, 14)
+	needle.Size = UDim2.new(0, 8, 1, 16)
 	needle.Position = UDim2.fromScale(0, 0.5)
 	needle.BackgroundColor3 = Color3.fromRGB(255, 248, 232)
 	needle.BorderSizePixel = 0
@@ -93,8 +113,8 @@ function Rhythm.start(ctx: Context): () -> ()
 	tap.TextColor3 = Color3.fromRGB(65, 39, 35)
 	tap.BackgroundColor3 = Color3.fromRGB(251, 231, 192)
 	tap.AnchorPoint = Vector2.new(0.5, 0)
-	tap.Position = UDim2.new(0.5, 0, 0, 44)
-	tap.Size = UDim2.fromOffset(220, 110)
+	tap.Position = UDim2.new(0.5, 0, 0, 48)
+	tap.Size = UDim2.fromOffset(240, 110)
 	tap.BorderSizePixel = 0
 	tap.Parent = root
 	local tapCorner = Instance.new("UICorner")
@@ -102,13 +122,12 @@ function Rhythm.start(ctx: Context): () -> ()
 	tapCorner.Parent = tap
 
 	local function needlePosition(): number
-		local period = math.max(Config.Input.RhythmPeriodSeconds, 0.2)
-		return (math.sin(clock * 2 * math.pi / period) + 1) / 2
+		return triangle(clock, math.max(cfg.RhythmPeriodSeconds, 0.2))
 	end
 
 	local function flash(color: Color3)
 		bar.BackgroundColor3 = color
-		TweenService:Create(bar, FLASH, { BackgroundColor3 = Color3.fromRGB(37, 29, 36) }):Play()
+		TweenService:Create(bar, FLASH, { BackgroundColor3 = TRACK }):Play()
 	end
 
 	local function attempt()
@@ -116,13 +135,19 @@ function Rhythm.start(ctx: Context): () -> ()
 		if now < lockedUntil then
 			return
 		end
-		if math.abs(needlePosition() - 0.5) <= sweet / 2 then
+		local distance = math.abs(needlePosition() - 0.5)
+		if distance <= cfg.RhythmSweetSpot / 2 then
 			lockedUntil = now + HIT_COOLDOWN
 			flash(GOOD)
-			ctx.onStrokes(Config.Input.RhythmStrokesPerHit)
+			ctx.onStrokes(cfg.RhythmStrokesPerHit)
 			ctx.onSpin(math.pi / 2)
+		elseif distance <= cfg.RhythmNearSpot / 2 then
+			lockedUntil = now + HIT_COOLDOWN
+			flash(NEAR)
+			ctx.onStrokes(cfg.RhythmStrokesPerNear)
+			ctx.onSpin(math.pi / 4)
 		else
-			lockedUntil = now + MISS_LOCK
+			lockedUntil = now + cfg.RhythmMissLockSeconds
 			flash(BAD)
 		end
 	end

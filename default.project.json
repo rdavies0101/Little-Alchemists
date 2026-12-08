@@ -29,7 +29,7 @@
         "$className": "Part",
         "$properties": {
           "Anchored": true,
-          "Size": [160, 1, 160],
+          "Size": [260, 1, 260],
           "Position": [0, -0.6, 0],
           "Material": "Cobblestone",
           "Color": [0.62, 0.58, 0.52],

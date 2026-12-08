@@ -64,7 +64,7 @@ function DebugOverlayController.start()
 	panel.TextYAlignment = Enum.TextYAlignment.Top
 	panel.BackgroundColor3 = Color3.new(0, 0, 0)
 	panel.BackgroundTransparency = 0.35
-	panel.Size = UDim2.fromOffset(260, 150)
+	panel.Size = UDim2.fromOffset(300, 190)
 	panel.Position = UDim2.fromOffset(52, 4)
 	panel.Active = false
 	panel.Parent = gui
@@ -126,6 +126,10 @@ function DebugOverlayController.start()
 			`touches {count}  {lastTouch}`,
 			`mode {DebugState.mode}  gesture {DebugState.gesture}`,
 			`strokes/s {DebugState.strokesPerSecond()}  total {DebugState.strokesSent}`,
+			`circle r {string.format("%.1f", DebugState.circleRadius)} studs  resets {DebugState.circleResets}`,
+			`stir shown {math.floor(DebugState.predictedStir)}  server {math.floor(
+				DebugState.serverStir
+			)}`,
 			`chops {DebugState.chopsSent}`,
 			`touch {UserInputService.TouchEnabled}  kb {UserInputService.KeyboardEnabled}`,
 		}, "\n")

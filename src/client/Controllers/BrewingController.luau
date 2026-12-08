@@ -3,6 +3,7 @@
 -- movement lock) and turns input into requests. It never decides outcomes.
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -33,10 +34,20 @@ local stirMethodIndex = 1
 local stopGesture: (() -> ())? = nil
 local gestureKey = ""
 local controlsLocked = false
+local viewIndex = 1
+
+-- Stir meter prediction: the server is authoritative, but the meter shows the
+-- local estimate so it moves the instant a stroke is made.
+local predictedStir = 0
+local recentStrokes: { { at: number, count: number } } = {}
 
 local function fire(verb: Types.BrewVerb, arg: any?)
 	if (verb == "stir" or verb == "grind") and typeof(arg) == "number" then
 		DebugState.recordStrokes(arg)
+		if verb == "stir" then
+			predictedStir = math.min(100, predictedStir + Config.Brewing.StirPerStroke * arg)
+			table.insert(recentStrokes, { at = os.clock(), count = arg })
+		end
 	elseif verb == "chop" then
 		DebugState.chopsSent += 1
 	end
@@ -134,8 +145,7 @@ local function leaveCamp()
 	stopCurrentGesture()
 	setControlsLocked(false)
 	ProximityPromptService.Enabled = true
-	local character = player.Character
-	CameraRig.exit(character and character:FindFirstChildOfClass("Humanoid"))
+	CameraRig.exit()
 	local camp = activeCamp
 	if camp then
 		local roof = camp:FindFirstChild("Pack01_Arena")
@@ -204,6 +214,25 @@ local function onState(payload: unknown)
 		ProximityPromptService.Enabled = snap.mode == "arena"
 	end
 
+	-- Re-base the prediction on the server value plus strokes it can't have
+	-- seen yet (sent within roughly one round trip).
+	local recipe = snap.recipe
+	if recipe then
+		local window = player:GetNetworkPing() * 2 + 1 / Config.Network.StateHz
+		local now = os.clock()
+		local pending = 0
+		local kept = {}
+		for _, entry in recentStrokes do
+			if now - entry.at <= window then
+				pending += entry.count
+				table.insert(kept, entry)
+			end
+		end
+		recentStrokes = kept
+		predictedStir = math.clamp(recipe.stir + pending * Config.Brewing.StirPerStroke, 0, 100)
+		DebugState.serverStir = recipe.stir
+	end
+
 	hud:render(snap)
 	syncGesture(snap)
 end
@@ -212,6 +241,11 @@ function BrewingController.init()
 	for i, id in Config.Input.StirMethods do
 		if id == Config.Input.DefaultStirMethod then
 			stirMethodIndex = i
+		end
+	end
+	for i, view in Config.Camera.Views do
+		if view == Config.Camera.DefaultView then
+			viewIndex = i
 		end
 	end
 end
@@ -244,6 +278,17 @@ function BrewingController.start()
 		onChop = function()
 			fire("chop")
 		end,
+		onCycleView = function()
+			viewIndex = viewIndex % #Config.Camera.Views + 1
+			local view = Config.Camera.Views[viewIndex]
+			CameraRig.setView(view)
+			hud:setViewLabel(view)
+			local snap = last
+			local camp = activeCamp
+			if snap and camp then
+				CameraRig.aim(camp, snap.mode, snap.station)
+			end
+		end,
 		onCycleStir = function()
 			stirMethodIndex = stirMethodIndex % #Config.Input.StirMethods + 1
 			local method = StirMethods.get(currentMethodId())
@@ -253,6 +298,20 @@ function BrewingController.start()
 	}, choices)
 	local method = StirMethods.get(currentMethodId())
 	hud:setStirMethodLabel(if method then method.label else currentMethodId())
+	hud:setViewLabel(CameraRig.view())
+
+	-- Every frame while stirring: decay the predicted meter and redraw it.
+	RunService.RenderStepped:Connect(function(dt: number)
+		local snap = last
+		if not snap or not snap.active or not snap.recipe then
+			return
+		end
+		predictedStir = math.max(0, predictedStir - Config.Brewing.StirDecayPerSecond * dt)
+		DebugState.predictedStir = predictedStir
+		if snap.mode == "stir" then
+			hud:showStir(predictedStir)
+		end
+	end)
 
 	-- Keyboard shortcut for chopping on desktop.
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)

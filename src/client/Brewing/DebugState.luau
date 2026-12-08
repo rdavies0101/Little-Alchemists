@@ -7,6 +7,10 @@ local DebugState = {
 	gesture = "-", -- e.g. "stir:Circle"
 	strokesSent = 0,
 	chopsSent = 0,
+	circleRadius = 0, -- studs from the potion centre, last circle sample
+	circleResets = 0, -- times the circle gesture lost its place
+	predictedStir = 0,
+	serverStir = 0,
 	strokeTimes = {} :: { number }, -- os.clock() of recent stroke messages
 }
 
