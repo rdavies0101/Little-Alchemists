@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Fuels = require(ReplicatedStorage.Shared.Brewing.Fuels)
 local Types = require(ReplicatedStorage.Shared.Types)
+local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 
 export type Callbacks = {
 	onSelectRecipe: (recipeId: string) -> (),
@@ -863,7 +864,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	self.recipePanel.Visible = choosing
 	local result = snap.lastResult
 	self.resultLabel.Text = if result
-		then `Brewed {result.name} ×{result.doses}  ·  {string.rep("★", result.stars)} {result.label}  ·  {result.seconds}s (par {result.parSeconds}s)`
+		then `Brewed {result.name} ×{result.doses}  ·  {QualityStars.text(result.quality)}  ·  {result.seconds}s (par {result.parSeconds}s)`
 		else "Practice ingredients are restocked for each brew"
 	self.dosesLabel.Text = `Potions brewed: {snap.totalDoses} doses`
 

@@ -1,0 +1,495 @@
+--!strict
+-- Bottom-right action buttons, mobile first:
+--   * one big context button where the jump button used to be. It shows the
+--     nearest thing you can use (station, dispenser, customer...) and uses it;
+--     with nothing nearby it jumps.
+--   * a small Jump button (always there), Sprint (toggle) and Blink (a short
+--     teleport forward on a cooldown, decided by the server).
+-- ProximityPrompts keep doing the work (the server validates every trigger);
+-- this only replaces their default pop-ups with the one button. Keyboard keys
+-- still work: E / R for prompts, Space jump, Shift sprint, Q blink.
+
+local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+
+local player = Players.LocalPlayer
+
+local ActionButtonsController = {}
+
+local COLORS = {
+	cream = Color3.fromRGB(251, 231, 192),
+	ink = Color3.fromRGB(65, 39, 35),
+	plum = Color3.fromRGB(60, 43, 58),
+	gold = Color3.fromRGB(200, 155, 83),
+	purple = Color3.fromRGB(169, 116, 214),
+	green = Color3.fromRGB(143, 196, 94),
+	white = Color3.fromRGB(255, 248, 232),
+}
+local DESIGN_SHORT_SIDE = 400
+local MIN_SCALE, MAX_SCALE = 0.85, 1.6
+local PRESS = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local SETTLE = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+-- Icon per prompt (prompt name, or Brew_<station>).
+local ICONS: { [string]: string } = {
+	Brew_cauldron = "🧪",
+	Brew_wood = "🪵",
+	Brew_sand = "⛏️",
+	Brew_cupboard = "🌿",
+	Brew_chop = "🔪",
+	Brew_grind = "🥣",
+	Brew_bin = "🗑️",
+	Brew_exit = "🚪",
+	Take = "🧴",
+	PutBack = "↩️",
+	Sell = "💰",
+}
+local JUMP_ICON = "⤴️"
+local DEFAULT_ICON = "✋"
+
+type RoundButton = {
+	button: TextButton,
+	icon: TextLabel,
+	caption: TextLabel,
+	fill: Frame, -- hold progress / cooldown overlay
+}
+
+local gui: ScreenGui
+local main: RoundButton
+local secondary: TextButton
+local sprintButton: RoundButton
+local blinkButton: RoundButton
+local moveRemote: RemoteEvent
+
+local shown: { [ProximityPrompt]: boolean } = {}
+local primary: ProximityPrompt? = nil
+local alternate: ProximityPrompt? = nil
+local holding: ProximityPrompt? = nil
+local sprinting = false
+local shiftHeld = false
+local blinkReadyAt = 0 -- server time
+local blinkPendingUntil = 0 -- os.clock(); stops double taps before the reply
+
+-- Builders ---------------------------------------------------------------------
+
+local function round(
+	parent: Instance,
+	name: string,
+	size: number,
+	center: Vector2,
+	captionText: string
+): RoundButton
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Text = ""
+	b.AnchorPoint = Vector2.new(0.5, 0.5)
+	b.Position = UDim2.new(1, center.X, 1, center.Y)
+	b.Size = UDim2.fromOffset(size, size)
+	b.BackgroundColor3 = COLORS.plum
+	b.BackgroundTransparency = 0.15
+	b.AutoButtonColor = false
+	b.BorderSizePixel = 0
+	b.Parent = parent
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(1, 0)
+	c.Parent = b
+	local s = Instance.new("UIStroke")
+	s.Color = COLORS.gold
+	s.Thickness = 2
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = b
+
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.AnchorPoint = Vector2.new(0, 1)
+	fill.Position = UDim2.fromScale(0, 1)
+	fill.Size = UDim2.fromScale(1, 0)
+	fill.BackgroundColor3 = COLORS.white
+	fill.BackgroundTransparency = 0.6
+	fill.BorderSizePixel = 0
+	fill.Parent = b
+	local fc = Instance.new("UICorner")
+	fc.CornerRadius = UDim.new(1, 0)
+	fc.Parent = fill
+
+	local icon = Instance.new("TextLabel")
+	icon.Name = "Icon"
+	icon.BackgroundTransparency = 1
+	icon.Size = UDim2.fromScale(1, 0.62)
+	icon.Position = UDim2.fromScale(0, 0.06)
+	icon.TextScaled = true
+	icon.Font = Enum.Font.FredokaOne
+	icon.TextColor3 = COLORS.white
+	icon.Text = ""
+	icon.Parent = b
+
+	local caption = Instance.new("TextLabel")
+	caption.Name = "Caption"
+	caption.BackgroundTransparency = 1
+	caption.AnchorPoint = Vector2.new(0.5, 0)
+	caption.Position = UDim2.fromScale(0.5, 0.64)
+	caption.Size = UDim2.fromScale(0.9, 0.26)
+	caption.TextScaled = true
+	caption.Font = Enum.Font.FredokaOne
+	caption.TextColor3 = COLORS.cream
+	caption.Text = captionText
+	caption.Parent = b
+
+	local scale = Instance.new("UIScale")
+	scale.Parent = b
+	b.MouseButton1Down:Connect(function()
+		TweenService:Create(scale, PRESS, { Scale = 0.9 }):Play()
+	end)
+	b.MouseButton1Up:Connect(function()
+		TweenService:Create(scale, SETTLE, { Scale = 1 }):Play()
+	end)
+	b.MouseLeave:Connect(function()
+		TweenService:Create(scale, SETTLE, { Scale = 1 }):Play()
+	end)
+	return { button = b, icon = icon, caption = caption, fill = fill }
+end
+
+-- Character helpers -------------------------------------------------------------
+
+local function humanoid(): Humanoid?
+	local character = player.Character
+	return if character then character:FindFirstChildOfClass("Humanoid") else nil
+end
+
+local function rootPosition(): Vector3?
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root.Position else nil
+end
+
+local function jump()
+	local h = humanoid()
+	if h and h.Health > 0 then
+		h.Jump = true
+	end
+end
+
+local function applySpeed()
+	local h = humanoid()
+	if h then
+		local fast = sprinting or shiftHeld
+		h.WalkSpeed = if fast then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+	end
+	sprintButton.button.BackgroundColor3 = if sprinting then COLORS.green else COLORS.plum
+end
+
+local function blink()
+	local now = os.clock()
+	if Workspace:GetServerTimeNow() < blinkReadyAt or now < blinkPendingUntil then
+		return
+	end
+	blinkPendingUntil = now + 0.4
+	moveRemote:FireServer("blink")
+end
+
+-- Prompts --------------------------------------------------------------------
+
+local function promptPosition(prompt: ProximityPrompt): Vector3?
+	local parent = prompt.Parent
+	if parent and parent:IsA("BasePart") then
+		return parent.Position
+	elseif parent and parent:IsA("Attachment") then
+		return parent.WorldPosition
+	elseif parent and parent:IsA("Model") then
+		return parent:GetPivot().Position
+	end
+	return nil
+end
+
+local function usePromptStyle(prompt: Instance)
+	if prompt:IsA("ProximityPrompt") then
+		prompt.Style = Enum.ProximityPromptStyle.Custom
+	end
+end
+
+local function iconFor(prompt: ProximityPrompt): string
+	return ICONS[prompt.Name] or DEFAULT_ICON
+end
+
+local function endHold()
+	local prompt = holding
+	holding = nil
+	if prompt and prompt.Parent then
+		prompt:InputHoldEnd()
+	end
+	main.fill.Size = UDim2.fromScale(1, 0)
+end
+
+local function beginHold(prompt: ProximityPrompt)
+	endHold()
+	holding = prompt
+	prompt:InputHoldBegin()
+	if prompt.HoldDuration > 0 then
+		main.fill.Size = UDim2.fromScale(1, 0)
+		TweenService:Create(
+			main.fill,
+			TweenInfo.new(prompt.HoldDuration, Enum.EasingStyle.Linear),
+			{ Size = UDim2.fromScale(1, 1) }
+		):Play()
+	end
+end
+
+-- Nearest shown prompt, and another shown on the same object (e.g. Put back).
+local function choosePrompts()
+	local here = rootPosition()
+	local best: ProximityPrompt? = nil
+	local bestDistance = math.huge
+	for prompt in shown do
+		if prompt.Parent == nil or not prompt.Enabled then
+			shown[prompt] = nil
+			continue
+		end
+		local at = promptPosition(prompt)
+		local d = if here and at then (at - here).Magnitude else 0
+		if d < bestDistance then
+			best, bestDistance = prompt, d
+		end
+	end
+	local other: ProximityPrompt? = nil
+	if best then
+		for prompt in shown do
+			if prompt ~= best and prompt.Parent == best.Parent then
+				other = prompt
+				break
+			end
+		end
+	end
+	primary, alternate = best, other
+end
+
+local function render()
+	choosePrompts()
+	local prompt = primary
+	if prompt then
+		main.icon.Text = iconFor(prompt)
+		main.caption.Text = prompt.ActionText
+		main.button.BackgroundColor3 = COLORS.purple
+	else
+		main.icon.Text = JUMP_ICON
+		main.caption.Text = "Jump"
+		main.button.BackgroundColor3 = COLORS.plum
+	end
+	local other = alternate
+	secondary.Visible = other ~= nil
+	if other then
+		secondary.Text = `{iconFor(other)} {other.ActionText}`
+	end
+
+	-- Blink cooldown shading.
+	local left = blinkReadyAt - Workspace:GetServerTimeNow()
+	local cooldown = Config.Movement.Blink.Cooldown
+	blinkButton.fill.Size = UDim2.fromScale(1, math.clamp(left / cooldown, 0, 1))
+	blinkButton.caption.Text = if left > 0 then `{math.ceil(left)}s` else "Blink"
+end
+
+-- Hide Roblox's own touch jump button: our cluster replaces it.
+local function hideTouchJump()
+	if not UserInputService.TouchEnabled then
+		return
+	end
+	task.spawn(function()
+		local playerGui = player:WaitForChild("PlayerGui")
+		local touchGui = playerGui:WaitForChild("TouchGui", 30)
+		local frame = touchGui and touchGui:WaitForChild("TouchControlFrame", 10)
+		local button = frame and frame:WaitForChild("JumpButton", 10)
+		if button and button:IsA("GuiObject") then
+			button.Visible = false
+			button:GetPropertyChangedSignal("Visible"):Connect(function()
+				if button.Visible then
+					button.Visible = false
+				end
+			end)
+		end
+	end)
+end
+
+function ActionButtonsController.start()
+	moveRemote = Net.waitFor("MoveAction")
+
+	gui = Instance.new("ScreenGui")
+	gui.Name = "ActionButtons"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	gui.DisplayOrder = 12
+
+	-- Everything sits in one corner group so a single UIScale sizes it.
+	local cluster = Instance.new("Frame")
+	cluster.Name = "Cluster"
+	cluster.AnchorPoint = Vector2.new(1, 1)
+	cluster.Position = UDim2.new(1, 0, 1, 0)
+	cluster.Size = UDim2.fromOffset(260, 290)
+	cluster.BackgroundTransparency = 1
+	cluster.Parent = gui
+	local scale = Instance.new("UIScale")
+	scale.Parent = cluster
+
+	main = round(cluster, "Interact", 100, Vector2.new(-76, -72), "Jump")
+	main.caption.TextColor3 = COLORS.white
+	local jumpButton = round(cluster, "Jump", 54, Vector2.new(-176, -44), "Jump")
+	jumpButton.icon.Text = JUMP_ICON
+	sprintButton = round(cluster, "Sprint", 58, Vector2.new(-170, -128), "Sprint")
+	sprintButton.icon.Text = "👟"
+	blinkButton = round(cluster, "Blink", 58, Vector2.new(-92, -170), "Blink")
+	blinkButton.icon.Text = "✨"
+	blinkButton.fill.BackgroundColor3 = Color3.fromRGB(20, 14, 20)
+	blinkButton.fill.BackgroundTransparency = 0.35
+
+	secondary = Instance.new("TextButton")
+	secondary.Name = "Secondary"
+	secondary.AnchorPoint = Vector2.new(0.5, 0.5)
+	secondary.Position = UDim2.new(1, -110, 1, -230)
+	secondary.Size = UDim2.fromOffset(150, 40)
+	secondary.BackgroundColor3 = COLORS.cream
+	secondary.TextColor3 = COLORS.ink
+	secondary.Font = Enum.Font.FredokaOne
+	secondary.TextSize = 17
+	secondary.BorderSizePixel = 0
+	secondary.Visible = false
+	secondary.Parent = cluster
+	local sc = Instance.new("UICorner")
+	sc.CornerRadius = UDim.new(0, 12)
+	sc.Parent = secondary
+	local ss = Instance.new("UIStroke")
+	ss.Color = COLORS.gold
+	ss.Thickness = 2
+	ss.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	ss.Parent = secondary
+
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	local function rescale()
+		local camera = Workspace.CurrentCamera
+		if camera then
+			local size = camera.ViewportSize
+			scale.Scale =
+				math.clamp(math.min(size.X, size.Y) / DESIGN_SHORT_SIDE, MIN_SCALE, MAX_SCALE)
+		end
+	end
+	rescale()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	end
+
+	-- Buttons.
+	main.button.InputBegan:Connect(function(input: InputObject)
+		if
+			input.UserInputType ~= Enum.UserInputType.Touch
+			and input.UserInputType ~= Enum.UserInputType.MouseButton1
+		then
+			return
+		end
+		local prompt = primary
+		if prompt then
+			beginHold(prompt)
+		else
+			jump()
+		end
+	end)
+	main.button.InputEnded:Connect(function(input: InputObject)
+		if
+			input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+		then
+			endHold()
+		end
+	end)
+	secondary.Activated:Connect(function()
+		local prompt = alternate
+		if prompt then
+			prompt:InputHoldBegin()
+			prompt:InputHoldEnd()
+		end
+	end)
+	jumpButton.button.Activated:Connect(jump)
+	sprintButton.button.Activated:Connect(function()
+		sprinting = not sprinting
+		applySpeed()
+	end)
+	blinkButton.button.Activated:Connect(blink)
+
+	-- Keyboard: hold Shift to sprint, Q to blink.
+	ContextActionService:BindAction("Sprint", function(_, state: Enum.UserInputState)
+		shiftHeld = state == Enum.UserInputState.Begin
+		applySpeed()
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3)
+	ContextActionService:BindAction("Blink", function(_, state: Enum.UserInputState)
+		if state == Enum.UserInputState.Begin then
+			blink()
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.KeyCode.Q, Enum.KeyCode.ButtonY)
+
+	moveRemote.OnClientEvent:Connect(function(kind: unknown, at: unknown)
+		if kind == "blinkReady" and typeof(at) == "number" then
+			blinkReadyAt = at
+		end
+		blinkPendingUntil = 0
+	end)
+
+	-- Prompts use our button instead of their own pop-ups.
+	for _, descendant in Workspace:GetDescendants() do
+		usePromptStyle(descendant)
+	end
+	Workspace.DescendantAdded:Connect(usePromptStyle)
+	ProximityPromptService.PromptShown:Connect(function(prompt: ProximityPrompt)
+		shown[prompt] = true
+	end)
+	ProximityPromptService.PromptHidden:Connect(function(prompt: ProximityPrompt)
+		shown[prompt] = nil
+		if holding == prompt then
+			endHold()
+		end
+	end)
+	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt)
+		if holding == prompt then
+			main.fill.Size = UDim2.fromScale(1, 0)
+		end
+	end)
+
+	-- The brewing minigames switch prompts off and lock movement: hide the
+	-- whole cluster then.
+	local function syncEnabled()
+		gui.Enabled = ProximityPromptService.Enabled
+		if not ProximityPromptService.Enabled then
+			endHold()
+			table.clear(shown)
+		end
+	end
+	ProximityPromptService:GetPropertyChangedSignal("Enabled"):Connect(syncEnabled)
+	syncEnabled()
+
+	player.CharacterAdded:Connect(function()
+		task.defer(applySpeed)
+	end)
+	applySpeed()
+	hideTouchJump()
+
+	local accumulator = 0
+	RunService.Heartbeat:Connect(function(dt: number)
+		accumulator += dt
+		if accumulator < 0.1 then
+			return
+		end
+		accumulator = 0
+		render()
+	end)
+end
+
+return ActionButtonsController

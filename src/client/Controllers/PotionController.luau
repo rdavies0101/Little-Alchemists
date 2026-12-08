@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Types = require(ReplicatedStorage.Shared.Types)
+local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 
 local player = Players.LocalPlayer
 
@@ -41,12 +42,7 @@ local toast: TextLabel
 local toastToken = 0
 
 local function stars(quality: number): string
-	for _, band in Config.Brewing.QualityBands do
-		if quality >= band.min then
-			return string.rep("★", band.stars) .. string.rep("☆", 3 - band.stars)
-		end
-	end
-	return "☆☆☆"
+	return QualityStars.text(quality)
 end
 
 local function colorFor(snap: Types.PotionSnapshot, recipeId: string): Color3
@@ -199,7 +195,7 @@ local function render(snap: Types.PotionSnapshot)
 		local q = slot:FindFirstChild("Quality") :: TextLabel
 		if item then
 			slot.BackgroundColor3 = colorFor(snap, item.recipeId)
-			q.Text = tostring(item.quality)
+			q.Text = stars(item.quality)
 		else
 			slot.BackgroundColor3 = COLORS.slot
 			q.Text = ""

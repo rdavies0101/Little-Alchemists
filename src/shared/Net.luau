@@ -9,12 +9,20 @@ export type RemoteName =
 	| "PotionState"
 	| "PotionAction"
 	| "SellState"
+	| "MoveAction"
 
 local Net = {}
 
 Net.FOLDER_NAME = "Remotes"
-local names: { RemoteName } =
-	{ "BrewAction", "BrewState", "BrewCue", "PotionState", "PotionAction", "SellState" }
+local names: { RemoteName } = {
+	"BrewAction",
+	"BrewState",
+	"BrewCue",
+	"PotionState",
+	"PotionAction",
+	"SellState",
+	"MoveAction",
+}
 Net.NAMES = table.freeze(names)
 
 -- Client helper: wait for a server-created RemoteEvent.

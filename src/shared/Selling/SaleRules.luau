@@ -112,21 +112,4 @@ function SaleRules.ingredientLoopRatio(types: { CustomerType }, recipes: { Types
 	return worst
 end
 
--- Short wish text for a minimum quality, using the brewing quality bands
--- ({ min, label, stars }, highest first).
-function SaleRules.wishText(
-	minQuality: number,
-	bands: { { min: number, label: string, stars: number } }
-): string
-	if minQuality <= 0 then
-		return "Any quality"
-	end
-	for _, band in bands do
-		if minQuality >= band.min then
-			return `{string.rep("★", band.stars)} {band.label} or better`
-		end
-	end
-	return "Any quality"
-end
-
 return SaleRules
