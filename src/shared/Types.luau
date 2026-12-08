@@ -2,9 +2,44 @@
 -- Shared type definitions. Types that cross the client/server boundary
 -- (remote payloads, profile schema) live here so both sides agree.
 
+-- One dose of a finished potion. Quality 25-100 (see Config.Brewing.MinQuality).
+export type PotionItem = { recipeId: string, quality: number }
+
+-- Saved player data (DataService). JSON-safe only: strings, numbers, arrays
+-- and string-keyed tables. Bump version and add a migration when it changes.
 export type PlayerProfile = {
 	version: number,
 	coins: number,
+	potions: {
+		-- recipeId -> qualities, oldest first (taken from the front).
+		stock: { [string]: { number } },
+		-- carried potions, oldest pickup first.
+		satchel: { PotionItem },
+	},
+	stats: {
+		brewed: number, -- doses collected from the cauldron, all time
+		bestQuality: { [string]: number }, -- recipeId -> best quality brewed
+	},
+}
+
+-- Server -> owning client: the player's own potions only.
+export type PotionStockView = {
+	recipeId: string,
+	name: string,
+	color: Color3,
+	count: number,
+	nextQuality: number?, -- quality of the dose a tap would take
+	bestQuality: number?,
+}
+
+export type PotionSnapshot = {
+	ready: boolean, -- saved data has loaded
+	saving: boolean, -- false when this session cannot save (Studio without API access)
+	stock: { PotionStockView },
+	satchel: { PotionItem },
+	capacity: number,
+	brewed: number,
+	message: string?, -- short feedback for the last action
 }
 
 -- Brewing catalog ---------------------------------------------------------
@@ -150,7 +185,7 @@ export type BrewSnapshot = {
 	recipe: RecipeView?,
 	canChooseRecipe: boolean,
 	stock: { StockView },
-	totalDoses: number,
+	totalDoses: number, -- all-time doses brewed (saved)
 	lastResult: BrewResult?,
 	nextStation: string?, -- station key to highlight for new players
 	chopStart: number, -- server time the chop timing bar started

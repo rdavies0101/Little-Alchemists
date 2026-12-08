@@ -1,6 +1,6 @@
 --!strict
--- Session-only, server-owned inventory: ingredient stock and brewed potions.
--- No persistence yet (no DataStore) — that arrives with the economy work.
+-- Session-only, server-owned ingredient stock (practice stock, not saved).
+-- Finished potions live in PotionService and are saved by DataService.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,11 +9,8 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
 local Types = require(ReplicatedStorage.Shared.Types)
 
-export type PotionStack = { recipeId: string, doses: number, quality: number }
-
 type Inventory = {
 	stock: { [string]: number },
-	potions: { PotionStack },
 }
 
 local InventoryService = {}
@@ -27,7 +24,7 @@ local function get(player: Player): Inventory
 		for _, ingredient in Ingredients.list do
 			stock[ingredient.id] = Config.Inventory.StarterStock
 		end
-		inv = { stock = stock, potions = {} }
+		inv = { stock = stock }
 		inventories[player] = inv
 	end
 	return inv
@@ -66,23 +63,6 @@ function InventoryService.practiceRestock(player: Player)
 		inv.stock[ingredient.id] =
 			math.max(inv.stock[ingredient.id] or 0, Config.Inventory.StarterStock)
 	end
-end
-
-function InventoryService.addPotions(
-	player: Player,
-	recipeId: string,
-	doses: number,
-	quality: number
-)
-	table.insert(get(player).potions, { recipeId = recipeId, doses = doses, quality = quality })
-end
-
-function InventoryService.totalDoses(player: Player): number
-	local total = 0
-	for _, stack in get(player).potions do
-		total += stack.doses
-	end
-	return total
 end
 
 function InventoryService.stockView(player: Player): { Types.StockView }
