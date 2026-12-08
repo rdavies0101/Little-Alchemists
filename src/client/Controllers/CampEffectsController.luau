@@ -1,7 +1,8 @@
 --!strict
 -- Cosmetic camp renderer for every camp near the camera: fire follows heat,
--- liquid takes the last ingredient's colour, the spoon turns with stirring and
--- milestones flash. Reads only replicated camp attributes and cue events; never
+-- liquid takes the last ingredient's colour, the spoon turns at the measured
+-- stir speed, stirring too fast sloshes and froths the potion, too slow leaves
+-- it flat and dull, and milestones flash. Reads only replicated camp attributes and cue events; never
 -- decides anything. Audio is not wired yet (no uploaded sound ids).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +18,8 @@ type CampFx = {
 	model: Model,
 	flames: { FlameInfo },
 	liquid: { BasePart },
+	liquidBase: { CFrame },
+	currentColor: Color3?,
 	spoon: Model?,
 	spoonBase: CFrame,
 	spoonCenter: Vector3,
@@ -31,7 +34,8 @@ type CampFx = {
 local CampEffectsController = {}
 
 local RENDER_DISTANCE = 140
-local LIQUID_TWEEN = TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local FOAM = Color3.fromRGB(255, 250, 240)
+local DULL = Color3.fromRGB(70, 60, 70)
 local FLASH_TWEEN = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 local camps: { [Model]: CampFx } = {}
@@ -73,6 +77,10 @@ local function track(model: Model)
 			end
 		end
 	end
+	local liquidBase: { CFrame } = {}
+	for i, p in liquid do
+		liquidBase[i] = p.CFrame
+	end
 	local light: PointLight? = nil
 	if surface and surface:IsA("BasePart") then
 		local l = Instance.new("PointLight")
@@ -101,6 +109,8 @@ local function track(model: Model)
 		lastNudge = 0,
 		clock = 0,
 		liquidColor = nil,
+		liquidBase = liquidBase,
+		currentColor = nil,
 	}
 end
 
@@ -119,7 +129,9 @@ local function update(fx: CampFx, dt: number)
 	local model = fx.model
 	fx.clock += dt
 	local heat = math.clamp(numberAttr(model, "Heat") / 100, 0, 1)
-	local stir = math.clamp(numberAttr(model, "Stir") / 100, 0, 1)
+	local speed = numberAttr(model, "StirSpeed") -- turns per second
+	local warning = model:GetAttribute("Warning")
+	local brewing = model:GetAttribute("Brewing") == true
 
 	for i, flame in fx.flames do
 		local flicker = 0.85 + 0.15 * math.sin(fx.clock * 9 + i * 1.7)
@@ -129,18 +141,30 @@ local function update(fx: CampFx, dt: number)
 		flame.part.Transparency = if heat < 0.02 then 1 else flame.transparency
 	end
 
+	-- Liquid: colour of the last ingredient, frothing white when stirred too
+	-- fast and dulling when stirred too slowly. Sloshes more the faster it goes.
 	local color = model:GetAttribute("LiquidColor")
-	if typeof(color) == "Color3" and color ~= fx.liquidColor then
+	if typeof(color) == "Color3" then
 		fx.liquidColor = color
-		for _, p in fx.liquid do
-			TweenService:Create(p, LIQUID_TWEEN, { Color = color }):Play()
-		end
-		if fx.light then
-			fx.light.Color = color
-		end
+	end
+	local base = fx.liquidColor or Color3.fromRGB(133, 86, 179)
+	local target = if brewing and warning == "fast"
+		then base:Lerp(FOAM, 0.45)
+		elseif brewing and warning == "slow" then base:Lerp(DULL, 0.35)
+		else base
+	local current = fx.currentColor or base
+	current = current:Lerp(target, 1 - math.exp(-6 * dt))
+	fx.currentColor = current
+	local slosh = if brewing and warning == "fast" then 0.12 elseif speed > 0.2 then 0.03 else 0
+	for i, p in fx.liquid do
+		p.Color = current
+		local wobble = math.sin(fx.clock * 18 + i * 1.3) * slosh
+		p.CFrame = fx.liquidBase[i]
+			* CFrame.new(0, wobble, 0)
+			* CFrame.Angles(wobble * 0.4, 0, wobble * 0.3)
 	end
 	if fx.light then
-		local brewing = model:GetAttribute("Brewing") == true
+		fx.light.Color = current
 		fx.light.Brightness = if brewing then 0.6 + 1.2 * heat else 0
 	end
 
@@ -151,7 +175,8 @@ local function update(fx: CampFx, dt: number)
 		if os.clock() - fx.lastNudge < 0.3 then
 			fx.spoonAngle += fx.nudge
 		else
-			fx.spoonAngle += stir * 5 * dt
+			-- Same direction the local finger produces (see Circle.luau).
+			fx.spoonAngle -= speed * 2 * math.pi * dt
 		end
 		fx.nudge = 0
 		local pivot = CFrame.new(fx.spoonCenter)

@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Shared.Config)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 export type Callbacks = {
@@ -187,7 +188,7 @@ local function meter(parent: Instance, title: string, accent: Color3, order: num
 	f.LayoutOrder = order
 	corner(f, 12)
 	stroke(f, COLORS.gold, 1.5)
-	local t = label(f, "Title", title, UDim2.fromOffset(110, 24), 18, accent, true)
+	local t = label(f, "Title", title, UDim2.fromOffset(120, 24), 18, accent, true)
 	t.Position = UDim2.fromOffset(10, 4)
 	t.TextXAlignment = Enum.TextXAlignment.Left
 	local status = label(f, "Status", "", UDim2.fromOffset(80, 24), 15, COLORS.white, true)
@@ -214,15 +215,33 @@ local function meter(parent: Instance, title: string, accent: Color3, order: num
 	}
 end
 
-local function updateMeter(m: Meter, value: number, range: Types.Range)
-	local v = math.clamp(value, 0, 100)
-	local lo, hi = math.clamp(range[1], 0, 100), math.clamp(range[2], 0, 100)
+type MeterLabels = { low: string, good: string, high: string, idle: string? }
+local HEAT_LABELS: MeterLabels = { low = "LOW", good = "GOOD", high = "HIGH", idle = nil }
+local STIR_LABELS: MeterLabels =
+	{ low = "TOO SLOW", good = "GOOD", high = "TOO FAST", idle = "STIR!" }
+
+-- `value` and `range` are in the meter's own units; `max` is the top of the bar.
+local function updateMeter(
+	m: Meter,
+	value: number,
+	range: Types.Range,
+	max: number,
+	labels: MeterLabels,
+	idle: boolean?
+)
+	local k = 100 / math.max(max, 1e-6)
+	local v = math.clamp(value * k, 0, 100)
+	local lo, hi = math.clamp(range[1] * k, 0, 100), math.clamp(range[2] * k, 0, 100)
 	m.fill.Size = UDim2.fromOffset(TRACK_W * v / 100, 16)
 	m.zone.Position = UDim2.fromOffset(TRACK_W * lo / 100, 0)
 	m.zone.Size = UDim2.fromOffset(math.max(2, TRACK_W * (hi - lo) / 100), 16)
 	m.marker.Position = UDim2.fromOffset(TRACK_W * v / 100, 8)
 	local ideal = v >= lo and v <= hi
-	m.status.Text = if v < lo then "LOW" elseif v > hi then "HIGH" else "GOOD"
+	m.status.Text = if idle and labels.idle
+		then labels.idle
+		elseif v < lo then labels.low
+		elseif v > hi then labels.high
+		else labels.good
 	m.status.TextColor3 = if ideal then COLORS.green else COLORS.warn
 	m.zoneStroke.Transparency = if ideal then 0 else 0.5
 end
@@ -346,7 +365,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	listLayout(meters, Enum.FillDirection.Vertical, 8).VerticalAlignment =
 		Enum.VerticalAlignment.Bottom
 	local heat = meter(meters, "Heat", COLORS.heat, 1)
-	local stir = meter(meters, "Stir", COLORS.stir, 2)
+	local stir = meter(meters, "Stir speed", COLORS.stir, 2)
 
 	-- Bottom-right: big thumb-zone actions.
 	local actions, actionsScale = group(
@@ -527,7 +546,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		returnButton = returnButton,
 		stirToggle = stirToggle,
 		viewToggle = viewToggle,
-		stirRange = { 0, 100 },
+		stirRange = { 0, 0 },
 		carryLabel = carryLabel,
 		carryGroup = carryGroup,
 		cupboard = cupboard,
@@ -598,8 +617,15 @@ end
 
 -- Client-predicted stir value, redrawn every frame while stirring so the meter
 -- answers the finger immediately instead of waiting for the next snapshot.
-function BrewHUD.showStir(self: BrewHUD, value: number)
-	updateMeter(self.stir, value, self.stirRange)
+function BrewHUD.showStir(self: BrewHUD, turnsPerSecond: number)
+	updateMeter(
+		self.stir,
+		turnsPerSecond,
+		self.stirRange,
+		Config.Brewing.StirGaugeMax,
+		STIR_LABELS,
+		turnsPerSecond < Config.Brewing.StirIdleSpeed
+	)
 end
 
 function BrewHUD._renderCards(self: BrewHUD, recipe: Types.RecipeView)
@@ -700,9 +726,9 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	self.hint.Text = snap.hint
 	if recipe and brewing then
 		self:_renderCards(recipe)
-		updateMeter(self.heat, recipe.heat, recipe.heatRange)
+		updateMeter(self.heat, recipe.heat, recipe.heatRange, 100, HEAT_LABELS)
 		self.stirRange = recipe.stirRange
-		updateMeter(self.stir, recipe.stir, recipe.stirRange)
+		self:showStir(recipe.stirSpeed)
 		local p = math.clamp(recipe.progress, 0, 1)
 		TweenService:Create(self.progressFill, FADE, { Size = UDim2.fromScale(p, 1) }):Play()
 		if p > self.lastProgress + 0.0001 and self.lastRecipeId == recipe.id then

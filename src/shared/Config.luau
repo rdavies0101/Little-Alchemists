@@ -51,18 +51,22 @@ return table.freeze({
 		StartHeat = 35,
 		HeatPerLog = 30,
 		HeatDecayPerSecond = 1,
-		-- Stirring: each stroke (a quarter turn) adds a little, decays faster.
-		StirPerStroke = 2,
-		StirDecayPerSecond = 3,
-		-- Progress while only one of heat/stir is in range, as a fraction of full
-		-- speed. Keeps mistakes recoverable instead of freezing the brew.
+		-- Stirring is about keeping the right SPEED. The brew only progresses while
+		-- you stir; each recipe step sets its target band in turns per second
+		-- (Recipes.luau). Speed is measured from strokes over a short window.
+		StrokesPerTurn = 8, -- one stroke = 1/8 of a turn
+		StirSpeedWindow = 1.0, -- seconds of strokes averaged into the speed
+		StirIdleSpeed = 0.2, -- below this (turns/s) you are not stirring: brew pauses
+		StirGaugeMax = 3, -- top of the speed gauge (turns/s)
+		-- Progress while stirring at the right speed but with heat out of range,
+		-- as a fraction of full speed. Keeps heat mistakes recoverable.
 		PartialProgressRate = 0.35,
-		-- Seconds after adding an ingredient before off-target time starts to
-		-- lower quality, so bringing the meters up isn't punished.
+		-- Seconds after adding an ingredient before wrong-speed / wrong-heat time
+		-- lowers quality. Time spent not stirring never lowers quality.
 		QualityGraceSeconds = 3,
 		-- Preparation: chop taps / grind strokes needed.
 		ChopActions = 8,
-		GrindStrokes = 12,
+		GrindStrokes = 24, -- strokes, so 3 full turns
 		-- Quality bands for the result message (percent of time fully in range).
 		QualityBands = {
 			{ min = 90, label = "Excellent" },
@@ -106,15 +110,10 @@ return table.freeze({
 	Input = table.freeze({
 		-- Stir interaction. Players can switch in the HUD; this is the default.
 		DefaultStirMethod = "Circle",
-		StirMethods = { "Circle", "Rhythm" },
-		-- Rhythm method. The needle moves at constant speed (it used to follow a
-		-- sine, which made it fastest exactly inside the sweet spot).
-		RhythmPeriodSeconds = 1.6, -- one full left-right-left sweep
-		RhythmSweetSpot = 0.34, -- width of the green zone (fraction of the bar)
-		RhythmNearSpot = 0.6, -- width of the "close enough" zone around it
-		RhythmStrokesPerHit = 3, -- strokes for a green hit
-		RhythmStrokesPerNear = 1, -- strokes for a near hit
-		RhythmMissLockSeconds = 0.25,
+		StirMethods = { "Circle", "Tap" },
+		-- Tap method: each tap counts as this fraction of a turn, so tapping pace
+		-- sets stirring speed (4 taps/s at 0.25 = 1 turn/s).
+		TapTurnsPerTap = 0.25,
 		-- Circle method, measured in studs on the potion's surface (camera-angle
 		-- independent). Inside Min the gesture is ignored; beyond Max it resets.
 		CircleMinRadiusStuds = 0.25,
@@ -136,8 +135,11 @@ return table.freeze({
 		-- Max brewing state snapshots per second sent to a player.
 		StateHz = 10,
 		-- Server rate limits on stroke-style input.
-		MaxStrokesPerSecond = 10,
-		StrokeBurst = 8,
-		MaxStrokesPerMessage = 3,
+		-- 28 strokes/s = 3.5 turns/s, above the gauge so "too fast" is reachable.
+		MaxStrokesPerSecond = 28,
+		StrokeBurst = 14,
+		MaxStrokesPerMessage = 6,
+		-- Clients batch strokes and send at most this often (seconds).
+		StrokeFlushInterval = 0.1,
 	}),
 })

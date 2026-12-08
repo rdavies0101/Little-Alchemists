@@ -21,7 +21,7 @@ function BrewRules.new(recipe: Types.Recipe, tuning: BrewTuning): BrewState
 		elapsed = 0,
 		added = false,
 		heat = tuning.StartHeat,
-		stir = 0,
+		stirSpeed = 0,
 		complete = false,
 		goodTime = 0,
 		activeTime = 0,
@@ -44,12 +44,9 @@ function BrewRules.addFuel(state: BrewState, tuning: BrewTuning): boolean
 	return true
 end
 
-function BrewRules.addStir(state: BrewState, strokes: number, tuning: BrewTuning): boolean
-	if not BrewRules.current(state) then
-		return false
-	end
-	state.stir = math.clamp(state.stir + tuning.StirPerStroke * strokes, 0, 100)
-	return true
+-- The server measures stirring speed (turns/s) and stores it before each tick.
+function BrewRules.setStirSpeed(state: BrewState, turnsPerSecond: number)
+	state.stirSpeed = math.max(0, turnsPerSecond)
 end
 
 -- Ingredient must match the unlocked card and be prepared if the card says so.
@@ -75,31 +72,36 @@ end
 
 export type TickResult = "none" | "stepAdvanced" | "completed"
 
--- Advance the simulation by dt seconds.
+-- Advance the simulation by dt seconds. The brew only moves while the player
+-- is stirring: at the right speed with the right heat it progresses fully; at
+-- the right speed with the wrong heat, partially; at the wrong speed, not at all.
+-- Not stirring pauses the brew without hurting quality.
 function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickResult
 	local step = BrewRules.current(state)
 	if not step then
 		return "none"
 	end
 	state.heat = math.clamp(state.heat - tuning.HeatDecayPerSecond * dt, 0, 100)
-	state.stir = math.clamp(state.stir - tuning.StirDecayPerSecond * dt, 0, 100)
 	if not state.added then
 		return "none"
 	end
 
 	state.stepTime += dt
+	local stirring = state.stirSpeed >= tuning.StirIdleSpeed
+	if not stirring then
+		return "none"
+	end
 	local heatOk = inRange(state.heat, step.heat)
-	local stirOk = inRange(state.stir, step.stir)
-	if heatOk and stirOk then
+	local speedOk = inRange(state.stirSpeed, step.stir)
+	if heatOk and speedOk then
 		state.elapsed += dt
 		state.goodTime += dt
 		state.activeTime += dt
 	else
-		-- Off-target time only lowers quality once the grace window has passed.
 		if state.stepTime > tuning.QualityGraceSeconds then
 			state.activeTime += dt
 		end
-		if heatOk or stirOk then
+		if speedOk then
 			state.elapsed += dt * tuning.PartialProgressRate
 		end
 	end
@@ -135,21 +137,29 @@ function BrewRules.quality(state: BrewState): number
 	return math.floor(100 * state.goodTime / state.activeTime + 0.5)
 end
 
-function BrewRules.warning(state: BrewState): Types.Warning
+function BrewRules.warning(state: BrewState, tuning: BrewTuning): Types.Warning
 	local step = BrewRules.current(state)
 	if not step or not state.added then
 		return ""
 	end
-	if state.heat < step.heat[1] then
+	if state.stirSpeed < tuning.StirIdleSpeed then
+		return "still"
+	elseif state.stirSpeed < step.stir[1] then
+		return "slow"
+	elseif state.stirSpeed > step.stir[2] then
+		return "fast"
+	elseif state.heat < step.heat[1] then
 		return "cold"
 	elseif state.heat > step.heat[2] then
 		return "hot"
-	elseif state.stir < step.stir[1] then
-		return "slow"
-	elseif state.stir > step.stir[2] then
-		return "fast"
 	end
 	return ""
+end
+
+-- Which gesture the current step needs ("circle" unless a recipe says otherwise).
+function BrewRules.stirPattern(state: BrewState): Types.StirPattern
+	local step = BrewRules.current(state)
+	return if step and step.stirPattern then step.stirPattern else "circle"
 end
 
 return BrewRules

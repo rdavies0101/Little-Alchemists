@@ -20,11 +20,13 @@ type Context = {
 	onSpin: (delta: number) -> (),
 }
 
-local QUARTER = math.pi / 2
+-- Angle of one stroke; the server turns strokes into turns per second.
+local STROKE_ANGLE = 2 * math.pi / Config.Brewing.StrokesPerTurn
 
 local Circle = {
 	id = "Circle",
 	label = "Circle",
+	patterns = { "circle" },
 }
 
 -- Where a viewport-space point hits the horizontal plane through the potion.
@@ -124,8 +126,8 @@ function Circle.start(ctx: Context): () -> ()
 		accumulated += diff
 		-- Rotating a model by +a about Y decreases atan2(z, x) by a.
 		ctx.onSpin(-diff)
-		if math.abs(accumulated) >= QUARTER then
-			accumulated -= math.sign(accumulated) * QUARTER
+		while math.abs(accumulated) >= STROKE_ANGLE do
+			accumulated -= math.sign(accumulated) * STROKE_ANGLE
 			ctx.onStrokes(1)
 		end
 	end

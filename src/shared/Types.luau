@@ -10,6 +10,9 @@ export type PlayerProfile = {
 -- Brewing catalog ---------------------------------------------------------
 
 export type PrepKind = "chop" | "grind"
+-- How a step must be stirred. Only "circle" exists today; patterns such as
+-- "figure8" can be added later as new gesture recognisers (see StirMethods).
+export type StirPattern = "circle"
 export type Range = { number } -- { low, high }, 0-100
 
 export type Ingredient = {
@@ -23,7 +26,8 @@ export type RecipeStep = {
 	ingredientId: string,
 	prep: PrepKind?,
 	heat: Range,
-	stir: Range,
+	stir: Range, -- target stirring speed, turns per second
+	stirPattern: StirPattern?, -- nil = "circle"
 	duration: number, -- seconds fully in range to finish the step
 }
 
@@ -40,8 +44,7 @@ export type BrewTuning = {
 	StartHeat: number,
 	HeatPerLog: number,
 	HeatDecayPerSecond: number,
-	StirPerStroke: number,
-	StirDecayPerSecond: number,
+	StirIdleSpeed: number,
 	PartialProgressRate: number,
 	QualityGraceSeconds: number,
 }
@@ -54,7 +57,7 @@ export type BrewState = {
 	elapsed: number, -- progress seconds in current step
 	added: boolean, -- current step's ingredient is in the pot
 	heat: number,
-	stir: number,
+	stirSpeed: number, -- turns per second, measured by the server
 	complete: boolean,
 	goodTime: number, -- seconds with both meters in range
 	activeTime: number, -- seconds counted towards quality
@@ -62,7 +65,7 @@ export type BrewState = {
 }
 
 export type Mode = "arena" | "stir" | "prep"
-export type Warning = "" | "cold" | "hot" | "slow" | "fast"
+export type Warning = "" | "still" | "cold" | "hot" | "slow" | "fast"
 
 -- Server -> owning client snapshot ----------------------------------------
 
@@ -80,9 +83,11 @@ export type RecipeView = {
 	activeStep: number,
 	progress: number, -- 0-1 over the whole recipe
 	heat: number,
-	stir: number,
+	stirSpeed: number, -- turns per second
 	heatRange: Range,
-	stirRange: Range,
+	stirRange: Range, -- turns per second
+	stirPattern: StirPattern,
+	warning: Warning,
 	complete: boolean,
 	quality: number,
 }

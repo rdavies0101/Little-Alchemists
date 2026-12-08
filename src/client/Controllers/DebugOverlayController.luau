@@ -127,9 +127,10 @@ function DebugOverlayController.start()
 			`mode {DebugState.mode}  gesture {DebugState.gesture}`,
 			`strokes/s {DebugState.strokesPerSecond()}  total {DebugState.strokesSent}`,
 			`circle r {string.format("%.1f", DebugState.circleRadius)} studs  resets {DebugState.circleResets}`,
-			`stir shown {math.floor(DebugState.predictedStir)}  server {math.floor(
+			`stir speed local {string.format("%.2f", DebugState.predictedStir)}  server {string.format(
+				"%.2f",
 				DebugState.serverStir
-			)}`,
+			)} turns/s`,
 			`chops {DebugState.chopsSent}`,
 			`touch {UserInputService.TouchEnabled}  kb {UserInputService.KeyboardEnabled}`,
 		}, "\n")
