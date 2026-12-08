@@ -27,12 +27,14 @@ local list: { Types.Recipe } = {
 		id = "sunbloom_tonic",
 		name = "Sunbloom Tonic",
 		batch = 3,
+		parSeconds = 40,
 		steps = { step("sunbloom", nil, { 42, 78 }, { 0.6, 1.6 }, 5) },
 	},
 	{
 		id = "moonberry_brew",
 		name = "Moonberry Brew",
 		batch = 3,
+		parSeconds = 80,
 		steps = {
 			step("sunbloom", nil, { 42, 78 }, { 0.6, 1.6 }, 5),
 			step("moonberry", "chop", { 48, 82 }, { 0.8, 1.8 }, 5),
@@ -42,6 +44,7 @@ local list: { Types.Recipe } = {
 		id = "glowcap_elixir",
 		name = "Glowcap Elixir",
 		batch = 3,
+		parSeconds = 125,
 		steps = {
 			step("sunbloom", nil, { 42, 78 }, { 0.6, 1.6 }, 5),
 			step("moonberry", "chop", { 48, 82 }, { 0.8, 1.8 }, 6),

@@ -677,7 +677,8 @@ function BrewHUD._renderCards(self: BrewHUD, recipe: Types.RecipeView)
 		return
 	end
 	self.lastStepKey = key
-	self.title.Text = `{recipe.name}  ×{recipe.batch}`
+	self.title.Text =
+		`{recipe.name}  ×{recipe.batch}  ·  {math.floor(recipe.elapsed)}s / par {recipe.par}s`
 	for i, c in self.cards do
 		local step = recipe.steps[i]
 		c.frame.Visible = step ~= nil
@@ -758,7 +759,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	self.recipePanel.Visible = choosing
 	local result = snap.lastResult
 	self.resultLabel.Text = if result
-		then `Brewed {result.name} ×{result.doses}  ·  {result.label} ({result.quality}%)`
+		then `Brewed {result.name} ×{result.doses}  ·  {string.rep("★", result.stars)} {result.label}  ·  {result.seconds}s (par {result.parSeconds}s)`
 		else "Practice ingredients are restocked for each brew"
 	self.dosesLabel.Text = `Potions brewed this session: {snap.totalDoses} doses`
 

@@ -122,13 +122,13 @@ local function say(session: Session, message: string)
 	session.dirty = true
 end
 
-local function qualityLabel(quality: number): string
+local function qualityBand(quality: number): (string, number)
 	for _, band in Config.Brewing.QualityBands do
 		if quality >= band.min then
-			return band.label
+			return band.label, band.stars
 		end
 	end
-	return ""
+	return "", 1
 end
 
 local function setNoCollide(model: Model)
@@ -399,7 +399,8 @@ local function recipeView(brew: Types.BrewState): Types.RecipeView
 		stirPattern = BrewRules.stirPattern(brew),
 		warning = BrewRules.warning(brew, TUNING),
 		complete = brew.complete,
-		quality = BrewRules.quality(brew),
+		elapsed = brew.totalTime,
+		par = brew.recipe.parSeconds,
 	}
 end
 
@@ -937,13 +938,17 @@ local function step(session: Session, dt: number)
 		BrewRules.setStirSpeed(brew, session.stirSpeed:measure(os.clock()))
 		local result = BrewRules.tick(brew, dt, TUNING)
 		if result == "completed" then
-			local quality = BrewRules.quality(brew)
+			local quality = BrewRules.quality(brew, TUNING)
+			local label, stars = qualityBand(quality)
 			-- The potion waits at the cauldron until the owner collects it.
 			session.finished = {
 				name = brew.recipe.name,
 				doses = brew.recipe.batch,
 				quality = quality,
-				label = qualityLabel(quality),
+				label = label,
+				stars = stars,
+				seconds = math.floor(brew.totalTime + 0.5),
+				parSeconds = brew.recipe.parSeconds,
 			}
 			session.potionReady = true
 			toArena(session)

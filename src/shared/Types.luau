@@ -35,6 +35,7 @@ export type Recipe = {
 	id: string,
 	name: string,
 	batch: number, -- doses produced
+	parSeconds: number, -- finish time that earns full quality
 	steps: { RecipeStep },
 }
 
@@ -46,7 +47,7 @@ export type BrewTuning = {
 	MaxBurningLogs: number,
 	StirIdleSpeed: number,
 	PartialProgressRate: number,
-	QualityGraceSeconds: number,
+	MinQuality: number,
 }
 
 -- Fuel (logs) -------------------------------------------------------------
@@ -76,9 +77,7 @@ export type BrewState = {
 	logs: { BurningLog }, -- logs currently in the hearth
 	stirSpeed: number, -- turns per second, measured by the server
 	complete: boolean,
-	goodTime: number, -- seconds with both meters in range
-	activeTime: number, -- seconds counted towards quality
-	stepTime: number, -- seconds since the current ingredient was added
+	totalTime: number, -- seconds since the recipe was chosen
 }
 
 export type Mode = "arena" | "stir" | "prep"
@@ -108,7 +107,8 @@ export type RecipeView = {
 	stirPattern: StirPattern,
 	warning: Warning,
 	complete: boolean,
-	quality: number,
+	elapsed: number, -- seconds since the recipe was chosen
+	par: number, -- par finish time in seconds
 }
 
 export type StockView = {
@@ -124,6 +124,9 @@ export type BrewResult = {
 	doses: number,
 	quality: number,
 	label: string,
+	stars: number,
+	seconds: number,
+	parSeconds: number,
 }
 
 export type BrewSnapshot = {
