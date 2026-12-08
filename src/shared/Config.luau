@@ -72,13 +72,13 @@ return table.freeze({
 		-- At par = 100; twice par = 50. Slow brews never drop below MinQuality.
 		MinQuality = 25,
 		-- Pacing. BrewTimeScale multiplies every recipe step's brewing seconds
-		-- (Recipes.luau); the par time is built from the same numbers:
+		-- (Recipes.luau; 1 = as written). The par time is built from the same numbers:
 		--   par = ParOverheadSeconds + brewSeconds * ParSlack + ParPerPrepSeconds * prepSteps
-		-- so raise BrewTimeScale for longer brews and par follows.
-		BrewTimeScale = 3,
-		ParOverheadSeconds = 30, -- fire, fetching and adding the first ingredient
-		ParSlack = 1.5, -- allowance for speed/heat mistakes on top of brew time
-		ParPerPrepSeconds = 15, -- per chop/grind step
+		-- Tightened after a first try of Glowcap Elixir took 75 s (par is now ~63 s).
+		BrewTimeScale = 1,
+		ParOverheadSeconds = 20, -- fire, fetching and adding the first ingredient
+		ParSlack = 1.3, -- allowance for speed/heat mistakes on top of brew time
+		ParPerPrepSeconds = 10, -- per chop/grind step
 		-- Dropping an ingredient in the bin returns it to stock (practice stock is
 		-- unlimited anyway). Set false once ingredients become a real cost.
 		BinRefundsIngredient = true,

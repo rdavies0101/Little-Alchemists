@@ -40,8 +40,8 @@ spawn inside it and the overhead brewing view starts.
 Stirring is swappable (top-right button): **Circle** (drag around the pot) or
 **Tap** (tapping pace sets the speed). The Glowcap Elixir's last step asks for a
 **figure of 8** (two loops, opposite ways); Tap works for it too. Grinding is a side-to-side
-**scrub** (Config.Input.Scrub*). Brew length and par times scale with
-`Config.Brewing.BrewTimeScale`. Methods live in `src/client/Brewing/StirMethods`.
+**scrub** (Config.Input.Scrub*). Par times are built from
+`Config.Brewing` (BrewTimeScale, Par*). Methods live in `src/client/Brewing/StirMethods`.
 
 Where things live:
 
