@@ -30,9 +30,7 @@ function BrewRules.new(recipe: Types.Recipe, tuning: BrewTuning): BrewState
 		logs = {},
 		stirSpeed = 0,
 		complete = false,
-		goodTime = 0,
-		activeTime = 0,
-		stepTime = 0,
+		totalTime = 0,
 	}
 end
 
@@ -129,7 +127,6 @@ function BrewRules.add(state: BrewState, ingredientId: string, prepared: boolean
 		return false
 	end
 	state.added = true
-	state.stepTime = 0
 	return true
 end
 
@@ -144,6 +141,7 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 	if not step then
 		return "none"
 	end
+	state.totalTime += dt
 	-- Heat: burning logs add power, the pot cools towards ambient.
 	local power = BrewRules.burningPower(state)
 	local cooling = tuning.HeatCoolPerSecond * (state.heat - tuning.AmbientHeat)
@@ -160,7 +158,6 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 		return "none"
 	end
 
-	state.stepTime += dt
 	local stirring = state.stirSpeed >= tuning.StirIdleSpeed
 	if not stirring then
 		return "none"
@@ -169,12 +166,7 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 	local speedOk = inRange(state.stirSpeed, step.stir)
 	if heatOk and speedOk then
 		state.elapsed += dt
-		state.goodTime += dt
-		state.activeTime += dt
 	else
-		if state.stepTime > tuning.QualityGraceSeconds then
-			state.activeTime += dt
-		end
 		if speedOk then
 			state.elapsed += dt * tuning.PartialProgressRate
 		end
@@ -203,12 +195,11 @@ function BrewRules.progress(state: BrewState): number
 	return ((state.stepIndex - 1) + stepFraction) / #state.recipe.steps
 end
 
--- Percent of counted brewing time spent with both meters in range.
-function BrewRules.quality(state: BrewState): number
-	if state.activeTime <= 0 then
-		return 100
-	end
-	return math.floor(100 * state.goodTime / state.activeTime + 0.5)
+-- Quality from finish time against the recipe's par: par or faster is 100,
+-- slower scales down, never below the floor so slow brews stay usable.
+function BrewRules.quality(state: BrewState, tuning: BrewTuning): number
+	local raw = 100 * state.recipe.parSeconds / math.max(state.totalTime, 1)
+	return math.clamp(math.floor(raw + 0.5), tuning.MinQuality, 100)
 end
 
 function BrewRules.warning(state: BrewState, tuning: BrewTuning): Types.Warning

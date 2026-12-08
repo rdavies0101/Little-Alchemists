@@ -67,21 +67,22 @@ return table.freeze({
 		-- Progress while stirring at the right speed but with heat out of range,
 		-- as a fraction of full speed. Keeps heat mistakes recoverable.
 		PartialProgressRate = 0.35,
-		-- Seconds after adding an ingredient before wrong-speed / wrong-heat time
-		-- lowers quality. Time spent not stirring never lowers quality.
-		QualityGraceSeconds = 3,
+		-- Quality comes from how fast you finish: seconds from choosing the recipe
+		-- to the potion being done, against the recipe's parSeconds (Recipes.luau).
+		-- At par = 100; twice par = 50. Slow brews never drop below MinQuality.
+		MinQuality = 25,
 		-- Dropping an ingredient in the bin returns it to stock (practice stock is
 		-- unlimited anyway). Set false once ingredients become a real cost.
 		BinRefundsIngredient = true,
 		-- Preparation: chop taps / grind strokes needed.
 		ChopActions = 8,
 		GrindStrokes = 24, -- strokes, so 3 full turns
-		-- Quality bands for the result message (percent of time fully in range).
+		-- Quality bands for the result message (stars out of 3).
 		QualityBands = {
-			{ min = 90, label = "Excellent" },
-			{ min = 70, label = "Good" },
-			{ min = 40, label = "Fair" },
-			{ min = 0, label = "Rough" },
+			{ min = 90, label = "Excellent", stars = 3 },
+			{ min = 60, label = "Good", stars = 2 },
+			{ min = 35, label = "Fair", stars = 1 },
+			{ min = 0, label = "Rough", stars = 1 },
 		},
 	}),
 
