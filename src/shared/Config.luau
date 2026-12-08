@@ -87,8 +87,8 @@ return table.freeze({
 		-- Camera while walking around your camp. The HUD button cycles these so
 		-- they can be compared: "Follow" (angled third person, fixed direction),
 		-- "Overhead" (whole camp from above) and "Free" (normal Roblox camera).
-		DefaultView = "Follow",
-		Views = { "Follow", "Overhead", "Free" },
+		DefaultView = "Free", -- Rob preferred the normal camera after playtesting
+		Views = { "Free", "Follow", "Overhead" },
 		Follow = table.freeze({
 			Distance = 30, -- studs from the character
 			PitchDegrees = 48, -- 90 = straight down
