@@ -1,0 +1,832 @@
+--!strict
+-- Server-authoritative personal brewing. Owns each player's brew, held item,
+-- station mode and preparation progress. Clients only send requests (verbs) and
+-- render the snapshots this module sends back.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
+
+local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
+local Config = require(ReplicatedStorage.Shared.Config)
+local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
+local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
+local Types = require(ReplicatedStorage.Shared.Types)
+
+local CampService = require(script.Parent.CampService)
+local InventoryService = require(script.Parent.InventoryService)
+local Network = require(script.Parent.Network)
+local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
+
+type Camp = CampService.Camp
+type StationKey = "cauldron" | "wood" | "cupboard" | "chop" | "grind"
+
+type Carry = {
+	kind: "wood" | "ingredient",
+	ingredientId: string?,
+	prepared: boolean,
+}
+
+type Session = {
+	player: Player,
+	camp: Camp,
+	active: boolean,
+	mode: Types.Mode,
+	station: Types.PrepKind?,
+	prepProgress: number,
+	cupboardOpen: boolean,
+	carry: Carry?,
+	brew: Types.BrewState?,
+	lastResult: Types.BrewResult?,
+	message: string?,
+	messageUntil: number,
+	carryVisual: Model?,
+	prepVisual: Model?,
+	connections: { RBXScriptConnection },
+	dirty: boolean,
+	lastSent: number,
+}
+
+local BrewingService = {}
+
+local TUNING: Types.BrewTuning = Config.Brewing
+local BASE_LIQUID = Color3.fromRGB(133, 86, 179)
+local MAX_VERTICAL_REACH = 6
+local PROMPT_DEBOUNCE = 0.15
+
+-- Per-verb rate limits (per second, burst). Stroke verbs also pay per stroke.
+local VERB_LIMITS: { [string]: { rate: number, burst: number } } = {
+	hello = { rate = 1, burst = 3 },
+	selectRecipe = { rate = 2, burst = 3 },
+	pick = { rate = 4, burst = 4 },
+	closeCupboard = { rate = 4, burst = 4 },
+	returnItem = { rate = 4, burst = 4 },
+	back = { rate = 4, burst = 4 },
+	chop = { rate = 7, burst = 7 },
+	stir = { rate = 15, burst = 15 },
+	grind = { rate = 15, burst = 15 },
+}
+
+local sessions: { [Player]: Session } = {}
+local stateRemote: RemoteEvent
+local cueRemote: RemoteEvent
+
+-- Helpers -------------------------------------------------------------------
+
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function near(session: Session, key: StationKey): boolean
+	local root = rootOf(session.player)
+	if not root then
+		return false
+	end
+	local delta = root.Position - session.camp.markers[key].Position
+	return Vector2.new(delta.X, delta.Z).Magnitude <= Config.Brewing.InteractRange
+		and math.abs(delta.Y) <= MAX_VERTICAL_REACH
+end
+
+local function ingredientName(id: string?): string
+	local ingredient = id and Ingredients.byId[id]
+	return if ingredient then ingredient.name else "?"
+end
+
+local function cue(session: Session, name: string)
+	cueRemote:FireAllClients(session.camp.model, name)
+end
+
+local function say(session: Session, message: string)
+	session.message = message
+	session.messageUntil = os.clock() + 2.5
+	session.dirty = true
+end
+
+local function qualityLabel(quality: number): string
+	for _, band in Config.Brewing.QualityBands do
+		if quality >= band.min then
+			return band.label
+		end
+	end
+	return ""
+end
+
+local function setNoCollide(model: Model)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CanCollide = false
+			part.CanTouch = false
+			part.CanQuery = false
+			part.Massless = true
+		end
+	end
+end
+
+local function carryTemplate(name: string): Model?
+	local assets = ServerStorage:FindFirstChild("Assets")
+	local folder = assets and assets:FindFirstChild("CarryTemplates")
+	local model = folder and folder:FindFirstChild(name)
+	if model and model:IsA("Model") then
+		return model
+	end
+	return nil
+end
+
+-- Held-item visual -------------------------------------------------------------
+
+local function clearCarryVisual(session: Session)
+	if session.carryVisual then
+		session.carryVisual:Destroy()
+		session.carryVisual = nil
+	end
+end
+
+local function refreshCarryVisual(session: Session)
+	clearCarryVisual(session)
+	local carry = session.carry
+	local character = session.player.Character
+	local root = rootOf(session.player)
+	if not carry or not character or not root then
+		return
+	end
+
+	local templateName = if carry.kind == "wood"
+		then "FirewoodLog"
+		elseif carry.prepared then "IngredientBowl"
+		else "HerbBundle"
+	local source = carryTemplate(templateName)
+	if not source then
+		return
+	end
+	local model = source:Clone()
+	model.Name = "CarriedItem"
+
+	local ingredient = carry.ingredientId and Ingredients.byId[carry.ingredientId]
+	local hand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
+	local anchor: BasePart = if hand and hand:IsA("BasePart") then hand else root
+	local destination = anchor.CFrame * CFrame.new(0, -0.5, -0.65)
+	local origin = model:FindFirstChild("MountOrigin")
+	if origin and origin:IsA("BasePart") then
+		model:PivotTo(destination * origin.CFrame:Inverse() * model:GetPivot())
+		origin:Destroy()
+	else
+		model:PivotTo(destination)
+	end
+
+	setNoCollide(model)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			if ingredient and (part.Name == "Leaf" or part.Name == "Contents") then
+				part.Color = ingredient.color
+			end
+			part.Anchored = false
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = anchor
+			weld.Part1 = part
+			weld.Parent = part
+		end
+	end
+	model.Parent = character
+	session.carryVisual = model
+end
+
+-- Prep-station visual (ingredient shrinking on the board / in the mortar) -----
+
+local function clearPrepVisual(session: Session)
+	if session.prepVisual then
+		session.prepVisual:Destroy()
+		session.prepVisual = nil
+	end
+end
+
+local function showPrepVisual(session: Session, kind: Types.PrepKind, ingredientId: string)
+	clearPrepVisual(session)
+	local stationName = if kind == "chop" then "ChoppingStation" else "GrindingStation"
+	local equipment = session.camp.model:FindFirstChild("Equipment")
+	local station = equipment and equipment:FindFirstChild(stationName)
+	local socket = station and station:FindFirstChild("IngredientSocket")
+	local source = carryTemplate("HerbBundle")
+	if not station or not socket or not socket:IsA("BasePart") or not source then
+		return
+	end
+	local model = source:Clone()
+	model.Name = "PreparingIngredient"
+	local origin = model:FindFirstChild("MountOrigin")
+	local destination = socket.CFrame * CFrame.new(0, 0.15, 0)
+	if origin and origin:IsA("BasePart") then
+		model:PivotTo(destination * origin.CFrame:Inverse() * model:GetPivot())
+		origin:Destroy()
+	else
+		model:PivotTo(destination)
+	end
+	setNoCollide(model)
+	local ingredient = Ingredients.byId[ingredientId]
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.Anchored = true
+			if ingredient and part.Name == "Leaf" then
+				part.Color = ingredient.color
+				part:SetAttribute("RawSize", part.Size)
+			end
+		end
+	end
+	model.Parent = station
+	session.prepVisual = model
+end
+
+local function updatePrepVisual(session: Session)
+	local model = session.prepVisual
+	if not model then
+		return
+	end
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") and part.Name == "Leaf" then
+			local raw = part:GetAttribute("RawSize")
+			if typeof(raw) == "Vector3" then
+				part.Size = raw * (1 - 0.65 * session.prepProgress)
+				part.Transparency = session.prepProgress * 0.3
+			end
+		end
+	end
+end
+
+-- State transitions --------------------------------------------------------------
+
+local function toArena(session: Session)
+	clearPrepVisual(session)
+	session.mode = "arena"
+	session.station = nil
+	session.prepProgress = 0
+	session.cupboardOpen = false
+	session.dirty = true
+end
+
+-- Put the held item back. Ingredients return to stock; wood goes back on the rack.
+local function returnCarry(session: Session)
+	local carry = session.carry
+	if carry and carry.kind == "ingredient" and carry.ingredientId then
+		InventoryService.give(session.player, carry.ingredientId, 1)
+	end
+	session.carry = nil
+	clearCarryVisual(session)
+	session.dirty = true
+end
+
+local function deactivate(session: Session)
+	if session.mode == "prep" and session.carry then
+		-- Leaving mid-prep keeps the raw ingredient in hand; returnCarry restocks it.
+		session.carry.prepared = false
+	end
+	toArena(session)
+	returnCarry(session)
+	session.active = false
+	session.message = nil
+	session.dirty = true
+end
+
+-- Snapshot ------------------------------------------------------------------------
+
+local function hint(session: Session): string
+	if session.message and os.clock() < session.messageUntil then
+		return session.message
+	end
+	local brew = session.brew
+	if not brew or brew.complete then
+		return "Choose a recipe to brew"
+	end
+	local step = BrewRules.current(brew)
+	if not step then
+		return ""
+	end
+	local name = ingredientName(step.ingredientId)
+	if session.mode == "prep" then
+		return if session.station == "chop" then "Tap Chop!" else "Circle to grind"
+	end
+	local carry = session.carry
+	if carry then
+		if carry.kind == "wood" then
+			return "Take the firewood to the cauldron"
+		end
+		if step.prep and not carry.prepared then
+			return `Take {name} to the {if step.prep == "chop" then "chopping board" else "mortar"}`
+		end
+		return `Take {name} to the cauldron`
+	end
+	if not brew.added then
+		return `Collect {name} from the cupboard`
+	end
+	local warning = BrewRules.warning(brew)
+	if warning == "cold" then
+		return "Heat is low: fetch firewood"
+	elseif warning == "hot" then
+		return "Too hot: let it cool"
+	elseif warning == "slow" then
+		return "Stir the cauldron"
+	elseif warning == "fast" then
+		return "Ease off the stirring"
+	end
+	return "Perfect! Hold both meters in the green"
+end
+
+local function recipeView(brew: Types.BrewState): Types.RecipeView
+	local steps: { Types.StepView } = {}
+	for _, step in brew.recipe.steps do
+		local ingredient = Ingredients.byId[step.ingredientId]
+		table.insert(steps, {
+			name = ingredient.name,
+			action = if step.prep == "chop"
+				then "Chop & add"
+				elseif step.prep == "grind" then "Grind & add"
+				else "Add",
+			color = ingredient.color,
+		})
+	end
+	local current = brew.recipe.steps[brew.stepIndex]
+	return {
+		id = brew.recipe.id,
+		name = brew.recipe.name,
+		batch = brew.recipe.batch,
+		steps = steps,
+		activeStep = brew.stepIndex,
+		progress = BrewRules.progress(brew),
+		heat = brew.heat,
+		stir = brew.stir,
+		heatRange = current.heat,
+		stirRange = current.stir,
+		complete = brew.complete,
+		quality = BrewRules.quality(brew),
+	}
+end
+
+local function send(session: Session)
+	local brew = session.brew
+	local carry = session.carry
+	local carrying: string? = nil
+	if carry then
+		carrying = if carry.kind == "wood"
+			then "Firewood"
+			else `{if carry.prepared then "Prepared " else ""}{ingredientName(
+				carry.ingredientId
+			)}`
+	end
+	local snapshot: Types.BrewSnapshot = {
+		camp = session.camp.model,
+		active = session.active,
+		mode = session.mode,
+		station = session.station,
+		prepProgress = session.prepProgress,
+		cupboardOpen = session.cupboardOpen,
+		carrying = carrying,
+		hint = hint(session),
+		recipe = if brew then recipeView(brew) else nil,
+		canChooseRecipe = brew == nil or brew.complete,
+		stock = InventoryService.stockView(session.player),
+		totalDoses = InventoryService.totalDoses(session.player),
+		lastResult = session.lastResult,
+	}
+	stateRemote:FireClient(session.player, snapshot)
+	session.dirty = false
+	session.lastSent = os.clock()
+end
+
+-- Camp attributes drive the cosmetic effects every nearby client renders.
+local function publishEffects(session: Session)
+	local model = session.camp.model
+	local brew = session.brew
+	model:SetAttribute("Brewing", brew ~= nil and not brew.complete and brew.added)
+	model:SetAttribute("Heat", if brew then math.floor(brew.heat + 0.5) else 0)
+	model:SetAttribute("Stir", if brew then math.floor(brew.stir + 0.5) else 0)
+	model:SetAttribute("Warning", if brew then BrewRules.warning(brew) else "")
+	model:SetAttribute("Mode", session.mode)
+end
+
+-- Station interactions (from ProximityPrompts; owner + proximity checked first) --
+
+local function interactCupboard(session: Session)
+	if session.mode ~= "arena" or not BrewRules.current(session.brew) then
+		return
+	end
+	if session.carry then
+		say(session, "Hands full: use or return your item first")
+		return
+	end
+	session.cupboardOpen = true
+	session.dirty = true
+end
+
+local function interactWood(session: Session)
+	if session.mode ~= "arena" or not BrewRules.current(session.brew) then
+		return
+	end
+	if session.carry then
+		say(session, "Hands full")
+		return
+	end
+	session.cupboardOpen = false
+	session.carry = { kind = "wood", ingredientId = nil, prepared = false }
+	refreshCarryVisual(session)
+	cue(session, "Pickup")
+	session.dirty = true
+end
+
+local function interactCauldron(session: Session)
+	local brew = session.brew
+	if session.mode ~= "arena" or not brew or not BrewRules.current(brew) then
+		return
+	end
+	session.cupboardOpen = false
+	local carry = session.carry
+	if not carry then
+		session.mode = "stir"
+		session.dirty = true
+		return
+	end
+	if carry.kind == "wood" then
+		BrewRules.addFuel(brew, TUNING)
+		session.carry = nil
+		clearCarryVisual(session)
+		cue(session, "Fuel")
+		say(session, `Firewood added: +{Config.Brewing.HeatPerLog} heat`)
+		return
+	end
+	local id = carry.ingredientId
+	if id and BrewRules.add(brew, id, carry.prepared) then
+		session.carry = nil
+		clearCarryVisual(session)
+		session.camp.model:SetAttribute("LiquidColor", Ingredients.byId[id].color)
+		cue(session, "Add")
+		say(session, "Added! Keep heat and stirring in the green")
+	else
+		say(session, "That isn't ready for this recipe card")
+	end
+end
+
+local function interactPrep(session: Session, kind: Types.PrepKind)
+	local step = BrewRules.current(session.brew)
+	if session.mode ~= "arena" or not step then
+		return
+	end
+	local carry = session.carry
+	if
+		not carry
+		or carry.kind ~= "ingredient"
+		or carry.prepared
+		or step.prep ~= kind
+		or carry.ingredientId ~= step.ingredientId
+	then
+		say(session, "Bring the right raw ingredient first")
+		return
+	end
+	session.mode = "prep"
+	session.station = kind
+	session.prepProgress = 0
+	session.cupboardOpen = false
+	clearCarryVisual(session)
+	showPrepVisual(session, kind, step.ingredientId)
+	session.dirty = true
+end
+
+local function addPrepWork(session: Session, kind: Types.PrepKind, amount: number)
+	local needed = if kind == "chop"
+		then Config.Brewing.ChopActions
+		else Config.Brewing.GrindStrokes
+	session.prepProgress = math.min(1, session.prepProgress + amount / needed)
+	updatePrepVisual(session)
+	cue(session, if kind == "chop" then "Chop" else "Grind")
+	if session.prepProgress >= 1 - 1e-6 then
+		local carry = session.carry
+		if carry then
+			carry.prepared = true
+		end
+		toArena(session)
+		refreshCarryVisual(session)
+		cue(session, "Prepared")
+		say(session, "Prepared! Take it to the cauldron")
+	end
+	session.dirty = true
+end
+
+local STATION_PROMPTS: { { key: StationKey, object: string, action: string } } = {
+	{ key = "cauldron", object = "Cauldron", action = "Add / Stir" },
+	{ key = "wood", object = "Firewood", action = "Take wood" },
+	{ key = "cupboard", object = "Cupboard", action = "Open" },
+	{ key = "chop", object = "Chopping board", action = "Chop" },
+	{ key = "grind", object = "Mortar", action = "Grind" },
+}
+
+local function onStation(session: Session, key: StationKey)
+	if not session.active then
+		return
+	end
+	if key == "cauldron" then
+		interactCauldron(session)
+	elseif key == "wood" then
+		interactWood(session)
+	elseif key == "cupboard" then
+		interactCupboard(session)
+	elseif key == "chop" then
+		interactPrep(session, "chop")
+	elseif key == "grind" then
+		interactPrep(session, "grind")
+	end
+end
+
+-- Remote actions ------------------------------------------------------------------
+
+local function isStrokeCount(value: unknown): boolean
+	return typeof(value) == "number"
+		and value == value
+		and value == math.floor(value)
+		and value >= 1
+		and value <= Config.Network.MaxStrokesPerMessage
+end
+
+local function onAction(player: Player, verb: unknown, arg: unknown)
+	if typeof(verb) ~= "string" then
+		return
+	end
+	local limit = VERB_LIMITS[verb]
+	if not limit or not RateLimiter.allow(player, verb, limit.rate, limit.burst) then
+		return
+	end
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	if verb == "hello" then
+		send(session)
+		return
+	end
+	if not session.active or not rootOf(player) then
+		return
+	end
+
+	if verb == "back" then
+		if session.mode == "prep" and session.carry then
+			session.carry.prepared = false
+			refreshCarryVisual(session)
+		end
+		toArena(session)
+	elseif verb == "closeCupboard" then
+		session.cupboardOpen = false
+		session.dirty = true
+	elseif verb == "returnItem" then
+		if session.mode == "arena" then
+			returnCarry(session)
+		end
+	elseif verb == "selectRecipe" then
+		if typeof(arg) ~= "string" or session.mode ~= "arena" then
+			return
+		end
+		local recipe = Recipes.byId[arg]
+		local brew = session.brew
+		if not recipe or (brew and not brew.complete) then
+			return
+		end
+		InventoryService.practiceRestock(player)
+		returnCarry(session)
+		session.brew = BrewRules.new(recipe, TUNING)
+		session.lastResult = nil
+		session.message = nil
+		session.camp.model:SetAttribute("LiquidColor", BASE_LIQUID)
+		session.dirty = true
+	elseif verb == "pick" then
+		local brew = session.brew
+		local step = BrewRules.current(brew)
+		if typeof(arg) ~= "string" or not brew or not step then
+			return
+		end
+		if
+			session.mode ~= "arena"
+			or not session.cupboardOpen
+			or session.carry
+			or not near(session, "cupboard")
+		then
+			return
+		end
+		if not Ingredients.byId[arg] then
+			return
+		end
+		if arg ~= step.ingredientId or brew.added then
+			say(session, "Follow the unlocked recipe card")
+			return
+		end
+		if not InventoryService.take(player, arg) then
+			say(session, `Out of {ingredientName(arg)}`)
+			return
+		end
+		session.carry = { kind = "ingredient", ingredientId = arg, prepared = false }
+		session.cupboardOpen = false
+		refreshCarryVisual(session)
+		cue(session, "Pickup")
+		session.dirty = true
+	elseif verb == "chop" then
+		if session.mode == "prep" and session.station == "chop" and near(session, "chop") then
+			addPrepWork(session, "chop", 1)
+		end
+	elseif verb == "stir" or verb == "grind" then
+		if not isStrokeCount(arg) then
+			return
+		end
+		local strokes = arg :: number
+		if
+			not RateLimiter.allow(
+				player,
+				"strokes",
+				Config.Network.MaxStrokesPerSecond,
+				Config.Network.StrokeBurst,
+				strokes
+			)
+		then
+			return
+		end
+		if verb == "stir" then
+			local brew = session.brew
+			if session.mode == "stir" and brew and near(session, "cauldron") then
+				BrewRules.addStir(brew, strokes, TUNING)
+				cue(session, "Stir")
+			end
+		elseif session.mode == "prep" and session.station == "grind" and near(session, "grind") then
+			addPrepWork(session, "grind", strokes)
+		end
+	end
+end
+
+-- Lifecycle -------------------------------------------------------------------------
+
+local function createPrompts(session: Session)
+	local lastTrigger = 0
+	for _, def in STATION_PROMPTS do
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = `Brew_{def.key}`
+		prompt.ObjectText = def.object
+		prompt.ActionText = def.action
+		prompt.MaxActivationDistance = Config.Brewing.InteractRange
+		prompt.RequiresLineOfSight = false
+		prompt.HoldDuration = 0
+		prompt:SetAttribute("OwnerUserId", session.player.UserId)
+		prompt.Parent = session.camp.markers[def.key]
+		table.insert(
+			session.connections,
+			prompt.Triggered:Connect(function(who: Player)
+				if who ~= session.player or sessions[who] ~= session then
+					return
+				end
+				if os.clock() - lastTrigger < PROMPT_DEBOUNCE or not near(session, def.key) then
+					return
+				end
+				lastTrigger = os.clock()
+				onStation(session, def.key)
+			end)
+		)
+	end
+end
+
+local function onCampClaimed(camp: Camp)
+	local player = camp.owner
+	if sessions[player] then
+		return
+	end
+	local session: Session = {
+		player = player,
+		camp = camp,
+		active = false,
+		mode = "arena",
+		station = nil,
+		prepProgress = 0,
+		cupboardOpen = false,
+		carry = nil,
+		brew = nil,
+		lastResult = nil,
+		message = nil,
+		messageUntil = 0,
+		carryVisual = nil,
+		prepVisual = nil,
+		connections = {},
+		dirty = true,
+		lastSent = 0,
+	}
+	sessions[player] = session
+	camp.model:SetAttribute("LiquidColor", BASE_LIQUID)
+	createPrompts(session)
+	table.insert(
+		session.connections,
+		player.CharacterRemoving:Connect(function()
+			deactivate(session)
+		end)
+	)
+	publishEffects(session)
+end
+
+local function onCampReleased(camp: Camp)
+	local session = sessions[camp.owner]
+	if not session or session.camp ~= camp then
+		return
+	end
+	sessions[camp.owner] = nil
+	for _, connection in session.connections do
+		connection:Disconnect()
+	end
+	clearCarryVisual(session)
+	clearPrepVisual(session)
+end
+
+local function step(session: Session, dt: number)
+	local root = rootOf(session.player)
+	local inside = root ~= nil and CampService.contains(session.camp, root.Position)
+	if inside ~= session.active then
+		if inside then
+			session.active = true
+			session.dirty = true
+		else
+			deactivate(session)
+		end
+	end
+
+	if session.active then
+		if session.mode == "stir" and not near(session, "cauldron") then
+			toArena(session)
+		elseif
+			session.mode == "prep"
+			and session.station
+			and not near(session, session.station)
+		then
+			local carry = session.carry
+			if carry then
+				carry.prepared = false
+			end
+			toArena(session)
+			refreshCarryVisual(session)
+		end
+		if session.cupboardOpen and not near(session, "cupboard") then
+			session.cupboardOpen = false
+			session.dirty = true
+		end
+	end
+
+	local brew = session.brew
+	if brew and not brew.complete then
+		local result = BrewRules.tick(brew, dt, TUNING)
+		if result == "completed" then
+			local quality = BrewRules.quality(brew)
+			InventoryService.addPotions(session.player, brew.recipe.id, brew.recipe.batch, quality)
+			session.lastResult = {
+				name = brew.recipe.name,
+				doses = brew.recipe.batch,
+				quality = quality,
+				label = qualityLabel(quality),
+			}
+			toArena(session)
+			cue(session, "Complete")
+		elseif result == "stepAdvanced" then
+			toArena(session)
+			say(session, "Next recipe card unlocked!")
+			cue(session, "Step")
+		end
+	end
+
+	publishEffects(session)
+
+	local live = brew ~= nil and not brew.complete
+	local interval = 1 / Config.Network.StateHz
+	if session.dirty or (live and session.active and os.clock() - session.lastSent >= interval) then
+		send(session)
+	end
+end
+
+function BrewingService.init()
+	stateRemote = Network.get("BrewState")
+	cueRemote = Network.get("BrewCue")
+	Network.get("BrewAction").OnServerEvent:Connect(onAction)
+	CampService.onClaimed(onCampClaimed)
+	CampService.onReleased(onCampReleased)
+end
+
+function BrewingService.start()
+	local accumulator = 0
+	RunService.Heartbeat:Connect(function(dt: number)
+		accumulator += dt
+		if accumulator < Config.Brewing.TickInterval then
+			return
+		end
+		local delta = math.min(accumulator, Config.Brewing.MaxTickDelta)
+		accumulator = 0
+		for _, session in sessions do
+			step(session, delta)
+		end
+	end)
+end
+
+return BrewingService

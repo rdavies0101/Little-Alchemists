@@ -21,6 +21,30 @@ The entry scripts call every `init()` first, then every `start()`.
 
 All Luau files use `--!strict`.
 
+## Brewing prototype (single camp)
+
+Run `rojo serve`, connect from Studio and press Play. You claim a camp slot,
+spawn inside it and the overhead brewing view starts.
+
+1. Pick a recipe (1, 2 or 3 ingredients).
+2. Tap the cupboard prompt and pick the ingredient on the unlocked card.
+3. Chop / grind it if the card says so (Chop button or Space; circle or tap to grind).
+4. Bring it to the cauldron. Fetch firewood for heat and stir (prompt on the cauldron)
+   to keep both meters in their green ranges until the progress bar fills.
+
+Stirring is swappable (top-right button): **Circle** (drag around the pot) or
+**Tap** (hit the sweet spot). Methods live in `src/client/Brewing/StirMethods`.
+
+Where things live:
+
+- `src/shared/Config.luau` — day length, camp ring, brewing tuning, input, rate limits
+- `src/shared/Brewing/` — ingredient + recipe catalogs and the pure `BrewRules`
+- `src/server/Systems/CampService.luau` — slot claim/release, camp spawning
+- `src/server/Systems/BrewingService.luau` — server-owned brew state, validated remotes
+- `src/server/Systems/InventoryService.luau` — session-only stock and potions
+- `src/client/Controllers/BrewingController.luau` — HUD, camera, input
+- `assets/` — camp arena + equipment and carry props (from the Pack01/02 builds)
+
 ## Checks
 
 - Format: `stylua src`
