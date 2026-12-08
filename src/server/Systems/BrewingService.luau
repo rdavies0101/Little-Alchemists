@@ -20,7 +20,7 @@ local Network = require(script.Parent.Network)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
 type Camp = CampService.Camp
-type StationKey = "cauldron" | "wood" | "cupboard" | "chop" | "grind"
+type StationKey = "cauldron" | "wood" | "cupboard" | "chop" | "grind" | "bin"
 
 type Carry = {
 	kind: "wood" | "ingredient",
@@ -62,7 +62,6 @@ local VERB_LIMITS: { [string]: { rate: number, burst: number } } = {
 	selectRecipe = { rate = 2, burst = 3 },
 	pick = { rate = 4, burst = 4 },
 	closeCupboard = { rate = 4, burst = 4 },
-	returnItem = { rate = 4, burst = 4 },
 	back = { rate = 4, burst = 4 },
 	chop = { rate = 7, burst = 7 },
 	stir = { rate = 15, burst = 15 },
@@ -528,12 +527,36 @@ local function addPrepWork(session: Session, kind: Types.PrepKind, amount: numbe
 	session.dirty = true
 end
 
+-- The bin: dropping a wrongly held item. It sits away from the other stations,
+-- so fixing a mistake costs a walk instead of a mis-tap.
+local function interactBin(session: Session)
+	if session.mode ~= "arena" then
+		return
+	end
+	local carry = session.carry
+	if not carry then
+		say(session, "Nothing to drop")
+		return
+	end
+	session.cupboardOpen = false
+	if carry.kind == "ingredient" and not Config.Brewing.BinRefundsIngredient then
+		session.carry = nil
+		clearCarryVisual(session)
+		session.dirty = true
+	else
+		returnCarry(session)
+	end
+	cue(session, "Drop")
+	say(session, "Dropped in the bin")
+end
+
 local STATION_PROMPTS: { { key: StationKey, object: string, action: string } } = {
 	{ key = "cauldron", object = "Cauldron", action = "Add / Stir" },
 	{ key = "wood", object = "Firewood", action = "Take wood" },
 	{ key = "cupboard", object = "Cupboard", action = "Open" },
 	{ key = "chop", object = "Chopping board", action = "Chop" },
 	{ key = "grind", object = "Mortar", action = "Grind" },
+	{ key = "bin", object = "Bin", action = "Drop item" },
 }
 
 local function onStation(session: Session, key: StationKey)
@@ -550,6 +573,8 @@ local function onStation(session: Session, key: StationKey)
 		interactPrep(session, "chop")
 	elseif key == "grind" then
 		interactPrep(session, "grind")
+	elseif key == "bin" then
+		interactBin(session)
 	end
 end
 
@@ -592,10 +617,6 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 	elseif verb == "closeCupboard" then
 		session.cupboardOpen = false
 		session.dirty = true
-	elseif verb == "returnItem" then
-		if session.mode == "arena" then
-			returnCarry(session)
-		end
 	elseif verb == "selectRecipe" then
 		if typeof(arg) ~= "string" or session.mode ~= "arena" then
 			return

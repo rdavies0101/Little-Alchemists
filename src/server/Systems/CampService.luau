@@ -16,6 +16,7 @@ export type Markers = {
 	cupboard: BasePart,
 	chop: BasePart,
 	grind: BasePart,
+	bin: BasePart,
 }
 
 export type Camp = {
@@ -82,6 +83,77 @@ local function applyArenaScale(model: Model, scale: number)
 	end
 end
 
+-- The template has no bin, so build a simple barrel with an Interact marker.
+-- Positioned in the template's local space (before the camp is moved into
+-- its slot), scaled with the arena so it keeps its distance from the stations.
+local function buildBin(model: Model, offset: Vector3, scale: number): BasePart
+	local equipment = model:FindFirstChild("Equipment")
+	assert(equipment, "camp template is missing Equipment")
+	local bin = Instance.new("Model")
+	bin.Name = "Bin"
+	local base = Vector3.new(offset.X * scale, offset.Y, offset.Z * scale)
+
+	local function cylinder(
+		name: string,
+		height: number,
+		diameter: number,
+		y: number,
+		color: Color3,
+		material: Enum.Material,
+		collide: boolean
+	)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Shape = Enum.PartType.Cylinder
+		p.Size = Vector3.new(height, diameter, diameter)
+		p.CFrame = CFrame.new(base + Vector3.new(0, y, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+		p.Color = color
+		p.Material = material
+		p.Anchored = true
+		p.CanCollide = collide
+		p.CanTouch = false
+		p.CanQuery = true
+		p.CastShadow = true
+		p.Parent = bin
+		return p
+	end
+	cylinder("Barrel", 3.2, 2.6, 1.6, Color3.fromRGB(110, 76, 48), Enum.Material.WoodPlanks, true)
+	cylinder("Opening", 0.1, 2.2, 3.2, Color3.fromRGB(30, 22, 20), Enum.Material.Slate, false)
+	cylinder("HoopLow", 0.3, 2.72, 0.9, Color3.fromRGB(88, 88, 96), Enum.Material.Metal, false)
+	cylinder("HoopHigh", 0.3, 2.72, 2.4, Color3.fromRGB(88, 88, 96), Enum.Material.Metal, false)
+
+	local marker = Instance.new("Part")
+	marker.Name = "Interact"
+	marker.Size = Vector3.new(0.45, 0.45, 0.45)
+	marker.Position = base + Vector3.new(0, 2.2, 0)
+	marker.Transparency = 1
+	marker.Anchored = true
+	marker.CanCollide = false
+	marker.CanTouch = false
+	marker.CanQuery = false
+	marker.Parent = bin
+
+	local tag = Instance.new("BillboardGui")
+	tag.Name = "Label"
+	tag.Size = UDim2.fromOffset(70, 26)
+	tag.StudsOffset = Vector3.new(0, 2.6, 0)
+	tag.MaxDistance = 70
+	tag.Adornee = marker
+	tag.Parent = bin
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Font = Enum.Font.FredokaOne
+	text.TextSize = 20
+	text.Text = "Bin"
+	text.TextColor3 = Color3.fromRGB(255, 248, 232)
+	text.TextStrokeTransparency = 0.3
+	text.Parent = tag
+
+	bin.Parent = equipment
+	return marker
+end
+
 function CampService.onClaimed(listener: (Camp) -> ())
 	table.insert(claimedListeners, listener)
 	for _, camp in campsBySlot do
@@ -121,6 +193,7 @@ function CampService.claim(player: Player): Camp?
 	-- Template is authored with its tower end at the origin, facing +Z.
 	model.WorldPivot = CFrame.identity
 	applyArenaScale(model, Config.Camps.ArenaScale)
+	local binMarker = buildBin(model, Config.Camps.BinOffset, Config.Camps.ArenaScale)
 	model:PivotTo(cframe)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
@@ -137,6 +210,7 @@ function CampService.claim(player: Player): Camp?
 			cupboard = findPart(model, { "Equipment", "HerbCupboard", "Interact" }),
 			chop = findPart(model, { "Equipment", "ChoppingStation", "Interact" }),
 			grind = findPart(model, { "Equipment", "GrindingStation", "Interact" }),
+			bin = binMarker,
 		},
 	}
 	model.Parent = campsFolder

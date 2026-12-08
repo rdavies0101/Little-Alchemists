@@ -265,9 +265,6 @@ function BrewingController.start()
 		onCloseCupboard = function()
 			fire("closeCupboard")
 		end,
-		onReturnItem = function()
-			fire("returnItem")
-		end,
 		onBack = function()
 			fire("back")
 		end,

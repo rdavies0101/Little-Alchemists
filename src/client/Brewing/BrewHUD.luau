@@ -15,7 +15,6 @@ export type Callbacks = {
 	onSelectRecipe: (recipeId: string) -> (),
 	onPick: (ingredientId: string) -> (),
 	onCloseCupboard: () -> (),
-	onReturnItem: () -> (),
 	onBack: () -> (),
 	onChop: () -> (),
 	onCycleStir: () -> (),
@@ -251,19 +250,19 @@ end
 type Card = { frame: Frame, swatch: Frame, name: TextLabel, action: TextLabel, outline: UIStroke }
 
 local function card(parent: Instance, order: number): Card
-	local f = frame(parent, `Card{order}`, UDim2.fromOffset(136, 58), COLORS.cream, 0)
+	local f = frame(parent, `Card{order}`, UDim2.fromOffset(108, 38), COLORS.cream, 0)
 	f.LayoutOrder = order
-	corner(f, 10)
+	corner(f, 8)
 	local outline = stroke(f, COLORS.gold, 2)
-	local swatch = frame(f, "Swatch", UDim2.fromOffset(34, 34), COLORS.purple, 0)
-	swatch.Position = UDim2.fromOffset(8, 12)
-	corner(swatch, 17)
-	local name = label(f, "Name", "", UDim2.fromOffset(86, 24), 16, COLORS.ink, true)
-	name.Position = UDim2.fromOffset(46, 6)
+	local swatch = frame(f, "Swatch", UDim2.fromOffset(22, 22), COLORS.purple, 0)
+	swatch.Position = UDim2.fromOffset(6, 8)
+	corner(swatch, 11)
+	local name = label(f, "Name", "", UDim2.fromOffset(74, 18), 14, COLORS.ink, true)
+	name.Position = UDim2.fromOffset(31, 2)
 	name.TextXAlignment = Enum.TextXAlignment.Left
 	name.TextScaled = true
-	local action = label(f, "Action", "", UDim2.fromOffset(86, 20), 12, COLORS.ink, false)
-	action.Position = UDim2.fromOffset(46, 31)
+	local action = label(f, "Action", "", UDim2.fromOffset(74, 14), 11, COLORS.ink, false)
+	action.Position = UDim2.fromOffset(31, 21)
 	action.TextXAlignment = Enum.TextXAlignment.Left
 	return { frame = f, swatch = swatch, name = name, action = action, outline = outline }
 end
@@ -275,6 +274,7 @@ BrewHUD.__index = BrewHUD
 
 type HudFields = {
 	gui: ScreenGui,
+	topGui: ScreenGui,
 	scales: { UIScale },
 	callbacks: Callbacks,
 	top: Frame,
@@ -289,7 +289,6 @@ type HudFields = {
 	actions: Frame,
 	chopButton: TextButton,
 	backButton: TextButton,
-	returnButton: TextButton,
 	stirToggle: TextButton,
 	viewToggle: TextButton,
 	stirRange: Types.Range,
@@ -324,33 +323,41 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 
 	local scales: { UIScale } = {}
 
-	-- Top: recipe title, cards, progress, hint.
+	-- Top: slim recipe bar in its own ScreenGui so it can sit at the very top
+	-- (only device insets, not the Roblox menu bar's safe area).
+	local topGui = Instance.new("ScreenGui")
+	topGui.Name = "BrewingHUDTop"
+	topGui.ResetOnSpawn = false
+	topGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	topGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	topGui.DisplayOrder = 10
+	topGui.Enabled = false
 	local top, topScale = group(
-		gui,
+		topGui,
 		"Recipe",
 		Vector2.new(0.5, 0),
-		UDim2.new(0.5, 0, 0, 4),
-		UDim2.fromOffset(440, 150)
+		UDim2.new(0.5, 0, 0, 2),
+		UDim2.fromOffset(336, 86)
 	)
 	table.insert(scales, topScale)
-	local title = label(top, "Title", "", UDim2.fromOffset(440, 26), 22, COLORS.white, true)
+	local title = label(top, "Title", "", UDim2.fromOffset(336, 16), 14, COLORS.white, true)
 	title.TextStrokeTransparency = 0.4
-	local cardsRow = frame(top, "Cards", UDim2.fromOffset(440, 58))
-	cardsRow.Position = UDim2.fromOffset(0, 28)
-	listLayout(cardsRow, Enum.FillDirection.Horizontal, 8)
+	local cardsRow = frame(top, "Cards", UDim2.fromOffset(336, 38))
+	cardsRow.Position = UDim2.fromOffset(0, 16)
+	listLayout(cardsRow, Enum.FillDirection.Horizontal, 6)
 	local cards: { Card } = {}
 	for i = 1, 3 do
 		cards[i] = card(cardsRow, i)
 	end
-	local progress = frame(top, "Progress", UDim2.fromOffset(420, 14), COLORS.plumDark, 0.1)
-	progress.Position = UDim2.fromOffset(10, 92)
-	corner(progress, 7)
+	local progress = frame(top, "Progress", UDim2.fromOffset(324, 10), COLORS.plumDark, 0.1)
+	progress.Position = UDim2.fromOffset(6, 58)
+	corner(progress, 5)
 	stroke(progress, COLORS.gold, 1.5)
 	local progressFill = frame(progress, "Fill", UDim2.fromScale(0, 1), COLORS.purple, 0)
-	corner(progressFill, 7)
+	corner(progressFill, 5)
 	local progressTicks = frame(progress, "Ticks", UDim2.fromScale(1, 1))
-	local hint = label(top, "Hint", "", UDim2.fromOffset(440, 34), 18, COLORS.white, true)
-	hint.Position = UDim2.fromOffset(0, 112)
+	local hint = label(top, "Hint", "", UDim2.fromOffset(336, 18), 15, COLORS.white, true)
+	hint.Position = UDim2.fromOffset(0, 69)
 	hint.TextStrokeTransparency = 0.3
 
 	-- Bottom-left: meters.
@@ -373,14 +380,11 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		"Actions",
 		Vector2.new(1, 1),
 		UDim2.new(1, -8, 1, -8),
-		UDim2.fromOffset(200, 240)
+		UDim2.fromOffset(200, 170)
 	)
 	table.insert(scales, actionsScale)
 	listLayout(actions, Enum.FillDirection.Vertical, 8).VerticalAlignment =
 		Enum.VerticalAlignment.Bottom
-	local returnButton =
-		button(actions, "ReturnItem", "Put back", UDim2.fromOffset(180, 56), callbacks.onReturnItem)
-	returnButton.LayoutOrder = 1
 	local backButton =
 		button(actions, "Back", "Step back", UDim2.fromOffset(180, 56), callbacks.onBack)
 	backButton.LayoutOrder = 2
@@ -388,29 +392,24 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	chopButton.TextSize = 32
 	chopButton.LayoutOrder = 3
 
-	-- Top-right: stir style and camera view toggles (small, away from the thumb zone).
+	-- Top-right: small stir style and camera view toggles, away from the thumb zone.
 	local toggleGroup, toggleScale =
-		group(gui, "Toggles", Vector2.new(1, 0), UDim2.new(1, -8, 0, 4), UDim2.fromOffset(130, 104))
+		group(gui, "Toggles", Vector2.new(1, 0), UDim2.new(1, -6, 0, 2), UDim2.fromOffset(104, 72))
 	table.insert(scales, toggleScale)
-	listLayout(toggleGroup, Enum.FillDirection.Vertical, 8).VerticalAlignment =
+	listLayout(toggleGroup, Enum.FillDirection.Vertical, 4).VerticalAlignment =
 		Enum.VerticalAlignment.Top
 	local stirToggle = button(
 		toggleGroup,
 		"StirStyle",
 		"Stir: Circle",
-		UDim2.fromOffset(130, 48),
+		UDim2.fromOffset(104, 34),
 		callbacks.onCycleStir
 	)
-	stirToggle.TextSize = 15
+	stirToggle.TextSize = 13
 	stirToggle.LayoutOrder = 1
-	local viewToggle = button(
-		toggleGroup,
-		"View",
-		"View: Follow",
-		UDim2.fromOffset(130, 48),
-		callbacks.onCycleView
-	)
-	viewToggle.TextSize = 15
+	local viewToggle =
+		button(toggleGroup, "View", "View: Free", UDim2.fromOffset(104, 34), callbacks.onCycleView)
+	viewToggle.TextSize = 13
 	viewToggle.LayoutOrder = 2
 
 	-- Bottom-centre: what you're holding.
@@ -419,11 +418,11 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		"Carry",
 		Vector2.new(0.5, 1),
 		UDim2.new(0.5, 0, 1, -8),
-		UDim2.fromOffset(300, 36)
+		UDim2.fromOffset(420, 36)
 	)
 	table.insert(scales, carryScale)
 	local carryLabel =
-		label(carryGroup, "Label", "", UDim2.fromOffset(300, 36), 20, COLORS.white, true)
+		label(carryGroup, "Label", "", UDim2.fromOffset(420, 36), 20, COLORS.white, true)
 	carryLabel.TextStrokeTransparency = 0.25
 
 	-- Cupboard: bottom-centre tray of big ingredient tiles.
@@ -526,9 +525,11 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	prepBillboard.Parent = playerGui
 
 	gui.Parent = playerGui
+	topGui.Parent = playerGui
 
 	local self = setmetatable({
 		gui = gui,
+		topGui = topGui,
 		scales = scales,
 		callbacks = callbacks,
 		top = top,
@@ -543,7 +544,6 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		actions = actions,
 		chopButton = chopButton,
 		backButton = backButton,
-		returnButton = returnButton,
 		stirToggle = stirToggle,
 		viewToggle = viewToggle,
 		stirRange = { 0, 0 },
@@ -602,6 +602,7 @@ end
 
 function BrewHUD.setVisible(self: BrewHUD, visible: boolean)
 	self.gui.Enabled = visible
+	self.topGui.Enabled = visible
 	if not visible then
 		self.prepBillboard.Enabled = false
 	end
@@ -754,8 +755,9 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	self.actions.Visible = not cupboardOpen and not choosing
 	self.chopButton.Visible = inPrep and snap.station == "chop"
 	self.backButton.Visible = snap.mode ~= "arena"
-	self.returnButton.Visible = snap.mode == "arena" and snap.carrying ~= nil
-	self.carryLabel.Text = if snap.carrying then `Holding: {snap.carrying}` else ""
+	self.carryLabel.Text = if snap.carrying
+		then `Holding: {snap.carrying}  ·  drop it in the bin`
+		else ""
 	self.carryGroup.Visible = snap.carrying ~= nil and snap.mode == "arena" and not cupboardOpen
 
 	-- Prep bar above the head.
@@ -781,6 +783,7 @@ function BrewHUD.destroy(self: BrewHUD)
 		connection:Disconnect()
 	end
 	self.gui:Destroy()
+	self.topGui:Destroy()
 	self.prepBillboard:Destroy()
 end
 
