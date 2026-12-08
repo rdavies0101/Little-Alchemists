@@ -71,12 +71,20 @@ return table.freeze({
 		-- to the potion being done, against the recipe's parSeconds (Recipes.luau).
 		-- At par = 100; twice par = 50. Slow brews never drop below MinQuality.
 		MinQuality = 25,
+		-- Pacing. BrewTimeScale multiplies every recipe step's brewing seconds
+		-- (Recipes.luau); the par time is built from the same numbers:
+		--   par = ParOverheadSeconds + brewSeconds * ParSlack + ParPerPrepSeconds * prepSteps
+		-- so raise BrewTimeScale for longer brews and par follows.
+		BrewTimeScale = 3,
+		ParOverheadSeconds = 30, -- fire, fetching and adding the first ingredient
+		ParSlack = 1.5, -- allowance for speed/heat mistakes on top of brew time
+		ParPerPrepSeconds = 15, -- per chop/grind step
 		-- Dropping an ingredient in the bin returns it to stock (practice stock is
 		-- unlimited anyway). Set false once ingredients become a real cost.
 		BinRefundsIngredient = true,
 		-- Preparation: chop taps / grind strokes needed.
 		ChopActions = 8,
-		GrindStrokes = 24, -- strokes, so 3 full turns
+		GrindStrokes = 14, -- scrub sweeps at the mortar (a tap-pound counts as 2)
 		-- Quality bands for the result message (stars out of 3).
 		QualityBands = {
 			{ min = 90, label = "Excellent", stars = 3 },
@@ -132,6 +140,18 @@ return table.freeze({
 		CircleGuideRadiusStuds = 2.2,
 		-- Largest angle change (radians) accepted between two samples.
 		CircleMaxStep = 1.2,
+		-- Figure-of-8 (third recipe): two touching loops, each Radius studs wide,
+		-- either side of the potion along the player's screen-left/right. Loops
+		-- must go opposite ways and you must cross to the other loop within
+		-- SwitchWindow seconds, so circling one side alone stops counting.
+		Figure8LobeRadiusStuds = 2.0,
+		Figure8Hysteresis = 0.3, -- studs either side of the middle before the lobe changes
+		Figure8SwitchWindow = 3,
+		-- Scrub (grinding): drag side to side. A sweep needs this much travel
+		-- (fraction of the screen's short side) and must be mostly horizontal
+		-- (vertical travel at most MaxSlope times horizontal), so circling does not count.
+		ScrubMinSwipeFraction = 0.1,
+		ScrubMaxSlope = 0.6,
 	}),
 
 	Debug = table.freeze({

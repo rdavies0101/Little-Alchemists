@@ -333,7 +333,7 @@ local function hint(session: Session): string
 	end
 	local name = ingredientName(step.ingredientId)
 	if session.mode == "prep" then
-		return if session.station == "chop" then "Tap Chop!" else "Circle to grind"
+		return if session.station == "chop" then "Tap Chop!" else "Scrub side to side"
 	end
 	local carry = session.carry
 	if not brew.lit then

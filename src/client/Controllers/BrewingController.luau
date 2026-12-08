@@ -107,7 +107,9 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 			and verb == "stir"
 		then snap.recipe.stirPattern
 		else "circle"
-	local method = StirMethods.forPattern(currentMethodId(), pattern)
+	local method = if verb == "grind"
+		then StirMethods.forGrind(currentMethodId())
+		else StirMethods.forPattern(currentMethodId(), pattern)
 	local key = if verb and method then `{verb}:{method.id}:{pattern}` else ""
 	if key == gestureKey then
 		return

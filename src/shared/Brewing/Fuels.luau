@@ -3,8 +3,11 @@
 --   power    heat added per second at full strength
 --   burnTime seconds it burns before it is gone
 --   ramp     seconds to reach full power (big logs warm up slowly)
--- With Config.Brewing.HeatCoolPerSecond = 0.05 a lone split log settles near
--- 55 heat, a big log near 60 (after a slow start), and kindling is a quick spike.
+-- Heat rises towards ambient + power / HeatCoolPerSecond but logs burn out
+-- first. Simulated alone (ambient 15): a split log peaks near 55 at ~30 s then
+-- cools; a big log is slow (~40 at 20 s, ~60 at 60 s) and holds heat for over a
+-- minute; kindling spikes to ~36 and fades. Later recipes have cooler, narrower
+-- windows (Recipes.luau), so a big log sits too hot and you manage fuel instead.
 
 local Types = require(script.Parent.Parent.Types)
 
