@@ -391,14 +391,17 @@ function CampService.contains(camp: Camp, position: Vector3): boolean
 	)
 end
 
--- Where the owner's character should appear, facing the cauldron/hub.
+-- Where the owner's character should appear (facing per Config.Camps.SpawnFacesOutward).
 function CampService.spawnCFrame(camp: Camp): CFrame
 	local offset = Config.Camps.SpawnOffset
 	local s = Config.Camps.ArenaScale
 	local position =
 		camp.cframe:PointToWorldSpace(Vector3.new(offset.X * s, offset.Y, offset.Z * s))
-	local facing = camp.cframe.Position
-	return CFrame.lookAt(position, Vector3.new(facing.X, position.Y, facing.Z))
+	local direction = camp.cframe:VectorToWorldSpace(Vector3.new(0, 0, 1))
+	if not Config.Camps.SpawnFacesOutward then
+		direction = -direction
+	end
+	return CFrame.lookAt(position, position + Vector3.new(direction.X, 0, direction.Z))
 end
 
 local function moveToCamp(player: Player, character: Model)

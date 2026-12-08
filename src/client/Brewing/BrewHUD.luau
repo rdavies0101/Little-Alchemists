@@ -348,7 +348,7 @@ type HudFields = {
 	resultLabel: TextLabel,
 	dosesLabel: TextLabel,
 	gestureLayer: Frame,
-	prepBillboard: BillboardGui,
+	prepBillboard: Frame,
 	chopBar: Frame,
 	chopZone: Frame,
 	chopMarker: Frame,
@@ -614,23 +614,29 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	local gestureLayer = frame(gui, "Gesture", UDim2.fromScale(1, 1))
 
 	-- Prep progress above the character's head (no detached panel).
-	local prepBillboard = Instance.new("BillboardGui")
-	prepBillboard.Name = "PrepProgress"
-	prepBillboard.Size = UDim2.fromOffset(260, 64)
-	prepBillboard.StudsOffset = Vector3.new(0, 2.4, 0)
-	prepBillboard.AlwaysOnTop = true
-	prepBillboard.ResetOnSpawn = false
-	prepBillboard.Enabled = false
+	local prepBillboard, prepScale = group(
+		gui,
+		"PrepProgress",
+		Vector2.new(0.5, 1),
+		UDim2.new(0.5, 0, 1, -10),
+		UDim2.fromOffset(300, 62)
+	)
+	table.insert(scales, prepScale)
+	prepBillboard.Visible = false
+	prepBillboard.BackgroundTransparency = 0.1
+	prepBillboard.BackgroundColor3 = COLORS.plum
+	corner(prepBillboard, 14)
+	stroke(prepBillboard, COLORS.gold, 2)
 	local prepLabel =
-		label(prepBillboard, "Label", "", UDim2.fromOffset(260, 26), 22, COLORS.white, true)
+		label(prepBillboard, "Label", "", UDim2.fromOffset(300, 26), 22, COLORS.white, true)
+	prepLabel.Position = UDim2.fromOffset(0, 3)
 	prepLabel.TextStrokeTransparency = 0.2
-	local prepTrack = frame(prepBillboard, "Track", UDim2.fromOffset(240, 26), COLORS.plumDark, 0)
-	prepTrack.Position = UDim2.fromOffset(10, 32)
+	local prepTrack = frame(prepBillboard, "Track", UDim2.fromOffset(276, 22), COLORS.plumDark, 0)
+	prepTrack.Position = UDim2.fromOffset(12, 32)
 	corner(prepTrack, 11)
 	stroke(prepTrack, COLORS.gold, 1.5)
 	local prepFill = frame(prepTrack, "Fill", UDim2.fromScale(0, 1), COLORS.green, 0)
 	corner(prepFill, 11)
-	prepBillboard.Parent = playerGui
 
 	gui.Parent = playerGui
 	topGui.Parent = playerGui
@@ -743,7 +749,7 @@ function BrewHUD.setVisible(self: BrewHUD, visible: boolean)
 	self.gui.Enabled = visible
 	self.topGui.Enabled = visible
 	if not visible then
-		self.prepBillboard.Enabled = false
+		self.prepBillboard.Visible = false
 	end
 end
 
@@ -920,15 +926,8 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	self.carryGroup.Visible = snap.carrying ~= nil and snap.mode == "arena" and not trayOpen
 
 	-- Prep bar above the head.
-	local equipment = snap.camp and snap.camp:FindFirstChild("Equipment")
-	local stationModel = equipment
-		and equipment:FindFirstChild(
-			if snap.station == "chop" then "ChoppingStation" else "GrindingStation"
-		)
-	local stationPart = stationModel and stationModel:FindFirstChild("TableTop")
-	if inPrep and stationPart and stationPart:IsA("BasePart") then
-		self.prepBillboard.Adornee = stationPart
-		self.prepBillboard.Enabled = true
+	if inPrep then
+		self.prepBillboard.Visible = true
 		local percent = math.floor(math.clamp(snap.prepProgress, 0, 1) * 100 + 0.5)
 		self.prepLabel.Text =
 			`{if snap.station == "chop" then "Chopping" else "Grinding"}  {percent}%`
@@ -938,7 +937,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 			{ Size = UDim2.fromScale(math.clamp(snap.prepProgress, 0, 1), 1) }
 		):Play()
 	else
-		self.prepBillboard.Enabled = false
+		self.prepBillboard.Visible = false
 		self.prepFill.Size = UDim2.fromScale(0, 1)
 	end
 end
@@ -949,7 +948,6 @@ function BrewHUD.destroy(self: BrewHUD)
 	end
 	self.gui:Destroy()
 	self.topGui:Destroy()
-	self.prepBillboard:Destroy()
 end
 
 return BrewHUD

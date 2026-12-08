@@ -58,6 +58,9 @@ return table.freeze({
 		SandOffset = Vector3.new(-6, 0, 6),
 		-- Where an owner's character appears, in unscaled camp-local space.
 		SpawnOffset = Vector3.new(0, 3, 12),
+		-- Which way the owner faces on spawn: true = into the camp (away from the
+		-- hub, toward the back/cupboard), false = toward the hub and cauldron.
+		SpawnFacesOutward = true,
 	}),
 
 	Brewing = table.freeze({
