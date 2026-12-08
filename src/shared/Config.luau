@@ -21,6 +21,7 @@ return table.freeze({
 		-- 1,3,5,7,9,11 first fills alternate positions before the in-between ones.
 		ClaimOrder = { 1, 2, 3, 4, 5, 6 },
 		-- Hub centre and the distance from it to each camp's narrow (tower) end.
+		-- 40 leaves a ~20 stud walk between the hex tower and camp entrances.
 		HubCenter = Vector3.new(0, 0, 0),
 		InnerRadius = 40,
 		-- Claim a camp automatically when a player joins (the only claim path for now).
@@ -61,6 +62,72 @@ return table.freeze({
 		-- Which way the owner faces on spawn: true = into the camp (away from the
 		-- hub, toward the back/cupboard), false = toward the hub and cauldron.
 		SpawnFacesOutward = true,
+	}),
+
+	-- Greybox town and hub, built by server/Systems/MapService from these numbers
+	-- and the layout in shared/Map/TownLayout.luau. Studs; hub centre is (0, 0, 0),
+	-- north is -Z, slot 1 sits at +Z (south) and slots go round clockwise.
+	Map = table.freeze({
+		-- Floor heights of the three town tiers (tops of the walkable slabs).
+		-- The hub is on the middle tier, so camp code keeps working at y = 0.
+		Levels = table.freeze({
+			Upper = 12,
+			Middle = 0,
+			Riverside = -12,
+		}),
+		-- Hub sizes. Camps run from Camps.InnerRadius (40) out to about 134 at
+		-- their back corners (the 1.6x camp is ~61 deep to the back of its floor
+		-- and ~91 to the back of its raised rear platform), so the plaza is 304
+		-- across: a 20 stud walk round the tower, the camps, a 16 stud outer ring.
+		Hub = table.freeze({
+			PlazaRadius = 152,
+			OuterWalkInnerRadius = 136,
+			TowerRadius = 20, -- hex, centre to corner (40 point to point)
+			TowerHeight = 36, -- greybox body; dome and spire go on top
+			LaneWidth = 14, -- radial walks between neighbouring camps
+			MainRoadWidth = 16,
+		}),
+		-- Flat pads that reserve the three communal dispenser spots on the walk
+		-- round the tower (radius 27, between camp entrances, at 30, 150 and 270
+		-- degrees). The dispensers themselves are placed by Config.Dispensers.
+		DispenserPads = {
+			Vector3.new(13.5, 0, 23.4),
+			Vector3.new(13.5, 0, -23.4),
+			Vector3.new(-27, 0, 0),
+		},
+		-- Show a faint outline and number for every camp slot, claimed or not.
+		ShowSlotOutlines = true,
+		-- Scattered greybox trees (2 parts each) on open ground.
+		TreeCount = 40,
+		TreeSeed = 7,
+		-- Distance (studs) at which floating landmark / marker names show.
+		LabelDistance = 220,
+		-- Invisible walls round the edge of the map so nobody walks off.
+		EdgeWallHeight = 40,
+	}),
+
+	-- Automated alchemists for load testing: each claims a free camp, walks
+	-- between the real stations and brews with the same BrewRules as players.
+	-- They hand their camp over when a real player needs one.
+	Bots = table.freeze({
+		Enabled = true,
+		Count = 5,
+		-- Wait this long after the server starts so a player joining in Studio
+		-- claims slot 1 first.
+		StartDelaySeconds = 4,
+		WalkSpeed = 14,
+		ArriveDistance = 4.5, -- studs from a station that counts as there
+		MoveTimeoutSeconds = 6, -- per leg; longer counts as a stall (bot is nudged)
+		PauseSeconds = { 0.5, 1.2 }, -- think time at each station (random)
+		ChopSeconds = 7, -- time spent at the board (≈ 6 good chops)
+		GrindSeconds = 5,
+		ScoopSeconds = 1.5,
+		-- Where in the stir band the bot aims (0 = slow edge, 1 = fast edge).
+		StirBandPosition = 0.5,
+		RestSeconds = 3, -- between batches
+		-- A batch taking longer than par x this is logged as a stall.
+		StallParFactor = 4,
+		ReportIntervalSeconds = 60, -- server log summary of bot batches
 	}),
 
 	Brewing = table.freeze({
