@@ -379,6 +379,25 @@ return table.freeze({
 		}),
 	}),
 
+	-- Movement buttons (bottom right, next to the interact button).
+	Movement = table.freeze({
+		-- Walking and sprinting speed (studs per second). Sprint is a toggle on
+		-- touch screens and held Shift on a keyboard.
+		WalkSpeed = 16,
+		SprintSpeed = 26,
+		-- Blink spell: a short teleport forward, checked on the server. It stops
+		-- WallMargin short of any wall, needs ground no more than MaxDrop below
+		-- the landing point (trying shorter hops down to MinDistance), and never
+		-- leaves your camp while the camp holds you in. Q on a keyboard.
+		Blink = table.freeze({
+			Distance = 18,
+			MinDistance = 4,
+			Cooldown = 5, -- seconds, enforced by the server
+			WallMargin = 2.5,
+			MaxDrop = 16,
+		}),
+	}),
+
 	Camera = table.freeze({
 		-- Camera while walking around your camp. The HUD button cycles these so
 		-- they can be compared: "Follow" (angled third person, fixed direction),

@@ -1195,6 +1195,28 @@ local function step(session: Session, dt: number)
 	end
 end
 
+-- May this player move freely (sprint, blink)? False during a station
+-- minigame. With a destination, also false if it would leave the camp while
+-- the camp is holding the player in (see step()).
+function BrewingService.allowsMove(player: Player, destination: Vector3?): boolean
+	local session = sessions[player]
+	if not session then
+		return true
+	end
+	if session.mode ~= "arena" then
+		return false
+	end
+	if
+		destination
+		and session.lastInside ~= nil
+		and os.clock() >= session.leaveUntil
+		and not CampService.contains(session.camp, destination)
+	then
+		return false
+	end
+	return true
+end
+
 function BrewingService.init()
 	stateRemote = Network.get("BrewState")
 	cueRemote = Network.get("BrewCue")

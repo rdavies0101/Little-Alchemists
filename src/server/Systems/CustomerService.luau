@@ -11,7 +11,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
+local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local SaleRules = require(ReplicatedStorage.Shared.Selling.SaleRules)
@@ -101,12 +103,10 @@ local function potionName(recipeId: string): string
 	return if recipe then recipe.name else "?"
 end
 
--- A potion's colour is its last ingredient's colour (matches the brew).
+-- The finished potion's colour, the same one stock, satchel and brew use.
 local function potionColor(recipeId: string): Color3
 	local recipe = Recipes.byId[recipeId]
-	local lastStep = recipe and recipe.steps[#recipe.steps]
-	local ingredient = lastStep and Ingredients.byId[lastStep.ingredientId]
-	return if ingredient then ingredient.color else GREY
+	return if recipe then BrewRules.finishedColor(recipe) else GREY
 end
 
 local function sendState(player: Player)
@@ -311,13 +311,7 @@ local function buildBillboard(
 	want.Position = UDim2.fromOffset(36, 24)
 	want.TextXAlignment = Enum.TextXAlignment.Left
 
-	local wish = textLabel(
-		card,
-		"Wish",
-		SaleRules.wishText(request.minQuality, Config.Brewing.QualityBands),
-		50,
-		18
-	)
+	local wish = textLabel(card, "Wish", QualityStars.wish(request.minQuality), 50, 18)
 	wish.TextColor3 = Color3.fromRGB(245, 215, 120)
 	wish.Font = Enum.Font.GothamMedium
 
@@ -508,7 +502,7 @@ local function trySell(player: Player, customer: Customer)
 	if not DataService.addCoins(player, gold) then
 		warn(`[Selling] could not add {gold} coins for {player.Name}`)
 	end
-	local reward = `+{gold} coins`
+	local reward = `{potionName(sold.recipeId)} {QualityStars.text(sold.quality)}  +{gold} coins`
 	local ingredientId = outcome.ingredientId
 	if ingredientId and Ingredients.byId[ingredientId] and ingredientAllowed(player) then
 		InventoryService.give(player, ingredientId, 1)
