@@ -40,7 +40,11 @@ spawn inside it and the overhead brewing view starts.
 Stirring is swappable (top-right button): **Circle** (drag around the pot) or
 **Tap** (tapping pace sets the speed). The Glowcap Elixir's last step asks for a
 **figure of 8** (two loops, opposite ways); Tap works for it too. Grinding is a side-to-side
-**scrub** (Config.Input.Scrub*). The **sand pile** (hold to scoop, carry it, hold at the cauldron to pour) cools the fire slowly;
+**scrub** (Config.Input.Scrub*). Chopping is a timing game: tap Chop while the marker is in the green zone (one count per sweep, a
+mistimed tap locks chopping briefly; Config.Brewing Chop*). The station you need next glows
+(Config.Brewing.StationGlow). You can't walk out of your camp except through the entrance, which
+asks before abandoning a brew.
+The **sand pile** (hold to scoop, carry it, hold at the cauldron to pour) cools the fire slowly;
 the heat meter shows HEATING UP when a log will overshoot the band (Config.Brewing Sand*).
 Par times are built from
 `Config.Brewing` (BrewTimeScale, Par*). Methods live in `src/client/Brewing/StirMethods`.

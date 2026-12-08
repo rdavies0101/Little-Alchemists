@@ -3,7 +3,7 @@
 -- side) with large touch targets, then scaled up for tablets/desktop. Renders
 -- server snapshots only; every button just calls back into the controller.
 
-local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -22,6 +22,8 @@ export type Callbacks = {
 	onChop: () -> (),
 	onCycleStir: () -> (),
 	onCycleView: () -> (),
+	onLeave: () -> (),
+	onStay: () -> (),
 }
 
 export type RecipeChoice = { id: string, name: string, steps: number }
@@ -182,19 +184,19 @@ type Meter = {
 	zoneStroke: UIStroke,
 }
 
-local METER_W = 200
-local TRACK_W = 180
+local METER_W = 176
+local TRACK_W = 156
 
 local function meter(parent: Instance, title: string, accent: Color3, order: number): Meter
 	local f = frame(parent, title, UDim2.fromOffset(METER_W, 58), COLORS.plum, 0.08)
 	f.LayoutOrder = order
 	corner(f, 12)
 	stroke(f, COLORS.gold, 1.5)
-	local t = label(f, "Title", title, UDim2.fromOffset(120, 24), 18, accent, true)
+	local t = label(f, "Title", title, UDim2.fromOffset(100, 24), 17, accent, true)
 	t.Position = UDim2.fromOffset(10, 4)
 	t.TextXAlignment = Enum.TextXAlignment.Left
-	local status = label(f, "Status", "", UDim2.fromOffset(80, 24), 15, COLORS.white, true)
-	status.Position = UDim2.fromOffset(METER_W - 90, 4)
+	local status = label(f, "Status", "", UDim2.fromOffset(84, 24), 14, COLORS.white, true)
+	status.Position = UDim2.fromOffset(METER_W - 94, 4)
 	status.TextXAlignment = Enum.TextXAlignment.Right
 	local track = frame(f, "Track", UDim2.fromOffset(TRACK_W, 16), COLORS.plumDark)
 	track.Position = UDim2.fromOffset(10, 32)
@@ -346,7 +348,13 @@ type HudFields = {
 	resultLabel: TextLabel,
 	dosesLabel: TextLabel,
 	gestureLayer: Frame,
-	prepBillboard: BillboardGui,
+	prepBillboard: Frame,
+	chopBar: Frame,
+	chopZone: Frame,
+	chopMarker: Frame,
+	confirm: Frame,
+	chopStart: number,
+	chopLockUntil: number,
 	prepFill: Frame,
 	prepLabel: TextLabel,
 	connections: { RBXScriptConnection },
@@ -406,17 +414,17 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	hint.Position = UDim2.fromOffset(0, 69)
 	hint.TextStrokeTransparency = 0.3
 
-	-- Bottom-left: meters.
+	-- Top-right, under the stir style button: heat and stir meters.
 	local meters, metersScale = group(
 		gui,
 		"Meters",
-		Vector2.new(0, 1),
-		UDim2.new(0, 8, 1, -8),
+		Vector2.new(1, 0),
+		UDim2.new(1, -6, 0, 42),
 		UDim2.fromOffset(METER_W, 124)
 	)
 	table.insert(scales, metersScale)
-	listLayout(meters, Enum.FillDirection.Vertical, 8).VerticalAlignment =
-		Enum.VerticalAlignment.Bottom
+	listLayout(meters, Enum.FillDirection.Vertical, 6).VerticalAlignment =
+		Enum.VerticalAlignment.Top
 	local heat = meter(meters, "Heat", COLORS.heat, 1)
 	local stir = meter(meters, "Stir speed", COLORS.stir, 2)
 
@@ -440,7 +448,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 
 	-- Top-right: small stir style and camera view toggles, away from the thumb zone.
 	local toggleGroup, toggleScale =
-		group(gui, "Toggles", Vector2.new(1, 0), UDim2.new(1, -6, 0, 2), UDim2.fromOffset(104, 72))
+		group(gui, "Toggles", Vector2.new(1, 0), UDim2.new(1, -6, 0, 2), UDim2.fromOffset(104, 34))
 	table.insert(scales, toggleScale)
 	listLayout(toggleGroup, Enum.FillDirection.Vertical, 4).VerticalAlignment =
 		Enum.VerticalAlignment.Top
@@ -457,6 +465,65 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		button(toggleGroup, "View", "View: Free", UDim2.fromOffset(104, 34), callbacks.onCycleView)
 	viewToggle.TextSize = 13
 	viewToggle.LayoutOrder = 2
+	-- The normal camera is the chosen view; the cycle button stays in the code
+	-- (callbacks.onCycleView) but is hidden.
+	viewToggle.Visible = false
+
+	-- Chop timing bar, beside the Chop button: the marker sweeps up each cycle;
+	-- tap Chop while it is in the green zone.
+	local chopBar, chopBarScale = group(
+		gui,
+		"ChopBar",
+		Vector2.new(1, 1),
+		UDim2.new(1, -216, 1, -8),
+		UDim2.fromOffset(48, 176)
+	)
+	table.insert(scales, chopBarScale)
+	chopBar.Visible = false
+	local chopTrack = frame(chopBar, "Track", UDim2.fromOffset(40, 168), COLORS.plumDark, 0.05)
+	chopTrack.Position = UDim2.fromOffset(4, 4)
+	corner(chopTrack, 10)
+	stroke(chopTrack, COLORS.gold, 2)
+	local chopZone = frame(chopTrack, "Green", UDim2.fromScale(1, 0.24), COLORS.green, 0.35)
+	chopZone.AnchorPoint = Vector2.new(0, 1)
+	corner(chopZone, 6)
+	stroke(chopZone, COLORS.green, 2)
+	local chopMarker = frame(chopTrack, "Marker", UDim2.new(1, 8, 0, 6), COLORS.white)
+	chopMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+	chopMarker.Position = UDim2.fromScale(0.5, 1)
+	corner(chopMarker, 3)
+
+	-- Leave-camp confirmation.
+	local confirm, confirmScale = group(
+		gui,
+		"ConfirmLeave",
+		Vector2.new(0.5, 0.5),
+		UDim2.fromScale(0.5, 0.5),
+		UDim2.fromOffset(380, 170)
+	)
+	table.insert(scales, confirmScale)
+	confirm.Visible = false
+	confirm.BackgroundTransparency = 0.03
+	confirm.BackgroundColor3 = COLORS.plum
+	corner(confirm, 16)
+	stroke(confirm, COLORS.gold, 2)
+	local confirmText = label(
+		confirm,
+		"Text",
+		"Leave your camp? Your brew will be abandoned.",
+		UDim2.fromOffset(340, 70),
+		20,
+		COLORS.cream,
+		true
+	)
+	confirmText.Position = UDim2.fromOffset(20, 12)
+	confirmText.TextWrapped = true
+	local stayButton = button(confirm, "Stay", "Stay", UDim2.fromOffset(160, 60), callbacks.onStay)
+	stayButton.Position = UDim2.fromOffset(20, 96)
+	local leaveButton =
+		button(confirm, "Leave", "Leave & abandon", UDim2.fromOffset(170, 60), callbacks.onLeave)
+	leaveButton.Position = UDim2.fromOffset(190, 96)
+	leaveButton.TextSize = 18
 
 	-- Bottom-centre: what you're holding.
 	local carryGroup, carryScale = group(
@@ -547,23 +614,29 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	local gestureLayer = frame(gui, "Gesture", UDim2.fromScale(1, 1))
 
 	-- Prep progress above the character's head (no detached panel).
-	local prepBillboard = Instance.new("BillboardGui")
-	prepBillboard.Name = "PrepProgress"
-	prepBillboard.Size = UDim2.fromOffset(170, 46)
-	prepBillboard.StudsOffset = Vector3.new(0, 2.6, 0)
-	prepBillboard.AlwaysOnTop = true
-	prepBillboard.ResetOnSpawn = false
-	prepBillboard.Enabled = false
+	local prepBillboard, prepScale = group(
+		gui,
+		"PrepProgress",
+		Vector2.new(0.5, 1),
+		UDim2.new(0.5, 0, 1, -10),
+		UDim2.fromOffset(300, 62)
+	)
+	table.insert(scales, prepScale)
+	prepBillboard.Visible = false
+	prepBillboard.BackgroundTransparency = 0.1
+	prepBillboard.BackgroundColor3 = COLORS.plum
+	corner(prepBillboard, 14)
+	stroke(prepBillboard, COLORS.gold, 2)
 	local prepLabel =
-		label(prepBillboard, "Label", "", UDim2.fromOffset(170, 20), 16, COLORS.white, true)
+		label(prepBillboard, "Label", "", UDim2.fromOffset(300, 26), 22, COLORS.white, true)
+	prepLabel.Position = UDim2.fromOffset(0, 3)
 	prepLabel.TextStrokeTransparency = 0.2
-	local prepTrack = frame(prepBillboard, "Track", UDim2.fromOffset(160, 16), COLORS.plumDark, 0)
-	prepTrack.Position = UDim2.fromOffset(5, 24)
-	corner(prepTrack, 7)
+	local prepTrack = frame(prepBillboard, "Track", UDim2.fromOffset(276, 22), COLORS.plumDark, 0)
+	prepTrack.Position = UDim2.fromOffset(12, 32)
+	corner(prepTrack, 11)
 	stroke(prepTrack, COLORS.gold, 1.5)
 	local prepFill = frame(prepTrack, "Fill", UDim2.fromScale(0, 1), COLORS.green, 0)
-	corner(prepFill, 7)
-	prepBillboard.Parent = playerGui
+	corner(prepFill, 11)
 
 	gui.Parent = playerGui
 	topGui.Parent = playerGui
@@ -598,6 +671,12 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		dosesLabel = dosesLabel,
 		gestureLayer = gestureLayer,
 		prepBillboard = prepBillboard,
+		chopBar = chopBar,
+		chopZone = chopZone,
+		chopMarker = chopMarker,
+		confirm = confirm,
+		chopStart = 0,
+		chopLockUntil = 0,
 		prepFill = prepFill,
 		prepLabel = prepLabel,
 		connections = {},
@@ -608,6 +687,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	}, BrewHUD)
 
 	self:_watchViewport()
+	self:_watchChop()
 	return self
 end
 
@@ -642,11 +722,34 @@ function BrewHUD._watchViewport(self: BrewHUD)
 	bindCamera()
 end
 
+-- Every frame: slide the chop marker up the bar on the server's clock and show
+-- when a mistimed tap has locked chopping.
+function BrewHUD._watchChop(self: BrewHUD)
+	local green = Config.Brewing.ChopGreen
+	self.chopZone.Position = UDim2.fromScale(0, 1 - green[1])
+	self.chopZone.Size = UDim2.fromScale(1, green[2] - green[1])
+	table.insert(
+		self.connections,
+		RunService.RenderStepped:Connect(function()
+			if not self.chopBar.Visible then
+				return
+			end
+			local now = Workspace:GetServerTimeNow()
+			local phase = ((now - self.chopStart) / Config.Brewing.ChopCycleSeconds) % 1
+			self.chopMarker.Position = UDim2.fromScale(0.5, 1 - phase)
+			local locked = now < self.chopLockUntil
+			self.chopButton.Text = if locked then "Missed!" else "Chop!"
+			self.chopButton.BackgroundTransparency = if locked then 0.55 else 0
+			self.chopMarker.BackgroundColor3 = if locked then COLORS.warn else COLORS.white
+		end)
+	)
+end
+
 function BrewHUD.setVisible(self: BrewHUD, visible: boolean)
 	self.gui.Enabled = visible
 	self.topGui.Enabled = visible
 	if not visible then
-		self.prepBillboard.Enabled = false
+		self.prepBillboard.Visible = false
 	end
 end
 
@@ -672,13 +775,14 @@ function BrewHUD.showStir(self: BrewHUD, turnsPerSecond: number)
 end
 
 function BrewHUD._renderCards(self: BrewHUD, recipe: Types.RecipeView)
+	-- The timer is live, so the title refreshes on every snapshot.
+	self.title.Text =
+		`{recipe.name}  ×{recipe.batch}  ·  {math.floor(recipe.elapsed)}s / par {recipe.par}s`
 	local key = `{recipe.id}:{recipe.activeStep}:{recipe.complete}`
 	if key == self.lastStepKey then
 		return
 	end
 	self.lastStepKey = key
-	self.title.Text =
-		`{recipe.name}  ×{recipe.batch}  ·  {math.floor(recipe.elapsed)}s / par {recipe.par}s`
 	for i, c in self.cards do
 		local step = recipe.steps[i]
 		c.frame.Visible = step ~= nil
@@ -811,6 +915,10 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	local inPrep = snap.mode == "prep"
 	self.actions.Visible = not trayOpen and not choosing
 	self.chopButton.Visible = inPrep and snap.station == "chop"
+	self.chopBar.Visible = inPrep and snap.station == "chop" and not trayOpen
+	self.chopStart = snap.chopStart
+	self.chopLockUntil = snap.chopLockUntil
+	self.confirm.Visible = snap.confirmLeave
 	self.backButton.Visible = snap.mode ~= "arena"
 	self.carryLabel.Text = if snap.carrying
 		then `Holding: {snap.carrying}  ·  drop it in the bin`
@@ -818,19 +926,18 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	self.carryGroup.Visible = snap.carrying ~= nil and snap.mode == "arena" and not trayOpen
 
 	-- Prep bar above the head.
-	local character = Players.LocalPlayer.Character
-	local head = character and character:FindFirstChild("Head")
-	if inPrep and head and head:IsA("BasePart") then
-		self.prepBillboard.Adornee = head
-		self.prepBillboard.Enabled = true
-		self.prepLabel.Text = if snap.station == "chop" then "Chopping" else "Grinding"
+	if inPrep then
+		self.prepBillboard.Visible = true
+		local percent = math.floor(math.clamp(snap.prepProgress, 0, 1) * 100 + 0.5)
+		self.prepLabel.Text =
+			`{if snap.station == "chop" then "Chopping" else "Grinding"}  {percent}%`
 		TweenService:Create(
 			self.prepFill,
 			POP,
 			{ Size = UDim2.fromScale(math.clamp(snap.prepProgress, 0, 1), 1) }
 		):Play()
 	else
-		self.prepBillboard.Enabled = false
+		self.prepBillboard.Visible = false
 		self.prepFill.Size = UDim2.fromScale(0, 1)
 	end
 end
@@ -841,7 +948,6 @@ function BrewHUD.destroy(self: BrewHUD)
 	end
 	self.gui:Destroy()
 	self.topGui:Destroy()
-	self.prepBillboard:Destroy()
 end
 
 return BrewHUD

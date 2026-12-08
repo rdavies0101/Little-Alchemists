@@ -18,6 +18,7 @@ export type Markers = {
 	chop: BasePart,
 	grind: BasePart,
 	bin: BasePart,
+	exit: BasePart,
 }
 
 export type Camp = {
@@ -70,6 +71,10 @@ local function applyArenaScale(model: Model, scale: number)
 		return
 	end
 	for _, station in equipment:GetChildren() do
+		if station.Name == "HerbCupboard" and station:IsA("Model") then
+			-- Placed separately by placeCupboard.
+			continue
+		end
 		local origin = station:FindFirstChild("MountOrigin")
 		local mount = mounts:FindFirstChild(station.Name)
 		if
@@ -82,6 +87,43 @@ local function applyArenaScale(model: Model, scale: number)
 			station:PivotTo(CFrame.new(mount.Position - origin.Position) * station:GetPivot())
 		end
 	end
+end
+
+-- The herb cupboard goes to the back of the camp between the stairs, bigger,
+-- facing the cauldron (Config.Camps.Cupboard). Scales about its own pivot, then
+-- puts its MountOrigin on the target and turns it about that point.
+local function placeCupboard(model: Model, arenaScale: number)
+	local equipment = model:FindFirstChild("Equipment")
+	local cupboard = equipment and equipment:FindFirstChild("HerbCupboard")
+	if not cupboard or not cupboard:IsA("Model") then
+		return
+	end
+	local origin = cupboard:FindFirstChild("MountOrigin")
+	if not origin or not origin:IsA("BasePart") then
+		return
+	end
+	local cfg = Config.Camps.Cupboard
+	cupboard:ScaleTo(cfg.Scale)
+	local target = Vector3.new(cfg.Mount.X * arenaScale, cfg.Mount.Y, cfg.Mount.Z * arenaScale)
+	local turn = CFrame.Angles(0, math.rad(cfg.RotationDegrees), 0)
+	cupboard:PivotTo(CFrame.new(target) * turn * CFrame.new(-origin.Position) * cupboard:GetPivot())
+end
+
+-- An invisible exit marker at the entrance: the only way out of the camp.
+local function buildExit(model: Model, arenaScale: number): BasePart
+	local equipment = model:FindFirstChild("Equipment")
+	assert(equipment, "camp template is missing Equipment")
+	local marker = Instance.new("Part")
+	marker.Name = "ExitMarker"
+	marker.Size = Vector3.new(0.45, 0.45, 0.45)
+	marker.Position = Vector3.new(0, 1, Config.Camps.ExitZ * arenaScale + 1.5)
+	marker.Transparency = 1
+	marker.Anchored = true
+	marker.CanCollide = false
+	marker.CanTouch = false
+	marker.CanQuery = false
+	marker.Parent = equipment
+	return marker
 end
 
 -- The template has no bin, so build a simple barrel with an Interact marker.
@@ -287,8 +329,10 @@ function CampService.claim(player: Player): Camp?
 	-- Template is authored with its tower end at the origin, facing +Z.
 	model.WorldPivot = CFrame.identity
 	applyArenaScale(model, Config.Camps.ArenaScale)
+	placeCupboard(model, Config.Camps.ArenaScale)
 	local binMarker = buildBin(model, Config.Camps.BinOffset, Config.Camps.ArenaScale)
 	local sandMarker = buildSandPile(model, Config.Camps.SandOffset, Config.Camps.ArenaScale)
+	local exitMarker = buildExit(model, Config.Camps.ArenaScale)
 	model:PivotTo(cframe)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
@@ -307,6 +351,7 @@ function CampService.claim(player: Player): Camp?
 			grind = findPart(model, { "Equipment", "GrindingStation", "Interact" }),
 			bin = binMarker,
 			sand = sandMarker,
+			exit = exitMarker,
 		},
 	}
 	model.Parent = campsFolder
@@ -335,24 +380,28 @@ end
 -- Is a world position inside this camp's wedge footprint?
 function CampService.contains(camp: Camp, position: Vector3): boolean
 	local f = Config.Camps.Footprint
+	local s = Config.Camps.ArenaScale
 	return CampLayout.isInside(
 		camp.cframe,
 		position,
-		f.Depth,
-		f.HalfWidthNear,
-		f.HalfWidthFar,
+		f.Depth * s,
+		f.HalfWidthNear * s,
+		f.HalfWidthFar * s,
 		f.Margin
 	)
 end
 
--- Where the owner's character should appear, facing the cauldron/hub.
+-- Where the owner's character should appear (facing per Config.Camps.SpawnFacesOutward).
 function CampService.spawnCFrame(camp: Camp): CFrame
 	local offset = Config.Camps.SpawnOffset
 	local s = Config.Camps.ArenaScale
 	local position =
 		camp.cframe:PointToWorldSpace(Vector3.new(offset.X * s, offset.Y, offset.Z * s))
-	local facing = camp.cframe.Position
-	return CFrame.lookAt(position, Vector3.new(facing.X, position.Y, facing.Z))
+	local direction = camp.cframe:VectorToWorldSpace(Vector3.new(0, 0, 1))
+	if not Config.Camps.SpawnFacesOutward then
+		direction = -direction
+	end
+	return CFrame.lookAt(position, position + Vector3.new(direction.X, 0, direction.Z))
 end
 
 local function moveToCamp(player: Player, character: Model)
