@@ -22,18 +22,22 @@ return table.freeze({
 		ClaimOrder = { 1, 2, 3, 4, 5, 6 },
 		-- Hub centre and the distance from it to each camp's narrow (tower) end.
 		HubCenter = Vector3.new(0, 0, 0),
-		InnerRadius = 24,
+		InnerRadius = 40,
 		-- Claim a camp automatically when a player joins (the only claim path for now).
 		AutoClaimOnJoin = true,
-		-- Camp wedge footprint in the template's local space (studs), used to tell
-		-- when a player is inside their camp. Matches the Pack01 arena geometry.
+		-- Uniform scale applied to the arena shell (floor, walls, deck, stairs).
+		-- Stations keep their size and move out to the scaled mount points.
+		-- 1.6 gives roughly the hub plan's ~60 wide x ~65 deep camp.
+		ArenaScale = 1.6,
+		-- Camp wedge footprint in the UNSCALED template's local space (studs),
+		-- used to tell when a player is inside their camp. Multiplied by ArenaScale.
 		Footprint = table.freeze({
 			Depth = 38,
 			HalfWidthNear = 9,
 			HalfWidthFar = 21,
 			Margin = 1.5,
 		}),
-		-- Where an owner's character appears, in camp-local space.
+		-- Where an owner's character appears, in unscaled camp-local space.
 		SpawnOffset = Vector3.new(0, 3, 12),
 	}),
 
@@ -75,17 +79,50 @@ return table.freeze({
 		PracticeRestock = true,
 	}),
 
+	Camera = table.freeze({
+		-- Camera while walking around your camp. The HUD button cycles these so
+		-- they can be compared: "Follow" (angled third person, fixed direction),
+		-- "Overhead" (whole camp from above) and "Free" (normal Roblox camera).
+		DefaultView = "Follow",
+		Views = { "Follow", "Overhead", "Free" },
+		Follow = table.freeze({
+			Distance = 30, -- studs from the character
+			PitchDegrees = 48, -- 90 = straight down
+			FieldOfView = 50,
+			Smoothing = 10, -- higher = snappier
+		}),
+		Overhead = table.freeze({
+			FieldOfView = 44,
+		}),
+		-- Close view while stirring / preparing. Overhead view looks straight down;
+		-- the other views use this angled position (from the player's side).
+		Station = table.freeze({
+			Height = 8,
+			Back = 5.5,
+			FieldOfView = 50,
+		}),
+	}),
+
 	Input = table.freeze({
 		-- Stir interaction. Players can switch in the HUD; this is the default.
 		DefaultStirMethod = "Circle",
 		StirMethods = { "Circle", "Rhythm" },
-		-- Rhythm method: needle period, sweet-spot width and strokes per good tap.
-		RhythmPeriodSeconds = 1.1,
-		RhythmSweetSpot = 0.22,
-		RhythmStrokesPerHit = 3,
-		-- Circle method: radius band of the gesture as a fraction of screen short side.
-		CircleMinRadius = 0.045,
-		CircleMaxRadius = 0.42,
+		-- Rhythm method. The needle moves at constant speed (it used to follow a
+		-- sine, which made it fastest exactly inside the sweet spot).
+		RhythmPeriodSeconds = 1.6, -- one full left-right-left sweep
+		RhythmSweetSpot = 0.34, -- width of the green zone (fraction of the bar)
+		RhythmNearSpot = 0.6, -- width of the "close enough" zone around it
+		RhythmStrokesPerHit = 3, -- strokes for a green hit
+		RhythmStrokesPerNear = 1, -- strokes for a near hit
+		RhythmMissLockSeconds = 0.25,
+		-- Circle method, measured in studs on the potion's surface (camera-angle
+		-- independent). Inside Min the gesture is ignored; beyond Max it resets.
+		CircleMinRadiusStuds = 0.25,
+		CircleMaxRadiusStuds = 8,
+		-- Radius of the on-screen guide ring, in studs around the potion.
+		CircleGuideRadiusStuds = 2.2,
+		-- Largest angle change (radians) accepted between two samples.
+		CircleMaxStep = 1.2,
 	}),
 
 	Debug = table.freeze({
@@ -97,7 +134,7 @@ return table.freeze({
 
 	Network = table.freeze({
 		-- Max brewing state snapshots per second sent to a player.
-		StateHz = 6,
+		StateHz = 10,
 		-- Server rate limits on stroke-style input.
 		MaxStrokesPerSecond = 10,
 		StrokeBurst = 8,

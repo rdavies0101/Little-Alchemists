@@ -18,6 +18,7 @@ export type Callbacks = {
 	onBack: () -> (),
 	onChop: () -> (),
 	onCycleStir: () -> (),
+	onCycleView: () -> (),
 }
 
 export type RecipeChoice = { id: string, name: string, steps: number }
@@ -271,6 +272,8 @@ type HudFields = {
 	backButton: TextButton,
 	returnButton: TextButton,
 	stirToggle: TextButton,
+	viewToggle: TextButton,
+	stirRange: Types.Range,
 	carryLabel: TextLabel,
 	carryGroup: Frame,
 	cupboard: Frame,
@@ -366,23 +369,30 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	chopButton.TextSize = 32
 	chopButton.LayoutOrder = 3
 
-	-- Top-right: stir style toggle (kept small, away from the thumb zone).
-	local toggleGroup, toggleScale = group(
-		gui,
-		"StirStyle",
-		Vector2.new(1, 0),
-		UDim2.new(1, -8, 0, 4),
-		UDim2.fromOffset(130, 48)
-	)
+	-- Top-right: stir style and camera view toggles (small, away from the thumb zone).
+	local toggleGroup, toggleScale =
+		group(gui, "Toggles", Vector2.new(1, 0), UDim2.new(1, -8, 0, 4), UDim2.fromOffset(130, 104))
 	table.insert(scales, toggleScale)
+	listLayout(toggleGroup, Enum.FillDirection.Vertical, 8).VerticalAlignment =
+		Enum.VerticalAlignment.Top
 	local stirToggle = button(
 		toggleGroup,
-		"Toggle",
+		"StirStyle",
 		"Stir: Circle",
 		UDim2.fromOffset(130, 48),
 		callbacks.onCycleStir
 	)
 	stirToggle.TextSize = 15
+	stirToggle.LayoutOrder = 1
+	local viewToggle = button(
+		toggleGroup,
+		"View",
+		"View: Follow",
+		UDim2.fromOffset(130, 48),
+		callbacks.onCycleView
+	)
+	viewToggle.TextSize = 15
+	viewToggle.LayoutOrder = 2
 
 	-- Bottom-centre: what you're holding.
 	local carryGroup, carryScale = group(
@@ -516,6 +526,8 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		backButton = backButton,
 		returnButton = returnButton,
 		stirToggle = stirToggle,
+		viewToggle = viewToggle,
+		stirRange = { 0, 100 },
 		carryLabel = carryLabel,
 		carryGroup = carryGroup,
 		cupboard = cupboard,
@@ -578,6 +590,16 @@ end
 
 function BrewHUD.setStirMethodLabel(self: BrewHUD, text: string)
 	self.stirToggle.Text = `Stir: {text}`
+end
+
+function BrewHUD.setViewLabel(self: BrewHUD, text: string)
+	self.viewToggle.Text = `View: {text}`
+end
+
+-- Client-predicted stir value, redrawn every frame while stirring so the meter
+-- answers the finger immediately instead of waiting for the next snapshot.
+function BrewHUD.showStir(self: BrewHUD, value: number)
+	updateMeter(self.stir, value, self.stirRange)
 end
 
 function BrewHUD._renderCards(self: BrewHUD, recipe: Types.RecipeView)
@@ -679,6 +701,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	if recipe and brewing then
 		self:_renderCards(recipe)
 		updateMeter(self.heat, recipe.heat, recipe.heatRange)
+		self.stirRange = recipe.stirRange
 		updateMeter(self.stir, recipe.stir, recipe.stirRange)
 		local p = math.clamp(recipe.progress, 0, 1)
 		TweenService:Create(self.progressFill, FADE, { Size = UDim2.fromScale(p, 1) }):Play()

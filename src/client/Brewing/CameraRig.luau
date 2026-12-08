@@ -1,22 +1,31 @@
 --!strict
--- Overhead brewing camera. Uses the real camp models in every mode: a wide
--- overhead view of the whole wedge while running between stations, then a
--- close top-down view over the real cauldron or prep station.
+-- Brewing camera. Uses the real camp models in every mode. While walking around
+-- the camp the view is switchable (Config.Camera.Views) so we can compare:
+--   Follow   - angled third person that trails the character, fixed direction
+--   Overhead - the whole wedge from above
+--   Free     - the normal Roblox camera
+-- Stirring / preparing always uses a close view of the real cauldron/station.
 
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
-local Types = require(game:GetService("ReplicatedStorage").Shared.Types)
+local Config = require(ReplicatedStorage.Shared.Config)
+local Types = require(ReplicatedStorage.Shared.Types)
 
 local CameraRig = {}
 
 type Saved = { cameraType: Enum.CameraType, fov: number, subject: Instance? }
 
-local FOV = 44
 local MOVE = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local RENDER_NAME = "BrewingFollowCamera"
 
 local saved: Saved? = nil
 local tween: Tween? = nil
+local following = false
+local view: string = Config.Camera.DefaultView
 
 local function part(root: Instance, path: { string }): BasePart?
 	local node: Instance? = root
@@ -29,9 +38,105 @@ local function part(root: Instance, path: { string }): BasePart?
 	return nil
 end
 
+local function characterRoot(): BasePart?
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function humanoid(): Humanoid?
+	local character = Players.LocalPlayer.Character
+	return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function stopFollow()
+	if following then
+		RunService:UnbindFromRenderStep(RENDER_NAME)
+		following = false
+	end
+end
+
+local function stopTween()
+	if tween then
+		tween:Cancel()
+		tween = nil
+	end
+end
+
+local function restoreDefaultCamera()
+	local camera = Workspace.CurrentCamera
+	local s = saved
+	if not camera then
+		return
+	end
+	camera.FieldOfView = if s then s.fov else 70
+	camera.CameraType = if s and s.cameraType ~= Enum.CameraType.Scriptable
+		then s.cameraType
+		else Enum.CameraType.Custom
+	local subject = if s and s.subject and s.subject.Parent then s.subject else humanoid()
+	if subject and (subject:IsA("Humanoid") or subject:IsA("BasePart")) then
+		camera.CameraSubject = subject
+	end
+end
+
+local function tweenTo(goal: CFrame, fov: number, focus: Vector3)
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	stopTween()
+	camera.CameraType = Enum.CameraType.Scriptable
+	local t = TweenService:Create(camera, MOVE, { CFrame = goal, FieldOfView = fov })
+	t:Play()
+	tween = t
+	camera.Focus = CFrame.new(focus)
+end
+
 -- Camp orientation: +Z points away from the hub (template convention).
-local function campFrame(camp: Model): CFrame
-	return camp:GetPivot()
+local function outwardOf(camp: Model): Vector3
+	return camp:GetPivot():VectorToWorldSpace(Vector3.new(0, 0, 1))
+end
+
+local function followGoal(camp: Model, rootPosition: Vector3): CFrame
+	local cfg = Config.Camera.Follow
+	local outward = outwardOf(camp)
+	local pitch = math.rad(cfg.PitchDegrees)
+	local target = rootPosition + Vector3.new(0, 1.5, 0)
+	-- Behind the player on the outer side, looking in towards the cauldron/tower.
+	local position = target
+		+ outward * (math.cos(pitch) * cfg.Distance)
+		+ Vector3.yAxis * (math.sin(pitch) * cfg.Distance)
+	return CFrame.lookAt(position, target)
+end
+
+local function startFollow(camp: Model)
+	local camera = Workspace.CurrentCamera
+	local root = characterRoot()
+	if not camera or not root then
+		return
+	end
+	stopFollow()
+	stopTween()
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.FieldOfView = Config.Camera.Follow.FieldOfView
+	camera.CFrame = followGoal(camp, root.Position)
+	following = true
+	RunService:BindToRenderStep(
+		RENDER_NAME,
+		Enum.RenderPriority.Camera.Value + 1,
+		function(dt: number)
+			local r = characterRoot()
+			local cam = Workspace.CurrentCamera
+			if not r or not cam or not camp.Parent then
+				return
+			end
+			local alpha = 1 - math.exp(-Config.Camera.Follow.Smoothing * dt)
+			cam.CFrame = cam.CFrame:Lerp(followGoal(camp, r.Position), alpha)
+		end
+	)
 end
 
 -- Returns the world point a stir/grind gesture should centre on.
@@ -43,6 +148,14 @@ function CameraRig.focusFor(camp: Model, mode: Types.Mode, station: Types.PrepKi
 		return part(camp, { "Equipment", stationName, "CameraFocus" })
 	end
 	return nil
+end
+
+function CameraRig.view(): string
+	return view
+end
+
+function CameraRig.setView(newView: string)
+	view = newView
 end
 
 function CameraRig.enter()
@@ -59,58 +172,53 @@ function CameraRig.aim(camp: Model, mode: Types.Mode, station: Types.PrepKind?)
 	if not camera then
 		return
 	end
-	local cf = campFrame(camp)
-	local outward = cf:VectorToWorldSpace(Vector3.new(0, 0, 1))
-	local target: Vector3
-	local position: Vector3
-
+	stopFollow()
+	local outward = outwardOf(camp)
 	local focus = CameraRig.focusFor(camp, mode, station)
-	if mode == "stir" and focus then
-		target = focus.Position
-		position = target + Vector3.new(0, 10.8, 0) - outward * 0.05
-	elseif mode == "prep" and focus then
-		target = focus.Position - outward * 0.7
-		position = target + Vector3.new(0, 12, 0) - outward * 4
-	else
-		-- Whole wedge: centre of the camp floor, pulled back to fit the screen.
-		target = cf:PointToWorldSpace(Vector3.new(0, 0, 19))
-		local size = camera.ViewportSize
-		local aspect = size.X / math.max(1, size.Y)
-		local distance =
-			math.max(64, 44 / math.max(0.5, aspect) / math.tan(math.rad(FOV / 2)) / 1.8)
-		position = target + Vector3.new(0, distance, 0) - outward * (distance * 0.24)
-	end
 
-	if tween then
-		tween:Cancel()
-	end
-	camera.CameraType = Enum.CameraType.Scriptable
-	local goal = CFrame.lookAt(position, target, outward)
-	local t = TweenService:Create(camera, MOVE, { CFrame = goal, FieldOfView = FOV })
-	t:Play()
-	tween = t
-	camera.Focus = CFrame.new(target)
-end
-
-function CameraRig.exit(fallbackSubject: Instance?)
-	if tween then
-		tween:Cancel()
-		tween = nil
-	end
-	local camera = Workspace.CurrentCamera
-	local s = saved
-	saved = nil
-	if not camera then
+	if focus and (mode == "stir" or mode == "prep") then
+		local target = focus.Position
+		if view == "Overhead" then
+			-- Straight down; tower at the top of the screen like the overhead view.
+			tweenTo(
+				CFrame.lookAt(target + Vector3.new(0, 11, 0), target, -outward),
+				Config.Camera.Station.FieldOfView,
+				target
+			)
+		else
+			local cfg = Config.Camera.Station
+			local position = target + outward * cfg.Back + Vector3.yAxis * cfg.Height
+			tweenTo(CFrame.lookAt(position, target), cfg.FieldOfView, target)
+		end
 		return
 	end
-	camera.FieldOfView = if s then s.fov else 70
-	camera.CameraType = if s and s.cameraType ~= Enum.CameraType.Scriptable
-		then s.cameraType
-		else Enum.CameraType.Custom
-	local subject = if s and s.subject and s.subject.Parent then s.subject else fallbackSubject
-	if subject and (subject:IsA("Humanoid") or subject:IsA("BasePart")) then
-		camera.CameraSubject = subject
+
+	if view == "Free" then
+		stopTween()
+		restoreDefaultCamera()
+	elseif view == "Overhead" then
+		local scale = Config.Camps.ArenaScale
+		local cf = camp:GetPivot()
+		local target = cf:PointToWorldSpace(Vector3.new(0, 0, 19 * scale))
+		local size = camera.ViewportSize
+		local aspect = size.X / math.max(1, size.Y)
+		local fov = Config.Camera.Overhead.FieldOfView
+		local distance = math.max(
+			64,
+			44 / math.max(0.5, aspect) / math.tan(math.rad(fov / 2)) / 1.8
+		) * scale
+		local position = target + Vector3.new(0, distance, 0) + outward * (distance * 0.24)
+		tweenTo(CFrame.lookAt(position, target, -outward), fov, target)
+	else
+		startFollow(camp)
 	end
+end
+
+function CameraRig.exit()
+	stopFollow()
+	stopTween()
+	restoreDefaultCamera()
+	saved = nil
 end
 
 return CameraRig

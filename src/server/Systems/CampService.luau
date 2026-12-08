@@ -53,6 +53,35 @@ local function template(): Model
 	return model
 end
 
+-- Scale the arena shell and move each station to its scaled mount point.
+-- Stations keep their real size; only the space between them grows.
+local function applyArenaScale(model: Model, scale: number)
+	local arena = model:FindFirstChild("Pack01_Arena")
+	local equipment = model:FindFirstChild("Equipment")
+	if scale == 1 or not arena or not arena:IsA("Model") or not equipment then
+		return
+	end
+	arena.WorldPivot = CFrame.identity
+	arena:ScaleTo(scale)
+	local mounts = arena:FindFirstChild("Mounts")
+	if not mounts then
+		return
+	end
+	for _, station in equipment:GetChildren() do
+		local origin = station:FindFirstChild("MountOrigin")
+		local mount = mounts:FindFirstChild(station.Name)
+		if
+			station:IsA("Model")
+			and origin
+			and origin:IsA("BasePart")
+			and mount
+			and mount:IsA("BasePart")
+		then
+			station:PivotTo(CFrame.new(mount.Position - origin.Position) * station:GetPivot())
+		end
+	end
+end
+
 function CampService.onClaimed(listener: (Camp) -> ())
 	table.insert(claimedListeners, listener)
 	for _, camp in campsBySlot do
@@ -91,6 +120,7 @@ function CampService.claim(player: Player): Camp?
 	model.Name = `Camp_{slot}`
 	-- Template is authored with its tower end at the origin, facing +Z.
 	model.WorldPivot = CFrame.identity
+	applyArenaScale(model, Config.Camps.ArenaScale)
 	model:PivotTo(cframe)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
@@ -147,7 +177,10 @@ end
 
 -- Where the owner's character should appear, facing the cauldron/hub.
 function CampService.spawnCFrame(camp: Camp): CFrame
-	local position = camp.cframe:PointToWorldSpace(Config.Camps.SpawnOffset)
+	local offset = Config.Camps.SpawnOffset
+	local s = Config.Camps.ArenaScale
+	local position =
+		camp.cframe:PointToWorldSpace(Vector3.new(offset.X * s, offset.Y, offset.Z * s))
 	local facing = camp.cframe.Position
 	return CFrame.lookAt(position, Vector3.new(facing.X, position.Y, facing.Z))
 end

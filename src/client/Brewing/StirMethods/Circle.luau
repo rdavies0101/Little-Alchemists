@@ -1,14 +1,17 @@
 --!strict
 -- Circle gesture: drag a finger (or move the mouse) in circles around the
--- potion on screen. Either direction works; jittery back-and-forth does not.
+-- potion. The finger is projected onto the potion's surface and angles are
+-- measured in world space, so it behaves the same whatever the camera angle and
+-- the spoon turns the same way as the finger. Either direction works.
 
-local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local DebugState = require(script.Parent.Parent.DebugState)
 
 type Context = {
 	focus: BasePart,
@@ -18,12 +21,24 @@ type Context = {
 }
 
 local QUARTER = math.pi / 2
-local MAX_STEP = 0.9 -- radians between samples; larger jumps reset the gesture
 
 local Circle = {
 	id = "Circle",
 	label = "Circle",
 }
+
+-- Where a viewport-space point hits the horizontal plane through the potion.
+local function projectToPlane(camera: Camera, viewportPoint: Vector2, planeY: number): Vector3?
+	local ray = camera:ViewportPointToRay(viewportPoint.X, viewportPoint.Y)
+	if math.abs(ray.Direction.Y) < 1e-4 then
+		return nil
+	end
+	local t = (planeY - ray.Origin.Y) / ray.Direction.Y
+	if t <= 0 then
+		return nil
+	end
+	return ray.Origin + ray.Direction * t
+end
 
 function Circle.start(ctx: Context): () -> ()
 	local connections: { RBXScriptConnection } = {}
@@ -59,32 +74,38 @@ function Circle.start(ctx: Context): () -> ()
 	hint.Parent = ring
 
 	-- InputObject.Position for touch is in GUI space (below the top bar inset);
-	-- WorldToViewportPoint and GetMouseLocation are in full-viewport space.
+	-- ViewportPointToRay and GetMouseLocation use full-viewport space.
 	local function touchToViewport(input: InputObject): Vector2
 		local inset = GuiService:GetGuiInset()
 		return Vector2.new(input.Position.X, input.Position.Y) + inset
 	end
 
 	local function reset()
+		if previous ~= nil then
+			DebugState.circleResets += 1
+		end
 		previous = nil
 		accumulated = 0
 	end
 
-	local function sample(position: Vector2)
+	local function sample(viewportPoint: Vector2)
 		local camera = Workspace.CurrentCamera
 		if not camera or not ctx.focus.Parent then
 			return
 		end
-		local centre, onScreen = camera:WorldToViewportPoint(ctx.focus.Position)
-		if not onScreen then
+		local centre = ctx.focus.Position
+		local hit = projectToPlane(camera, viewportPoint, centre.Y)
+		if not hit then
 			return
 		end
-		local offset = Vector2.new(position.X - centre.X, position.Y - centre.Y)
-		local short = math.min(camera.ViewportSize.X, camera.ViewportSize.Y)
-		if
-			offset.Magnitude < short * Config.Input.CircleMinRadius
-			or offset.Magnitude > short * Config.Input.CircleMaxRadius
-		then
+		local offset = Vector2.new(hit.X - centre.X, hit.Z - centre.Z)
+		local radius = offset.Magnitude
+		DebugState.circleRadius = radius
+		if radius < Config.Input.CircleMinRadiusStuds then
+			-- Too close to the centre to read an angle; wait without resetting.
+			return
+		end
+		if radius > Config.Input.CircleMaxRadiusStuds then
 			reset()
 			return
 		end
@@ -95,12 +116,14 @@ function Circle.start(ctx: Context): () -> ()
 			return
 		end
 		local diff = (angle - last + math.pi) % (2 * math.pi) - math.pi
-		if math.abs(diff) > MAX_STEP then
+		if math.abs(diff) > Config.Input.CircleMaxStep then
 			accumulated = 0
+			DebugState.circleResets += 1
 			return
 		end
 		accumulated += diff
-		ctx.onSpin(diff)
+		-- Rotating a model by +a about Y decreases atan2(z, x) by a.
+		ctx.onSpin(-diff)
 		if math.abs(accumulated) >= QUARTER then
 			accumulated -= math.sign(accumulated) * QUARTER
 			ctx.onStrokes(1)
@@ -115,7 +138,8 @@ function Circle.start(ctx: Context): () -> ()
 			end
 			if input.UserInputType == Enum.UserInputType.Touch then
 				finger = input
-				reset()
+				previous = nil
+				accumulated = 0
 				sample(touchToViewport(input))
 			end
 		end)
@@ -139,7 +163,8 @@ function Circle.start(ctx: Context): () -> ()
 		UserInputService.InputEnded:Connect(function(input: InputObject)
 			if input == finger then
 				finger = nil
-				reset()
+				previous = nil
+				accumulated = 0
 			end
 		end)
 	)
@@ -150,14 +175,16 @@ function Circle.start(ctx: Context): () -> ()
 			if not camera or not ctx.focus.Parent then
 				return
 			end
-			-- Viewport and GUI coordinates differ by the top inset; convert via the layer.
-			local point = camera:WorldToViewportPoint(ctx.focus.Position)
+			-- Size the ring from a world radius so it matches what the gesture reads.
+			local centre = ctx.focus.Position
+			local edge = centre + camera.CFrame.RightVector * Config.Input.CircleGuideRadiusStuds
+			local c = camera:WorldToViewportPoint(centre)
+			local e = camera:WorldToViewportPoint(edge)
+			local radius = (Vector2.new(e.X, e.Y) - Vector2.new(c.X, c.Y)).Magnitude
 			local layerPos = ctx.layer.AbsolutePosition
 			local inset = GuiService:GetGuiInset()
-			local short = math.min(camera.ViewportSize.X, camera.ViewportSize.Y)
-			local diameter = short * Config.Input.CircleMaxRadius * 1.3
-			ring.Size = UDim2.fromOffset(diameter, diameter)
-			ring.Position = UDim2.fromOffset(point.X - layerPos.X, point.Y - inset.Y - layerPos.Y)
+			ring.Size = UDim2.fromOffset(radius * 2, radius * 2)
+			ring.Position = UDim2.fromOffset(c.X - layerPos.X, c.Y - inset.Y - layerPos.Y)
 		end)
 	)
 

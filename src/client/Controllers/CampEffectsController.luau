@@ -23,6 +23,7 @@ type CampFx = {
 	light: PointLight?,
 	spoonAngle: number,
 	nudge: number,
+	lastNudge: number,
 	clock: number,
 	liquidColor: Color3?,
 }
@@ -97,6 +98,7 @@ local function track(model: Model)
 		light = light,
 		spoonAngle = 0,
 		nudge = 0,
+		lastNudge = 0,
 		clock = 0,
 		liquidColor = nil,
 	}
@@ -144,7 +146,13 @@ local function update(fx: CampFx, dt: number)
 
 	local spoon = fx.spoon
 	if spoon then
-		fx.spoonAngle += stir * 5 * dt + fx.nudge
+		-- While the local player is circling, the spoon follows their finger only;
+		-- otherwise it turns on its own at a speed set by the stir meter.
+		if os.clock() - fx.lastNudge < 0.3 then
+			fx.spoonAngle += fx.nudge
+		else
+			fx.spoonAngle += stir * 5 * dt
+		end
 		fx.nudge = 0
 		local pivot = CFrame.new(fx.spoonCenter)
 		spoon:PivotTo(pivot * CFrame.Angles(0, fx.spoonAngle, 0) * pivot:Inverse() * fx.spoonBase)
@@ -167,6 +175,7 @@ function CampEffectsController.nudge(model: Model, delta: number)
 	local fx = camps[model]
 	if fx then
 		fx.nudge += delta
+		fx.lastNudge = os.clock()
 	end
 end
 
