@@ -20,8 +20,6 @@ local MAX_VERTICAL_REACH = 6
 
 type Dispenser = { recipeId: string, model: Model, marker: BasePart }
 
-local dispensers: { Dispenser } = {}
-
 local function part(
 	parent: Instance,
 	name: string,
@@ -232,7 +230,6 @@ function DispenserService.start()
 			else CFrame.new(position)
 		local dispenser = build(placement.recipeId, base, folder)
 		addPrompts(dispenser)
-		table.insert(dispensers, dispenser)
 	end
 	folder.Parent = workspace
 end
