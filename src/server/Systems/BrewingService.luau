@@ -19,6 +19,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local CampService = require(script.Parent.CampService)
 local InventoryService = require(script.Parent.InventoryService)
 local Network = require(script.Parent.Network)
+local PotionService = require(script.Parent.PotionService)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
 type Camp = CampService.Camp
@@ -498,7 +499,7 @@ local function send(session: Session)
 		confirmLeave = session.confirmLeave,
 		canChooseRecipe = brew == nil or (brew.complete and not session.potionReady),
 		stock = InventoryService.stockView(session.player),
-		totalDoses = InventoryService.totalDoses(session.player),
+		totalDoses = PotionService.brewedCount(session.player),
 		lastResult = session.lastResult,
 	}
 	stateRemote:FireClient(session.player, snapshot)
@@ -611,12 +612,22 @@ local function collectPotion(session: Session)
 	if not session.potionReady or not brew or not result then
 		return
 	end
-	InventoryService.addPotions(session.player, brew.recipe.id, result.doses, result.quality)
+	-- Into the player's saved stock (shown at the hub dispensers). Refuse rather
+	-- than lose doses if their data has not loaded or that stock is full.
+	if not PotionService.isReady(session.player) then
+		say(session, "Still loading your saved potions: try again in a moment")
+		return
+	end
+	if PotionService.stockRoom(session.player, brew.recipe.id) < result.doses then
+		say(session, `Your {brew.recipe.name} stock is full: take some from its dispenser`)
+		return
+	end
+	PotionService.addToStock(session.player, brew.recipe.id, result.doses, result.quality)
 	session.lastResult = result
 	session.finished = nil
 	session.potionReady = false
 	cue(session, "Collect")
-	say(session, "Potion collected!")
+	say(session, "Potion collected! It is waiting at the dispenser in the hub")
 	session.dirty = true
 end
 

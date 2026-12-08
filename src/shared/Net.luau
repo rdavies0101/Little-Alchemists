@@ -2,12 +2,13 @@
 -- Remote names, in one place. The server creates them (server/Systems/Network);
 -- the client only waits for them.
 
-export type RemoteName = "BrewAction" | "BrewState" | "BrewCue"
+export type RemoteName = "BrewAction" | "BrewState" | "BrewCue" | "PotionState" | "PotionAction"
 
 local Net = {}
 
 Net.FOLDER_NAME = "Remotes"
-local names: { RemoteName } = { "BrewAction", "BrewState", "BrewCue" }
+local names: { RemoteName } =
+	{ "BrewAction", "BrewState", "BrewCue", "PotionState", "PotionAction" }
 Net.NAMES = table.freeze(names)
 
 -- Client helper: wait for a server-created RemoteEvent.

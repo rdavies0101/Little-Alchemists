@@ -133,6 +133,11 @@ local function mixAfter(recipe: Types.Recipe, count: number): Color3
 	return mix
 end
 
+-- Colour of a recipe's finished potion (bottles, dispensers, satchel).
+function BrewRules.finishedColor(recipe: Types.Recipe): Color3
+	return mixAfter(recipe, #recipe.steps)
+end
+
 function BrewRules.potionColor(state: BrewState): Color3
 	local steps = state.recipe.steps
 	if state.complete then

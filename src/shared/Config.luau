@@ -134,6 +134,55 @@ return table.freeze({
 		},
 	}),
 
+	-- Finished potions. Each dose is one item carrying its own quality (25-100).
+	-- Collecting at the cauldron puts the batch into the player's own stock;
+	-- stock is collected from the communal dispensers into the satchel.
+	Potions = table.freeze({
+		-- Most doses of one potion a player can keep in stock. Collecting a batch
+		-- that would go over this is refused until some are taken out.
+		MaxStockPerRecipe = 60,
+	}),
+
+	Satchel = table.freeze({
+		-- Potions a player can carry at once (the pickup limit at dispensers).
+		Capacity = 6,
+	}),
+
+	-- Communal dispensers, one per potion. Everyone uses the same dispenser but
+	-- sees only their own stock in it. Offsets are from Config.Camps.HubCenter
+	-- (ground y = 0); each faces away from the hub centre. Spots agreed with the
+	-- hub map: radius 27 at 30, 150 and 270 degrees, between camp entrances.
+	Dispensers = table.freeze({
+		Placements = table.freeze({
+			table.freeze({ recipeId = "sunbloom_tonic", offset = Vector3.new(13.5, 0, 23.4) }),
+			table.freeze({ recipeId = "moonberry_brew", offset = Vector3.new(13.5, 0, -23.4) }),
+			table.freeze({ recipeId = "glowcap_elixir", offset = Vector3.new(-27, 0, 0) }),
+		}),
+		-- How close (studs, horizontal) a character must be to use one.
+		InteractRange = 8,
+		-- Taps per second allowed per player (take / put back).
+		ActionsPerSecond = 6,
+		ActionBurst = 6,
+	}),
+
+	Data = table.freeze({
+		-- DataStore holding player profiles. Changing the name starts everyone fresh.
+		StoreName = "PlayerProfiles_v1",
+		-- A saved session lock older than this is treated as abandoned (crashed
+		-- server). Keep well above AUTOSAVE_INTERVAL, which refreshes it.
+		LockStaleSeconds = 150,
+		-- Attempts to claim a locked profile before asking the player to rejoin.
+		LockClaimAttempts = 5,
+		LockRetrySeconds = 4,
+		-- Attempts for any single DataStore call (exponential backoff between).
+		CallAttempts = 5,
+		-- Seconds the server waits on shutdown for final saves.
+		ShutdownWaitSeconds = 25,
+		-- In Studio without "Enable Studio Access to API Services", play on with
+		-- unsaved data instead of kicking.
+		StudioPlayWithoutSaving = true,
+	}),
+
 	Inventory = table.freeze({
 		-- Session-only practice stock per ingredient (no persistence yet).
 		StarterStock = 10,
