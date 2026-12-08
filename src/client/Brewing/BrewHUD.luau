@@ -1,0 +1,738 @@
+--!strict
+-- Brewing HUD. Mobile-first: designed at phone-landscape size (~400 px short
+-- side) with large touch targets, then scaled up for tablets/desktop. Renders
+-- server snapshots only; every button just calls back into the controller.
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Types = require(ReplicatedStorage.Shared.Types)
+
+export type Callbacks = {
+	onSelectRecipe: (recipeId: string) -> (),
+	onPick: (ingredientId: string) -> (),
+	onCloseCupboard: () -> (),
+	onReturnItem: () -> (),
+	onBack: () -> (),
+	onChop: () -> (),
+	onCycleStir: () -> (),
+}
+
+export type RecipeChoice = { id: string, name: string, steps: number }
+
+local COLORS = {
+	cream = Color3.fromRGB(251, 231, 192),
+	ink = Color3.fromRGB(65, 39, 35),
+	plum = Color3.fromRGB(60, 43, 58),
+	plumDark = Color3.fromRGB(37, 29, 36),
+	gold = Color3.fromRGB(200, 155, 83),
+	purple = Color3.fromRGB(169, 116, 214),
+	green = Color3.fromRGB(143, 196, 94),
+	heat = Color3.fromRGB(240, 147, 69),
+	stir = Color3.fromRGB(110, 170, 230),
+	white = Color3.fromRGB(255, 248, 232),
+	muted = Color3.fromRGB(150, 128, 120),
+	warn = Color3.fromRGB(235, 96, 80),
+}
+
+local TITLE_FONT = Enum.Font.FredokaOne
+local BODY_FONT = Enum.Font.GothamMedium
+local DESIGN_SHORT_SIDE = 400 -- phone landscape height the layout is drawn for
+local MIN_SCALE, MAX_SCALE = 0.85, 1.6
+local POP = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local SETTLE = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local FADE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+-- Small typed builders ----------------------------------------------------------
+
+local function corner(parent: GuiObject, radius: number)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = parent
+end
+
+local function stroke(parent: GuiObject, color: Color3, thickness: number): UIStroke
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = thickness
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local function frame(
+	parent: Instance,
+	name: string,
+	size: UDim2,
+	color: Color3?,
+	transparency: number?
+): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.Size = size
+	f.BorderSizePixel = 0
+	f.BackgroundColor3 = color or COLORS.plum
+	f.BackgroundTransparency = if color then (transparency or 0) else 1
+	f.Parent = parent
+	return f
+end
+
+local function label(
+	parent: Instance,
+	name: string,
+	text: string,
+	size: UDim2,
+	textSize: number,
+	color: Color3?,
+	bold: boolean?
+): TextLabel
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.Text = text
+	l.Size = size
+	l.BackgroundTransparency = 1
+	l.Font = if bold then TITLE_FONT else BODY_FONT
+	l.TextSize = textSize
+	l.TextColor3 = color or COLORS.white
+	l.TextWrapped = true
+	l.Parent = parent
+	return l
+end
+
+local function button(
+	parent: Instance,
+	name: string,
+	text: string,
+	size: UDim2,
+	onActivated: () -> ()
+): TextButton
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Text = text
+	b.Size = size
+	b.BackgroundColor3 = COLORS.cream
+	b.TextColor3 = COLORS.ink
+	b.Font = TITLE_FONT
+	b.TextSize = 20
+	b.AutoButtonColor = true
+	b.BorderSizePixel = 0
+	corner(b, 12)
+	stroke(b, COLORS.gold, 2)
+	local scale = Instance.new("UIScale")
+	scale.Parent = b
+	b.MouseButton1Down:Connect(function()
+		TweenService:Create(scale, POP, { Scale = 0.92 }):Play()
+	end)
+	b.MouseButton1Up:Connect(function()
+		TweenService:Create(scale, SETTLE, { Scale = 1 }):Play()
+	end)
+	b.MouseLeave:Connect(function()
+		TweenService:Create(scale, SETTLE, { Scale = 1 }):Play()
+	end)
+	b.Activated:Connect(onActivated)
+	b.Parent = parent
+	return b
+end
+
+-- A group anchored to a screen point, scaled as one unit.
+local function group(
+	parent: Instance,
+	name: string,
+	anchor: Vector2,
+	position: UDim2,
+	size: UDim2
+): (Frame, UIScale)
+	local f = frame(parent, name, size)
+	f.AnchorPoint = anchor
+	f.Position = position
+	local s = Instance.new("UIScale")
+	s.Parent = f
+	return f, s
+end
+
+local function listLayout(
+	parent: Instance,
+	direction: Enum.FillDirection,
+	padding: number
+): UIListLayout
+	local l = Instance.new("UIListLayout")
+	l.FillDirection = direction
+	l.Padding = UDim.new(0, padding)
+	l.SortOrder = Enum.SortOrder.LayoutOrder
+	l.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	l.VerticalAlignment = Enum.VerticalAlignment.Center
+	l.Parent = parent
+	return l
+end
+
+-- Meters ----------------------------------------------------------------------------
+
+type Meter = {
+	frame: Frame,
+	fill: Frame,
+	zone: Frame,
+	marker: Frame,
+	status: TextLabel,
+	zoneStroke: UIStroke,
+}
+
+local METER_W = 200
+local TRACK_W = 180
+
+local function meter(parent: Instance, title: string, accent: Color3, order: number): Meter
+	local f = frame(parent, title, UDim2.fromOffset(METER_W, 58), COLORS.plum, 0.08)
+	f.LayoutOrder = order
+	corner(f, 12)
+	stroke(f, COLORS.gold, 1.5)
+	local t = label(f, "Title", title, UDim2.fromOffset(110, 24), 18, accent, true)
+	t.Position = UDim2.fromOffset(10, 4)
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	local status = label(f, "Status", "", UDim2.fromOffset(80, 24), 15, COLORS.white, true)
+	status.Position = UDim2.fromOffset(METER_W - 90, 4)
+	status.TextXAlignment = Enum.TextXAlignment.Right
+	local track = frame(f, "Track", UDim2.fromOffset(TRACK_W, 16), COLORS.plumDark)
+	track.Position = UDim2.fromOffset(10, 32)
+	corner(track, 6)
+	local zone = frame(track, "Target", UDim2.fromOffset(10, 16), COLORS.green, 0.55)
+	local zoneStroke = stroke(zone, COLORS.green, 2)
+	local fill = frame(track, "Fill", UDim2.fromOffset(0, 16), accent, 0.15)
+	corner(fill, 6)
+	local marker = frame(track, "Marker", UDim2.fromOffset(4, 26), COLORS.white)
+	marker.AnchorPoint = Vector2.new(0.5, 0.5)
+	marker.Position = UDim2.fromOffset(0, 8)
+	corner(marker, 2)
+	return {
+		frame = f,
+		fill = fill,
+		zone = zone,
+		marker = marker,
+		status = status,
+		zoneStroke = zoneStroke,
+	}
+end
+
+local function updateMeter(m: Meter, value: number, range: Types.Range)
+	local v = math.clamp(value, 0, 100)
+	local lo, hi = math.clamp(range[1], 0, 100), math.clamp(range[2], 0, 100)
+	m.fill.Size = UDim2.fromOffset(TRACK_W * v / 100, 16)
+	m.zone.Position = UDim2.fromOffset(TRACK_W * lo / 100, 0)
+	m.zone.Size = UDim2.fromOffset(math.max(2, TRACK_W * (hi - lo) / 100), 16)
+	m.marker.Position = UDim2.fromOffset(TRACK_W * v / 100, 8)
+	local ideal = v >= lo and v <= hi
+	m.status.Text = if v < lo then "LOW" elseif v > hi then "HIGH" else "GOOD"
+	m.status.TextColor3 = if ideal then COLORS.green else COLORS.warn
+	m.zoneStroke.Transparency = if ideal then 0 else 0.5
+end
+
+-- Recipe cards --------------------------------------------------------------------
+
+type Card = { frame: Frame, swatch: Frame, name: TextLabel, action: TextLabel, outline: UIStroke }
+
+local function card(parent: Instance, order: number): Card
+	local f = frame(parent, `Card{order}`, UDim2.fromOffset(136, 58), COLORS.cream, 0)
+	f.LayoutOrder = order
+	corner(f, 10)
+	local outline = stroke(f, COLORS.gold, 2)
+	local swatch = frame(f, "Swatch", UDim2.fromOffset(34, 34), COLORS.purple, 0)
+	swatch.Position = UDim2.fromOffset(8, 12)
+	corner(swatch, 17)
+	local name = label(f, "Name", "", UDim2.fromOffset(86, 24), 16, COLORS.ink, true)
+	name.Position = UDim2.fromOffset(46, 6)
+	name.TextXAlignment = Enum.TextXAlignment.Left
+	name.TextScaled = true
+	local action = label(f, "Action", "", UDim2.fromOffset(86, 20), 12, COLORS.ink, false)
+	action.Position = UDim2.fromOffset(46, 31)
+	action.TextXAlignment = Enum.TextXAlignment.Left
+	return { frame = f, swatch = swatch, name = name, action = action, outline = outline }
+end
+
+-- HUD -------------------------------------------------------------------------------
+
+local BrewHUD = {}
+BrewHUD.__index = BrewHUD
+
+type HudFields = {
+	gui: ScreenGui,
+	scales: { UIScale },
+	callbacks: Callbacks,
+	top: Frame,
+	title: TextLabel,
+	cards: { Card },
+	progressFill: Frame,
+	progressTicks: Frame,
+	hint: TextLabel,
+	meters: Frame,
+	heat: Meter,
+	stir: Meter,
+	actions: Frame,
+	chopButton: TextButton,
+	backButton: TextButton,
+	returnButton: TextButton,
+	stirToggle: TextButton,
+	carryLabel: TextLabel,
+	carryGroup: Frame,
+	cupboard: Frame,
+	cupboardTiles: ScrollingFrame,
+	recipePanel: Frame,
+	resultLabel: TextLabel,
+	dosesLabel: TextLabel,
+	gestureLayer: Frame,
+	prepBillboard: BillboardGui,
+	prepFill: Frame,
+	prepLabel: TextLabel,
+	connections: { RBXScriptConnection },
+	lastStepKey: string,
+	lastStockKey: string,
+	lastProgress: number,
+	lastRecipeId: string,
+}
+
+export type BrewHUD = typeof(setmetatable({} :: HudFields, BrewHUD))
+
+function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { RecipeChoice }): BrewHUD
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "BrewingHUD"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.DisplayOrder = 10
+	gui.Enabled = false
+
+	local scales: { UIScale } = {}
+
+	-- Top: recipe title, cards, progress, hint.
+	local top, topScale = group(
+		gui,
+		"Recipe",
+		Vector2.new(0.5, 0),
+		UDim2.new(0.5, 0, 0, 4),
+		UDim2.fromOffset(440, 150)
+	)
+	table.insert(scales, topScale)
+	local title = label(top, "Title", "", UDim2.fromOffset(440, 26), 22, COLORS.white, true)
+	title.TextStrokeTransparency = 0.4
+	local cardsRow = frame(top, "Cards", UDim2.fromOffset(440, 58))
+	cardsRow.Position = UDim2.fromOffset(0, 28)
+	listLayout(cardsRow, Enum.FillDirection.Horizontal, 8)
+	local cards: { Card } = {}
+	for i = 1, 3 do
+		cards[i] = card(cardsRow, i)
+	end
+	local progress = frame(top, "Progress", UDim2.fromOffset(420, 14), COLORS.plumDark, 0.1)
+	progress.Position = UDim2.fromOffset(10, 92)
+	corner(progress, 7)
+	stroke(progress, COLORS.gold, 1.5)
+	local progressFill = frame(progress, "Fill", UDim2.fromScale(0, 1), COLORS.purple, 0)
+	corner(progressFill, 7)
+	local progressTicks = frame(progress, "Ticks", UDim2.fromScale(1, 1))
+	local hint = label(top, "Hint", "", UDim2.fromOffset(440, 34), 18, COLORS.white, true)
+	hint.Position = UDim2.fromOffset(0, 112)
+	hint.TextStrokeTransparency = 0.3
+
+	-- Bottom-left: meters.
+	local meters, metersScale = group(
+		gui,
+		"Meters",
+		Vector2.new(0, 1),
+		UDim2.new(0, 8, 1, -8),
+		UDim2.fromOffset(METER_W, 124)
+	)
+	table.insert(scales, metersScale)
+	listLayout(meters, Enum.FillDirection.Vertical, 8).VerticalAlignment =
+		Enum.VerticalAlignment.Bottom
+	local heat = meter(meters, "Heat", COLORS.heat, 1)
+	local stir = meter(meters, "Stir", COLORS.stir, 2)
+
+	-- Bottom-right: big thumb-zone actions.
+	local actions, actionsScale = group(
+		gui,
+		"Actions",
+		Vector2.new(1, 1),
+		UDim2.new(1, -8, 1, -8),
+		UDim2.fromOffset(200, 240)
+	)
+	table.insert(scales, actionsScale)
+	listLayout(actions, Enum.FillDirection.Vertical, 8).VerticalAlignment =
+		Enum.VerticalAlignment.Bottom
+	local returnButton =
+		button(actions, "ReturnItem", "Put back", UDim2.fromOffset(180, 56), callbacks.onReturnItem)
+	returnButton.LayoutOrder = 1
+	local backButton =
+		button(actions, "Back", "Step back", UDim2.fromOffset(180, 56), callbacks.onBack)
+	backButton.LayoutOrder = 2
+	local chopButton = button(actions, "Chop", "Chop!", UDim2.fromOffset(200, 96), callbacks.onChop)
+	chopButton.TextSize = 32
+	chopButton.LayoutOrder = 3
+
+	-- Top-right: stir style toggle (kept small, away from the thumb zone).
+	local toggleGroup, toggleScale = group(
+		gui,
+		"StirStyle",
+		Vector2.new(1, 0),
+		UDim2.new(1, -8, 0, 4),
+		UDim2.fromOffset(130, 48)
+	)
+	table.insert(scales, toggleScale)
+	local stirToggle = button(
+		toggleGroup,
+		"Toggle",
+		"Stir: Circle",
+		UDim2.fromOffset(130, 48),
+		callbacks.onCycleStir
+	)
+	stirToggle.TextSize = 15
+
+	-- Bottom-centre: what you're holding.
+	local carryGroup, carryScale = group(
+		gui,
+		"Carry",
+		Vector2.new(0.5, 1),
+		UDim2.new(0.5, 0, 1, -8),
+		UDim2.fromOffset(300, 36)
+	)
+	table.insert(scales, carryScale)
+	local carryLabel =
+		label(carryGroup, "Label", "", UDim2.fromOffset(300, 36), 20, COLORS.white, true)
+	carryLabel.TextStrokeTransparency = 0.25
+
+	-- Cupboard: bottom-centre tray of big ingredient tiles.
+	local cupboard, cupboardScale = group(
+		gui,
+		"Cupboard",
+		Vector2.new(0.5, 1),
+		UDim2.new(0.5, 0, 1, -8),
+		UDim2.fromOffset(440, 176)
+	)
+	table.insert(scales, cupboardScale)
+	cupboard.BackgroundTransparency = 0.05
+	cupboard.BackgroundColor3 = COLORS.plum
+	corner(cupboard, 14)
+	stroke(cupboard, COLORS.gold, 2)
+	local cupTitle =
+		label(cupboard, "Title", "Cupboard", UDim2.fromOffset(300, 30), 20, COLORS.cream, true)
+	cupTitle.Position = UDim2.fromOffset(14, 6)
+	cupTitle.TextXAlignment = Enum.TextXAlignment.Left
+	local close =
+		button(cupboard, "Close", "X", UDim2.fromOffset(52, 44), callbacks.onCloseCupboard)
+	close.Position = UDim2.fromOffset(440 - 60, 6)
+	local cupboardTiles = Instance.new("ScrollingFrame")
+	cupboardTiles.Name = "Tiles"
+	cupboardTiles.Size = UDim2.fromOffset(420, 120)
+	cupboardTiles.Position = UDim2.fromOffset(10, 50)
+	cupboardTiles.BackgroundTransparency = 1
+	cupboardTiles.BorderSizePixel = 0
+	cupboardTiles.ScrollingDirection = Enum.ScrollingDirection.X
+	cupboardTiles.AutomaticCanvasSize = Enum.AutomaticSize.X
+	cupboardTiles.CanvasSize = UDim2.new()
+	cupboardTiles.ScrollBarThickness = 4
+	cupboardTiles.Parent = cupboard
+	listLayout(cupboardTiles, Enum.FillDirection.Horizontal, 10).HorizontalAlignment =
+		Enum.HorizontalAlignment.Left
+
+	-- Recipe chooser: centre modal.
+	local recipePanel, recipeScale = group(
+		gui,
+		"RecipeChoice",
+		Vector2.new(0.5, 0.5),
+		UDim2.fromScale(0.5, 0.5),
+		UDim2.fromOffset(400, 96 + 70 * #recipes)
+	)
+	table.insert(scales, recipeScale)
+	recipePanel.BackgroundTransparency = 0.04
+	recipePanel.BackgroundColor3 = COLORS.plum
+	corner(recipePanel, 16)
+	stroke(recipePanel, COLORS.gold, 2)
+	local pTitle = label(
+		recipePanel,
+		"Title",
+		"Choose a brew",
+		UDim2.fromOffset(400, 34),
+		24,
+		COLORS.cream,
+		true
+	)
+	pTitle.Position = UDim2.fromOffset(0, 6)
+	local resultLabel =
+		label(recipePanel, "Result", "", UDim2.fromOffset(380, 22), 15, COLORS.green, true)
+	resultLabel.Position = UDim2.fromOffset(10, 38)
+	for i, recipe in recipes do
+		local stepsText = if recipe.steps == 1 then "1 ingredient" else `{recipe.steps} ingredients`
+		local b = button(
+			recipePanel,
+			recipe.id,
+			`{recipe.name}  ·  {stepsText}`,
+			UDim2.fromOffset(372, 60),
+			function()
+				callbacks.onSelectRecipe(recipe.id)
+			end
+		)
+		b.Position = UDim2.fromOffset(14, 64 + (i - 1) * 70)
+	end
+	local dosesLabel =
+		label(recipePanel, "Doses", "", UDim2.fromOffset(380, 22), 14, COLORS.cream, false)
+	dosesLabel.Position = UDim2.fromOffset(10, 64 + 70 * #recipes)
+
+	-- Full-screen layer that stir methods draw into (guide ring, rhythm bar).
+	local gestureLayer = frame(gui, "Gesture", UDim2.fromScale(1, 1))
+
+	-- Prep progress above the character's head (no detached panel).
+	local prepBillboard = Instance.new("BillboardGui")
+	prepBillboard.Name = "PrepProgress"
+	prepBillboard.Size = UDim2.fromOffset(170, 46)
+	prepBillboard.StudsOffset = Vector3.new(0, 2.6, 0)
+	prepBillboard.AlwaysOnTop = true
+	prepBillboard.ResetOnSpawn = false
+	prepBillboard.Enabled = false
+	local prepLabel =
+		label(prepBillboard, "Label", "", UDim2.fromOffset(170, 20), 16, COLORS.white, true)
+	prepLabel.TextStrokeTransparency = 0.2
+	local prepTrack = frame(prepBillboard, "Track", UDim2.fromOffset(160, 16), COLORS.plumDark, 0)
+	prepTrack.Position = UDim2.fromOffset(5, 24)
+	corner(prepTrack, 7)
+	stroke(prepTrack, COLORS.gold, 1.5)
+	local prepFill = frame(prepTrack, "Fill", UDim2.fromScale(0, 1), COLORS.green, 0)
+	corner(prepFill, 7)
+	prepBillboard.Parent = playerGui
+
+	gui.Parent = playerGui
+
+	local self = setmetatable({
+		gui = gui,
+		scales = scales,
+		callbacks = callbacks,
+		top = top,
+		title = title,
+		cards = cards,
+		progressFill = progressFill,
+		progressTicks = progressTicks,
+		hint = hint,
+		meters = meters,
+		heat = heat,
+		stir = stir,
+		actions = actions,
+		chopButton = chopButton,
+		backButton = backButton,
+		returnButton = returnButton,
+		stirToggle = stirToggle,
+		carryLabel = carryLabel,
+		carryGroup = carryGroup,
+		cupboard = cupboard,
+		cupboardTiles = cupboardTiles,
+		recipePanel = recipePanel,
+		resultLabel = resultLabel,
+		dosesLabel = dosesLabel,
+		gestureLayer = gestureLayer,
+		prepBillboard = prepBillboard,
+		prepFill = prepFill,
+		prepLabel = prepLabel,
+		connections = {},
+		lastStepKey = "",
+		lastStockKey = "",
+		lastProgress = 0,
+		lastRecipeId = "",
+	}, BrewHUD)
+
+	self:_watchViewport()
+	return self
+end
+
+-- Scale every group from the screen's short side so touch targets stay large on
+-- phones without becoming huge on desktop.
+function BrewHUD._watchViewport(self: BrewHUD)
+	local function apply()
+		local camera = Workspace.CurrentCamera
+		if not camera then
+			return
+		end
+		local size = camera.ViewportSize
+		local s = math.clamp(math.min(size.X, size.Y) / DESIGN_SHORT_SIDE, MIN_SCALE, MAX_SCALE)
+		for _, scale in self.scales do
+			scale.Scale = s
+		end
+	end
+	local function bindCamera()
+		local camera = Workspace.CurrentCamera
+		if camera then
+			table.insert(
+				self.connections,
+				camera:GetPropertyChangedSignal("ViewportSize"):Connect(apply)
+			)
+		end
+		apply()
+	end
+	table.insert(
+		self.connections,
+		Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+	)
+	bindCamera()
+end
+
+function BrewHUD.setVisible(self: BrewHUD, visible: boolean)
+	self.gui.Enabled = visible
+	if not visible then
+		self.prepBillboard.Enabled = false
+	end
+end
+
+function BrewHUD.setStirMethodLabel(self: BrewHUD, text: string)
+	self.stirToggle.Text = `Stir: {text}`
+end
+
+function BrewHUD._renderCards(self: BrewHUD, recipe: Types.RecipeView)
+	local key = `{recipe.id}:{recipe.activeStep}:{recipe.complete}`
+	if key == self.lastStepKey then
+		return
+	end
+	self.lastStepKey = key
+	self.title.Text = `{recipe.name}  ×{recipe.batch}`
+	for i, c in self.cards do
+		local step = recipe.steps[i]
+		c.frame.Visible = step ~= nil
+		if step then
+			local done = recipe.complete or i < recipe.activeStep
+			local active = not recipe.complete and i == recipe.activeStep
+			c.name.Text = step.name
+			c.action.Text = if done then "Done" elseif active then step.action else "Locked"
+			c.swatch.BackgroundColor3 = step.color
+			c.frame.BackgroundTransparency = if done or active then 0 else 0.45
+			c.outline.Color = if done
+				then COLORS.green
+				elseif active then COLORS.gold
+				else COLORS.muted
+			c.outline.Thickness = if active then 3.5 else 2
+			if active then
+				local scale = c.frame:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+				scale.Parent = c.frame
+				scale.Scale = 1.12
+				TweenService:Create(scale, SETTLE, { Scale = 1 }):Play()
+			end
+		end
+	end
+	-- Milestone ticks at each card boundary.
+	self.progressTicks:ClearAllChildren()
+	local count = #recipe.steps
+	for i = 1, count - 1 do
+		local tick = frame(self.progressTicks, "Tick", UDim2.new(0, 2, 1, 6), COLORS.cream, 0)
+		tick.AnchorPoint = Vector2.new(0.5, 0.5)
+		tick.Position = UDim2.fromScale(i / count, 0.5)
+	end
+end
+
+function BrewHUD._renderStock(self: BrewHUD, stock: { Types.StockView })
+	local parts = {}
+	for _, s in stock do
+		table.insert(parts, `{s.id}={s.count}`)
+	end
+	local key = table.concat(parts, ",")
+	if key == self.lastStockKey then
+		return
+	end
+	self.lastStockKey = key
+	for _, child in self.cupboardTiles:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	for i, s in stock do
+		local tile = button(self.cupboardTiles, s.id, "", UDim2.fromOffset(112, 112), function()
+			if s.count > 0 then
+				self.callbacks.onPick(s.id)
+			end
+		end)
+		tile.LayoutOrder = i
+		tile.AutoButtonColor = s.count > 0
+		tile.BackgroundTransparency = if s.count > 0 then 0 else 0.5
+		local art = frame(tile, "Art", UDim2.fromOffset(52, 52), s.color, 0)
+		art.AnchorPoint = Vector2.new(0.5, 0)
+		art.Position = UDim2.new(0.5, 0, 0, 8)
+		corner(art, 26)
+		stroke(art, COLORS.ink, 1.5)
+		local nameLabel =
+			label(tile, "Name", s.name, UDim2.fromOffset(104, 22), 16, COLORS.ink, true)
+		nameLabel.Position = UDim2.fromOffset(4, 62)
+		local countLabel =
+			label(tile, "Count", `×{s.count}`, UDim2.fromOffset(104, 20), 14, COLORS.ink, false)
+		countLabel.Position = UDim2.fromOffset(4, 86)
+	end
+end
+
+function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
+	local recipe = snap.recipe
+	local choosing = snap.canChooseRecipe and snap.mode == "arena"
+	local cupboardOpen = snap.cupboardOpen and not choosing
+
+	-- Recipe panel.
+	self.recipePanel.Visible = choosing
+	local result = snap.lastResult
+	self.resultLabel.Text = if result
+		then `Brewed {result.name} ×{result.doses}  ·  {result.label} ({result.quality}%)`
+		else "Practice ingredients are restocked for each brew"
+	self.dosesLabel.Text = `Potions brewed this session: {snap.totalDoses} doses`
+
+	-- Recipe bar + meters.
+	local brewing = recipe ~= nil and not recipe.complete
+	self.top.Visible = brewing
+	self.meters.Visible = brewing and not cupboardOpen
+	self.hint.Text = snap.hint
+	if recipe and brewing then
+		self:_renderCards(recipe)
+		updateMeter(self.heat, recipe.heat, recipe.heatRange)
+		updateMeter(self.stir, recipe.stir, recipe.stirRange)
+		local p = math.clamp(recipe.progress, 0, 1)
+		TweenService:Create(self.progressFill, FADE, { Size = UDim2.fromScale(p, 1) }):Play()
+		if p > self.lastProgress + 0.0001 and self.lastRecipeId == recipe.id then
+			self.progressFill.BackgroundColor3 = COLORS.green
+		else
+			self.progressFill.BackgroundColor3 = COLORS.purple
+		end
+		self.lastProgress = p
+		self.lastRecipeId = recipe.id
+	else
+		self.lastStepKey = ""
+		self.lastProgress = 0
+	end
+
+	-- Cupboard.
+	self.cupboard.Visible = cupboardOpen
+	if cupboardOpen then
+		self:_renderStock(snap.stock)
+	end
+
+	-- Actions.
+	local inPrep = snap.mode == "prep"
+	self.actions.Visible = not cupboardOpen and not choosing
+	self.chopButton.Visible = inPrep and snap.station == "chop"
+	self.backButton.Visible = snap.mode ~= "arena"
+	self.returnButton.Visible = snap.mode == "arena" and snap.carrying ~= nil
+	self.carryLabel.Text = if snap.carrying then `Holding: {snap.carrying}` else ""
+	self.carryGroup.Visible = snap.carrying ~= nil and snap.mode == "arena" and not cupboardOpen
+
+	-- Prep bar above the head.
+	local character = Players.LocalPlayer.Character
+	local head = character and character:FindFirstChild("Head")
+	if inPrep and head and head:IsA("BasePart") then
+		self.prepBillboard.Adornee = head
+		self.prepBillboard.Enabled = true
+		self.prepLabel.Text = if snap.station == "chop" then "Chopping" else "Grinding"
+		TweenService:Create(
+			self.prepFill,
+			POP,
+			{ Size = UDim2.fromScale(math.clamp(snap.prepProgress, 0, 1), 1) }
+		):Play()
+	else
+		self.prepBillboard.Enabled = false
+		self.prepFill.Size = UDim2.fromScale(0, 1)
+	end
+end
+
+function BrewHUD.destroy(self: BrewHUD)
+	for _, connection in self.connections do
+		connection:Disconnect()
+	end
+	self.gui:Destroy()
+	self.prepBillboard:Destroy()
+end
+
+return BrewHUD
