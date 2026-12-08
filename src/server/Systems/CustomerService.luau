@@ -57,6 +57,12 @@ local PRICE_RULES: SellTypes.PriceRules = {
 	QualityBonusAtMax = SELL.QualityBonusAtMax,
 	MaxGoldPerSale = SELL.MaxGoldPerSale,
 }
+local CROWD = Config.Testing.CustomerCrowd
+-- The test crowd (Config.Testing) overrides how many customers wait and how
+-- fast they come back.
+local MAX_CUSTOMERS = if CROWD.Enabled then CROWD.MaxCustomers else SELL.MaxCustomers
+local SPAWN_EVERY = if CROWD.Enabled then CROWD.SpawnEverySeconds else SELL.SpawnEverySeconds
+local INITIAL_CUSTOMERS = if CROWD.Enabled then CROWD.MaxCustomers else SELL.InitialCustomers
 local MAX_VERTICAL_REACH = 8
 local GREY = Color3.fromRGB(163, 162, 165)
 
@@ -136,6 +142,45 @@ local function addSpot(marker: BasePart, id: string)
 	})
 end
 
+local function makeMarkers(name: string, prefix: string, positions: { Vector3 })
+	local markers = Instance.new("Folder")
+	markers.Name = name
+	for i, position in positions do
+		local marker = Instance.new("Part")
+		marker.Name = `{prefix}{i}`
+		marker.Anchored = true
+		marker.CanCollide = false
+		marker.CanQuery = false
+		marker.Size = Vector3.new(4, 0.2, 4)
+		marker.Position = position + Vector3.new(0, 0.1, 0)
+		marker.Color = Color3.fromRGB(120, 110, 100)
+		marker.Material = Enum.Material.SmoothPlastic
+		marker:SetAttribute("SpotId", `{prefix}{i}`)
+		marker.Parent = markers
+		addSpot(marker, `{prefix}{i}`)
+	end
+	markers.Parent = Workspace
+end
+
+-- Test crowd: extra spots on the hub's outer walk and round the tower.
+local function crowdPositions(): { Vector3 }
+	local positions: { Vector3 } = {}
+	local hub = Config.Camps.HubCenter
+	local function at(degrees: number, radius: number)
+		local a = math.rad(degrees)
+		table.insert(positions, hub + Vector3.new(math.sin(a) * radius, 0, math.cos(a) * radius))
+	end
+	local count = math.max(CROWD.OuterRingCount, 0)
+	for k = 0, count - 1 do
+		-- Offset by half a step so no spot sits on a main road.
+		at((k + 0.5) * 360 / math.max(count, 1), CROWD.OuterRingRadius)
+	end
+	for _, degrees in CROWD.InnerRingAngles do
+		at(degrees, CROWD.InnerRingRadius)
+	end
+	return positions
+end
+
 local function collectSpots()
 	for i, instance in CollectionService:GetTagged(SELL.SpotTag) do
 		if instance:IsA("BasePart") then
@@ -149,33 +194,26 @@ local function collectSpots()
 			addSpot(instance, if typeof(spotId) == "string" then spotId else instance:GetFullName())
 		end
 	end)
-	if #spots > 0 then
-		return
+	if CROWD.Enabled then
+		makeMarkers("TestCustomerSpots", "crowd", crowdPositions())
 	end
-	-- No map markers: make plain fallback markers from Config so they can be moved.
-	local markers = Instance.new("Folder")
-	markers.Name = "CustomerSpots"
-	for i, position in SELL.FallbackSpots do
-		local marker = Instance.new("Part")
-		marker.Name = `CustomerSpot{i}`
-		marker.Anchored = true
-		marker.CanCollide = false
-		marker.CanQuery = false
-		marker.Size = Vector3.new(4, 0.2, 4)
-		marker.Position = position + Vector3.new(0, 0.1, 0)
-		marker.Color = Color3.fromRGB(120, 110, 100)
-		marker.Material = Enum.Material.SmoothPlastic
-		marker:SetAttribute("SpotId", `fallback{i}`)
-		marker.Parent = markers
-		addSpot(marker, `fallback{i}`)
+	if #spots == 0 then
+		-- No map markers: plain fallback markers from Config so they can be moved.
+		makeMarkers("CustomerSpots", "fallback", SELL.FallbackSpots)
 	end
-	markers.Parent = Workspace
 end
 
 local function freeSpot(now: number): Spot?
 	local free: { Spot } = {}
+	local hub = Config.Camps.HubCenter
 	for _, spot in spots do
-		if not spot.occupied and now >= spot.freeAt and spot.marker.Parent ~= nil then
+		local usable = not spot.occupied and now >= spot.freeAt and spot.marker.Parent ~= nil
+		if usable and CROWD.Enabled then
+			-- The test crowd stays around the hub.
+			local d = spot.marker.Position - hub
+			usable = Vector2.new(d.X, d.Z).Magnitude <= CROWD.HubRadius
+		end
+		if usable then
 			table.insert(free, spot)
 		end
 	end
@@ -550,9 +588,9 @@ local function tick()
 			leave(customer, "Too slow!")
 		end
 	end
-	if now >= nextSpawnAt and countWaiting() < SELL.MaxCustomers then
+	if now >= nextSpawnAt and countWaiting() < MAX_CUSTOMERS then
 		spawnCustomer(now)
-		local range = SELL.SpawnEverySeconds
+		local range = SPAWN_EVERY
 		nextSpawnAt = now + rng:NextNumber(range[1], range[2])
 	end
 end
@@ -599,10 +637,10 @@ function CustomerService.start()
 		sendState(player)
 	end
 
-	for _ = 1, SELL.InitialCustomers do
+	for _ = 1, INITIAL_CUSTOMERS do
 		spawnCustomer(os.clock())
 	end
-	nextSpawnAt = os.clock() + SELL.SpawnEverySeconds[1]
+	nextSpawnAt = os.clock() + SPAWN_EVERY[1]
 	while true do
 		task.wait(0.5)
 		tick()

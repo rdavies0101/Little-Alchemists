@@ -257,8 +257,27 @@ function PotionService.init()
 	end)
 end
 
+-- TEST SETTING (Config.Testing.FreeDispenserStock): top each potion's stock
+-- up to one dose per listed quality, so dispensers can be tried without brewing.
+-- Does not count as brewed (stats untouched).
+local function grantFreeStock(player: Player)
+	local free = Config.Testing.FreeDispenserStock
+	local potions = potionsOf(player)
+	if not free.Enabled or not potions then
+		return
+	end
+	for _, recipe in Recipes.list do
+		local have = PotionLedger.stockCount(potions, recipe.id)
+		for i = have + 1, #free.Qualities do
+			local q = math.clamp(math.floor(free.Qualities[i]), 0, 100)
+			PotionLedger.addToStock(potions, recipe.id, 1, q, Config.Potions.MaxStockPerRecipe)
+		end
+	end
+end
+
 function PotionService.start()
 	DataService.onLoaded(function(player: Player)
+		grantFreeStock(player)
 		changed(player)
 	end)
 	Players.PlayerRemoving:Connect(function(player: Player)

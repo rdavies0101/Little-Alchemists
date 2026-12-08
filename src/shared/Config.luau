@@ -210,6 +210,34 @@ return table.freeze({
 		MaxStockPerRecipe = 60,
 	}),
 
+	-- TEST SETTINGS for playtesting the selling loop. Turn both off before any
+	-- real economy balancing: they hand out free potions and fill the hub.
+	Testing = table.freeze({
+		-- Free dispenser stock: when a player's data loads, each potion's stock
+		-- (what they see in its dispenser) is topped up to one dose per entry in
+		-- Qualities, at those qualities. Only tops up, never removes. NOTE: the
+		-- free doses are part of the saved profile like any other stock.
+		FreeDispenserStock = table.freeze({
+			Enabled = true,
+			Qualities = { 45, 70, 95 }, -- 3 doses: low, middle and high quality
+		}),
+		-- A crowd of customers around the hub: up to MaxCustomers at once, only
+		-- at spots within HubRadius of the hub centre, with extra spots added on
+		-- the hub's outer walk (OuterRingCount evenly spaced at OuterRingRadius)
+		-- and on the walk round the tower (InnerRingAngles, degrees, at
+		-- InnerRingRadius, kept clear of the dispensers at 30/150/270).
+		CustomerCrowd = table.freeze({
+			Enabled = true,
+			MaxCustomers = 15,
+			SpawnEverySeconds = { 1, 3 },
+			HubRadius = 160,
+			OuterRingRadius = 144,
+			OuterRingCount = 12,
+			InnerRingRadius = 31,
+			InnerRingAngles = { 90, 210, 330 },
+		}),
+	}),
+
 	Satchel = table.freeze({
 		-- Potions a player can carry at once (the pickup limit at dispensers).
 		Capacity = 6,
