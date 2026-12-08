@@ -21,10 +21,10 @@ local Network = require(script.Parent.Network)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
 type Camp = CampService.Camp
-type StationKey = "cauldron" | "wood" | "cupboard" | "chop" | "grind" | "bin"
+type StationKey = "cauldron" | "wood" | "sand" | "cupboard" | "chop" | "grind" | "bin"
 
 type Carry = {
-	kind: "wood" | "ingredient",
+	kind: "wood" | "sand" | "ingredient",
 	ingredientId: string?,
 	fuelId: string?,
 	prepared: boolean,
@@ -58,6 +58,7 @@ type Session = {
 local BrewingService = {}
 
 local TUNING: Types.BrewTuning = Config.Brewing
+local SAND_COLOR = Color3.fromRGB(222, 196, 140)
 local MAX_VERTICAL_REACH = 6
 local PROMPT_DEBOUNCE = 0.15
 
@@ -172,7 +173,7 @@ local function refreshCarryVisual(session: Session)
 
 	local templateName = if carry.kind == "wood"
 		then "FirewoodLog"
-		elseif carry.prepared then "IngredientBowl"
+		elseif carry.kind == "sand" or carry.prepared then "IngredientBowl"
 		else "HerbBundle"
 	local source = carryTemplate(templateName)
 	if not source then
@@ -207,6 +208,8 @@ local function refreshCarryVisual(session: Session)
 		if part:IsA("BasePart") then
 			if ingredient and (part.Name == "Leaf" or part.Name == "Contents") then
 				part.Color = ingredient.color
+			elseif carry.kind == "sand" and (part.Name == "Leaf" or part.Name == "Contents") then
+				part.Color = SAND_COLOR
 			end
 			part.Anchored = false
 			local weld = Instance.new("WeldConstraint")
@@ -316,6 +319,13 @@ end
 
 -- Snapshot ------------------------------------------------------------------------
 
+-- Will heat climb past this step's band soon, from where it is now?
+local function willOverheat(brew: Types.BrewState, step: Types.RecipeStep): boolean
+	return brew.heat <= step.heat[2]
+		and BrewRules.forecastHeat(brew, TUNING, Config.Brewing.OverheatLookahead)
+			> step.heat[2]
+end
+
 local function hint(session: Session): string
 	if session.message and os.clock() < session.messageUntil then
 		return session.message
@@ -336,6 +346,11 @@ local function hint(session: Session): string
 		return if session.station == "chop" then "Tap Chop!" else "Scrub side to side"
 	end
 	local carry = session.carry
+	if carry and carry.kind == "sand" then
+		return if brew.lit
+			then "Pour the sand on the fire at the cauldron"
+			else "Light the fire first"
+	end
 	if not brew.lit then
 		if carry and carry.kind == "wood" then
 			return "Take the log to the cauldron to light the fire"
@@ -364,7 +379,9 @@ local function hint(session: Session): string
 	elseif warning == "cold" then
 		return "Heat is low: add a log"
 	elseif warning == "hot" then
-		return "Too hot: let the fire burn down"
+		return "Too hot: shovel sand to cool it, or let it burn down"
+	elseif brew.lit and willOverheat(brew, step) then
+		return "Fire is heading too hot: fetch sand from the sand pile"
 	end
 	return "Perfect! Keep that pace"
 end
@@ -395,6 +412,8 @@ local function recipeView(brew: Types.BrewState): Types.RecipeView
 		logsBurning = #brew.logs,
 		stirSpeed = brew.stirSpeed,
 		heatRange = current.heat,
+		heatForecast = BrewRules.forecastHeat(brew, TUNING, Config.Brewing.OverheatLookahead),
+		sand = brew.sand,
 		stirRange = current.stir,
 		stirPattern = BrewRules.stirPattern(brew),
 		warning = BrewRules.warning(brew, TUNING),
@@ -412,6 +431,7 @@ local function send(session: Session)
 		local fuel = carry.fuelId and Fuels.byId[carry.fuelId]
 		carrying = if carry.kind == "wood"
 			then (if fuel then fuel.name else "Log")
+			elseif carry.kind == "sand" then "Sand"
 			else `{if carry.prepared then "Prepared " else ""}{ingredientName(
 				carry.ingredientId
 			)}`
@@ -471,10 +491,20 @@ local function publishEffects(session: Session)
 		local text = if session.potionReady
 			then "Collect potion"
 			elseif carry and carry.kind == "wood" then "Add log"
+			elseif carry and carry.kind == "sand" then "Shovel sand"
 			elseif carry then "Add"
 			else "Stir"
 		if prompt.ActionText ~= text then
 			prompt.ActionText = text
+		end
+		-- Pouring sand is a slow action: hold the prompt.
+		local hold = if carry
+				and carry.kind == "sand"
+				and not session.potionReady
+			then Config.Brewing.SandPourSeconds
+			else 0
+		if prompt.HoldDuration ~= hold then
+			prompt.HoldDuration = hold
 		end
 	end
 end
@@ -504,6 +534,24 @@ local function interactWood(session: Session)
 	end
 	session.cupboardOpen = false
 	session.woodOpen = true
+	session.dirty = true
+end
+
+-- Scoop a shovel of sand (the prompt is a hold, so this is a slow action).
+local function interactSand(session: Session)
+	if session.mode ~= "arena" or not BrewRules.current(session.brew) then
+		return
+	end
+	if session.carry then
+		say(session, "Hands full")
+		return
+	end
+	session.cupboardOpen = false
+	session.woodOpen = false
+	session.carry = { kind = "sand", ingredientId = nil, fuelId = nil, prepared = false }
+	refreshCarryVisual(session)
+	cue(session, "Pickup")
+	say(session, "Sand scooped: pour it on the fire at the cauldron")
 	session.dirty = true
 end
 
@@ -544,6 +592,19 @@ local function interactCauldron(session: Session)
 		session.dirty = true
 		return
 	end
+	if carry.kind == "sand" then
+		if BrewRules.addSand(brew, TUNING) then
+			session.carry = nil
+			clearCarryVisual(session)
+			cue(session, "Sand")
+			say(session, "Sand on the fire: it will cool slowly")
+		elseif not brew.lit then
+			say(session, "The fire isn't lit")
+		else
+			say(session, "Plenty of sand on already: let it work")
+		end
+		return
+	end
 	if carry.kind == "wood" then
 		local fuelId = carry.fuelId
 		local fuel = fuelId and Fuels.byId[fuelId]
@@ -555,7 +616,12 @@ local function interactCauldron(session: Session)
 			session.carry = nil
 			clearCarryVisual(session)
 			cue(session, if wasLit then "Fuel" else "Ignite")
-			say(session, if wasLit then `{fuel.name} on the fire` else "The fire is lit!")
+			local step = BrewRules.current(brew)
+			if wasLit and step and willOverheat(brew, step) then
+				say(session, `{fuel.name} will push the fire too hot: sand cools it`)
+			else
+				say(session, if wasLit then `{fuel.name} on the fire` else "The fire is lit!")
+			end
 		else
 			say(session, "The hearth is full: let it burn down")
 		end
@@ -646,6 +712,7 @@ end
 local STATION_PROMPTS: { { key: StationKey, object: string, action: string } } = {
 	{ key = "cauldron", object = "Cauldron", action = "Add / Stir" },
 	{ key = "wood", object = "Woodpile", action = "Choose logs" },
+	{ key = "sand", object = "Sand pile", action = "Scoop sand" },
 	{ key = "cupboard", object = "Cupboard", action = "Open" },
 	{ key = "chop", object = "Chopping board", action = "Chop" },
 	{ key = "grind", object = "Mortar", action = "Grind" },
@@ -660,6 +727,8 @@ local function onStation(session: Session, key: StationKey)
 		interactCauldron(session)
 	elseif key == "wood" then
 		interactWood(session)
+	elseif key == "sand" then
+		interactSand(session)
 	elseif key == "cupboard" then
 		interactCupboard(session)
 	elseif key == "chop" then
@@ -818,7 +887,7 @@ local function createPrompts(session: Session)
 		prompt.ActionText = def.action
 		prompt.MaxActivationDistance = Config.Brewing.InteractRange
 		prompt.RequiresLineOfSight = false
-		prompt.HoldDuration = 0
+		prompt.HoldDuration = if def.key == "sand" then Config.Brewing.SandScoopSeconds else 0
 		prompt:SetAttribute("OwnerUserId", session.player.UserId)
 		prompt.Parent = session.camp.markers[def.key]
 		session.prompts[def.key] = prompt

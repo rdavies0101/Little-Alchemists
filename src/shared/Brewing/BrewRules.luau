@@ -31,6 +31,7 @@ function BrewRules.new(recipe: Types.Recipe, tuning: BrewTuning): BrewState
 		stirSpeed = 0,
 		complete = false,
 		totalTime = 0,
+		sand = 0,
 	}
 end
 
@@ -52,6 +53,48 @@ function BrewRules.burningPower(state: BrewState): number
 		end
 	end
 	return total
+end
+
+-- Shovel sand on the fire: queues cooling that is applied gradually in tick.
+-- False if the fire is out or enough sand is already waiting to work.
+function BrewRules.addSand(state: BrewState, tuning: BrewTuning): boolean
+	if
+		not BrewRules.current(state)
+		or not state.lit
+		or state.sand >= tuning.MaxSandCharge - 1e-6
+	then
+		return false
+	end
+	state.sand = math.min(tuning.MaxSandCharge, state.sand + tuning.SandCoolTotal)
+	return true
+end
+
+-- Highest heat expected within `seconds` if nothing else is added: burning logs
+-- keep their remaining burn time and queued sand keeps cooling.
+function BrewRules.forecastHeat(state: BrewState, tuning: BrewTuning, seconds: number): number
+	local heat, sand = state.heat, state.sand
+	local peak = heat
+	local ages: { number } = {}
+	for i, log in state.logs do
+		ages[i] = log.age
+	end
+	local dt = 0.5
+	for _ = 1, math.ceil(seconds / dt) do
+		local power = 0
+		for i, log in state.logs do
+			local fuel = Fuels.byId[log.fuelId]
+			if fuel and ages[i] < fuel.burnTime then
+				power += fuel.power * (if fuel.ramp > 0 then math.min(1, ages[i] / fuel.ramp) else 1)
+			end
+			ages[i] += dt
+		end
+		local cooling = tuning.HeatCoolPerSecond * (heat - tuning.AmbientHeat)
+		local sandCool = math.min(sand, tuning.SandCoolPerSecond * dt)
+		sand -= sandCool
+		heat = math.clamp(heat + (power - cooling) * dt - sandCool, 0, 100)
+		peak = math.max(peak, heat)
+	end
+	return peak
 end
 
 -- Put a log on the fire. The first log lights it. False if the hearth is full.
@@ -145,7 +188,10 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 	-- Heat: burning logs add power, the pot cools towards ambient.
 	local power = BrewRules.burningPower(state)
 	local cooling = tuning.HeatCoolPerSecond * (state.heat - tuning.AmbientHeat)
-	state.heat = math.clamp(state.heat + (power - cooling) * dt, 0, 100)
+	-- Shovelled sand takes heat off gradually until it is used up.
+	local sandCool = math.min(state.sand, tuning.SandCoolPerSecond * dt)
+	state.sand -= sandCool
+	state.heat = math.clamp(state.heat + (power - cooling) * dt - sandCool, 0, 100)
 	for i = #state.logs, 1, -1 do
 		local log = state.logs[i]
 		log.age += dt

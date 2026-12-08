@@ -48,6 +48,10 @@ export type BrewTuning = {
 	StirIdleSpeed: number,
 	PartialProgressRate: number,
 	MinQuality: number,
+	SandCoolTotal: number,
+	SandCoolPerSecond: number,
+	MaxSandCharge: number,
+	OverheatLookahead: number,
 }
 
 -- Fuel (logs) -------------------------------------------------------------
@@ -78,6 +82,7 @@ export type BrewState = {
 	stirSpeed: number, -- turns per second, measured by the server
 	complete: boolean,
 	totalTime: number, -- seconds since the recipe was chosen
+	sand: number, -- cooling still to be applied from shovelled sand
 }
 
 export type Mode = "arena" | "stir" | "prep"
@@ -106,6 +111,8 @@ export type RecipeView = {
 	stirRange: Range, -- turns per second
 	stirPattern: StirPattern,
 	warning: Warning,
+	heatForecast: number, -- highest heat expected in the next few seconds
+	sand: number, -- cooling from sand still to come
 	complete: boolean,
 	elapsed: number, -- seconds since the recipe was chosen
 	par: number, -- par finish time in seconds
