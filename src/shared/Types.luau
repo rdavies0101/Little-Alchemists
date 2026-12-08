@@ -130,7 +130,6 @@ export type BrewVerb =
 	| "selectRecipe"
 	| "pick"
 	| "closeCupboard"
-	| "returnItem"
 	| "back"
 	| "chop"
 	| "stir"

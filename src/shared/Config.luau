@@ -37,6 +37,9 @@ return table.freeze({
 			HalfWidthFar = 21,
 			Margin = 1.5,
 		}),
+		-- The camp's bin (drop a wrongly held item), unscaled camp-local studs.
+		-- Walking to it is the cost of a mistake.
+		BinOffset = Vector3.new(8, 0, 9),
 		-- Where an owner's character appears, in unscaled camp-local space.
 		SpawnOffset = Vector3.new(0, 3, 12),
 	}),
@@ -64,6 +67,9 @@ return table.freeze({
 		-- Seconds after adding an ingredient before wrong-speed / wrong-heat time
 		-- lowers quality. Time spent not stirring never lowers quality.
 		QualityGraceSeconds = 3,
+		-- Dropping an ingredient in the bin returns it to stock (practice stock is
+		-- unlimited anyway). Set false once ingredients become a real cost.
+		BinRefundsIngredient = true,
 		-- Preparation: chop taps / grind strokes needed.
 		ChopActions = 8,
 		GrindStrokes = 24, -- strokes, so 3 full turns
