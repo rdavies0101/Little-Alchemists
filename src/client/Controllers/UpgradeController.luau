@@ -109,7 +109,7 @@ local function buildRow(view: Types.UpgradeView, order: number): Row
 
 	local level = label(frame, "", 13, COLORS.gold)
 	level.Position = UDim2.fromOffset(10, 28)
-	level.Size = UDim2.new(0, 70, 0, 16)
+	level.Size = UDim2.fromOffset(70, 16)
 
 	local pips = Instance.new("Frame")
 	pips.BackgroundTransparency = 1
