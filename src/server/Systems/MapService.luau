@@ -320,17 +320,17 @@ end
 -- is visual only: the slab below (with its own hole) and the hub's colliders
 -- carry the players. If the cut fails the disc is kept whole, without
 -- collision, and the pit shows a floor at plaza height.
-local function cutPit(disc: Part, center: Vector3, radius: number)
-	disc.CanCollide = false
-	disc.CanQuery = false
+local function cutPit(layer: Part, center: Vector3, radius: number)
+	layer.CanCollide = false
+	layer.CanQuery = false
 	local cutter = Instance.new("Part")
 	cutter.Shape = Enum.PartType.Cylinder
-	cutter.Size = Vector3.new(disc.Size.X + 2, radius * 2, radius * 2)
-	cutter.CFrame = CFrame.new(center.X, disc.Position.Y, center.Z)
+	cutter.Size = Vector3.new(layer.Size.X + 2, radius * 2, radius * 2)
+	cutter.CFrame = CFrame.new(center.X, layer.Position.Y, center.Z)
 		* CFrame.Angles(0, 0, math.pi / 2)
 	cutter.Anchored = true
 	local ok, result = pcall(function()
-		return GeometryService:SubtractAsync(disc, { cutter }, {
+		return GeometryService:SubtractAsync(layer, { cutter }, {
 			CollisionFidelity = Enum.CollisionFidelity.Box,
 			RenderFidelity = Enum.RenderFidelity.Precise,
 			SplitApart = false,
@@ -339,17 +339,17 @@ local function cutPit(disc: Part, center: Vector3, radius: number)
 	cutter:Destroy()
 	local cut = if ok and typeof(result) == "table" then result[1] else nil
 	if not (cut and cut:IsA("BasePart")) then
-		warn(`[MapService] could not cut the hub pit out of {disc.Name}: {result}`)
+		warn(`[MapService] could not cut the hub pit out of {layer.Name}: {result}`)
 		return
 	end
-	cut.Name = disc.Name
+	cut.Name = layer.Name
 	cut.Anchored = true
 	cut.CanCollide = false
 	cut.CanQuery = false
 	cut.CanTouch = false
 	cut.CastShadow = false
-	cut.Parent = disc.Parent
-	disc:Destroy()
+	cut.Parent = layer.Parent
+	layer:Destroy()
 end
 
 local function buildHub(parent: Folder)
