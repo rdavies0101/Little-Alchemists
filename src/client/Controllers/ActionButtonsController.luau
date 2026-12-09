@@ -52,6 +52,8 @@ local ICONS: { [string]: string } = {
 	Take = "🧴",
 	PutBack = "↩️",
 	Sell = "💰",
+	Gather = "🌿",
+	Wholesaler = "🛒",
 }
 local JUMP_ICON = "⤴️"
 local DEFAULT_ICON = "✋"

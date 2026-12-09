@@ -27,7 +27,8 @@ export type Callbacks = {
 	onStay: () -> (),
 }
 
-export type RecipeChoice = { id: string, name: string, steps: number }
+-- needs: ingredientId -> count the recipe takes from the cupboard.
+export type RecipeChoice = { id: string, name: string, steps: number, needs: { [string]: number } }
 
 local COLORS = {
 	cream = Color3.fromRGB(251, 231, 192),
@@ -346,6 +347,8 @@ type HudFields = {
 	cupboardTiles: ScrollingFrame,
 	wood: Frame,
 	recipePanel: Frame,
+	recipeButtons: { [string]: TextButton },
+	recipeChoices: { RecipeChoice },
 	resultLabel: TextLabel,
 	dosesLabel: TextLabel,
 	gestureLayer: Frame,
@@ -594,6 +597,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	local resultLabel =
 		label(recipePanel, "Result", "", UDim2.fromOffset(380, 22), 15, COLORS.green, true)
 	resultLabel.Position = UDim2.fromOffset(10, 38)
+	local recipeButtons: { [string]: TextButton } = {}
 	for i, recipe in recipes do
 		local stepsText = if recipe.steps == 1 then "1 ingredient" else `{recipe.steps} ingredients`
 		local b = button(
@@ -606,6 +610,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 			end
 		)
 		b.Position = UDim2.fromOffset(14, 64 + (i - 1) * 70)
+		recipeButtons[recipe.id] = b
 	end
 	local dosesLabel =
 		label(recipePanel, "Doses", "", UDim2.fromOffset(380, 22), 14, COLORS.cream, false)
@@ -668,6 +673,8 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		cupboardTiles = cupboardTiles,
 		wood = wood,
 		recipePanel = recipePanel,
+		recipeButtons = recipeButtons,
+		recipeChoices = recipes,
 		resultLabel = resultLabel,
 		dosesLabel = dosesLabel,
 		gestureLayer = gestureLayer,
@@ -860,12 +867,40 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	local choosing = snap.canChooseRecipe and snap.mode == "arena"
 	local cupboardOpen = snap.cupboardOpen and not choosing
 
-	-- Recipe panel.
+	-- Recipe panel. Recipes the cupboard cannot cover say what they need
+	-- (display only; the server checks again when one is chosen).
 	self.recipePanel.Visible = choosing
+	if choosing then
+		local have: { [string]: number } = {}
+		local names: { [string]: string } = {}
+		for _, entry in snap.stock do
+			have[entry.id] = entry.count
+			names[entry.id] = entry.name
+		end
+		for _, choice in self.recipeChoices do
+			local b = self.recipeButtons[choice.id]
+			if b then
+				local short: { string } = {}
+				for id, n in choice.needs do
+					if (have[id] or 0) < n then
+						table.insert(short, names[id] or id)
+					end
+				end
+				table.sort(short)
+				local stepsText = if choice.steps == 1
+					then "1 ingredient"
+					else `{choice.steps} ingredients`
+				b.Text = if #short == 0
+					then `{choice.name}  ·  {stepsText}`
+					else `{choice.name}  ·  need {table.concat(short, ", ")}`
+				b.BackgroundTransparency = if #short == 0 then 0 else 0.45
+			end
+		end
+	end
 	local result = snap.lastResult
 	self.resultLabel.Text = if result
 		then `Brewed {result.name} ×{result.doses}  ·  {QualityStars.text(result.quality)}  ·  {result.seconds}s (par {result.parSeconds}s)`
-		else "Practice ingredients are restocked for each brew"
+		else "Ingredients come from your cupboard"
 	self.dosesLabel.Text = `Potions brewed: {snap.totalDoses} doses`
 
 	-- Recipe bar + meters. The bar stays up (showing the hint) while a finished

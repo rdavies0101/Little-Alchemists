@@ -20,7 +20,52 @@ export type PlayerProfile = {
 		brewed: number, -- doses collected from the cauldron, all time
 		bestQuality: { [string]: number }, -- recipeId -> best quality brewed
 	},
+	-- Cupboard ingredients: ingredientId -> count (0..Config.Inventory.CupboardCapacity).
+	ingredients: { [string]: number },
+	-- Per-economy-day counters (reset when the day number changes).
+	economy: EconomyDay,
 }
+
+-- Daily limits, saved so rejoining does not reset them. day = economy day
+-- number (os.time() / Config.Day.LengthSeconds, shared by all servers).
+export type EconomyDay = {
+	day: number,
+	gathered: number, -- ingredients gathered in town
+	rewards: number, -- ingredient rewards from customers
+	rescues: number, -- free safety-net grants
+	bought: { [string]: number }, -- ingredientId -> bought from the wholesaler
+}
+
+-- Economy remote (server -> owning client). The payload kind is the first arg.
+export type IngredientStockView = {
+	id: string,
+	name: string,
+	color: Color3,
+	count: number,
+}
+
+export type EconomyStock = {
+	ready: boolean,
+	capacity: number,
+	ingredients: { IngredientStockView },
+	gatheredToday: number,
+	gatherPerDay: number,
+}
+
+export type ShopItemView = {
+	id: string,
+	name: string,
+	color: Color3,
+	price: number,
+	boughtToday: number,
+	dailyLimit: number,
+}
+
+export type ShopView = {
+	items: { ShopItemView },
+}
+
+export type EconomyTone = "good" | "bad" | "info"
 
 -- Server -> owning client: the player's own potions only.
 export type PotionStockView = {

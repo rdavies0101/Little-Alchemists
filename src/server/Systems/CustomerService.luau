@@ -20,7 +20,6 @@ local SaleRules = require(ReplicatedStorage.Shared.Selling.SaleRules)
 local SellTypes = require(ReplicatedStorage.Shared.Selling.SellTypes)
 
 local DataService = require(script.Parent.DataService)
-local DayCycleService = require(script.Parent.DayCycleService)
 local InventoryService = require(script.Parent.InventoryService)
 local Network = require(script.Parent.Network)
 local PotionService = require(script.Parent.PotionService)
@@ -76,9 +75,6 @@ local nextSpawnAt = 0
 local folder: Folder
 local stateRemote: RemoteEvent
 local recipeIds: { string } = {}
-
--- Ingredient rewards given per player in the current in-game day.
-local ingredientDay: { [Player]: { day: number, count: number } } = {}
 
 -- Helpers ------------------------------------------------------------------------
 
@@ -418,20 +414,6 @@ local function leave(customer: Customer, text: string)
 	end)
 end
 
-local function ingredientAllowed(player: Player): boolean
-	local _, day = DayCycleService.now()
-	local record = ingredientDay[player]
-	if not record or record.day ~= day then
-		record = { day = day, count = 0 }
-		ingredientDay[player] = record
-	end
-	if record.count >= SELL.MaxIngredientRewardsPerDay then
-		return false
-	end
-	record.count += 1
-	return true
-end
-
 local function refusalText(
 	customer: Customer,
 	front: SellTypes.PotionItem,
@@ -504,9 +486,15 @@ local function trySell(player: Player, customer: Customer)
 	end
 	local reward = `{potionName(sold.recipeId)} {QualityStars.text(sold.quality)}  +{gold} coins`
 	local ingredientId = outcome.ingredientId
-	if ingredientId and Ingredients.byId[ingredientId] and ingredientAllowed(player) then
-		InventoryService.give(player, ingredientId, 1)
-		reward ..= ` and 1 {Ingredients.byId[ingredientId].name}`
+	if ingredientId and Ingredients.byId[ingredientId] then
+		-- Saved cupboard stock; the daily cap and cupboard cap live in InventoryService.
+		local granted = InventoryService.grantReward(player, ingredientId)
+		local name = Ingredients.byId[ingredientId].name
+		if granted == "ok" then
+			reward ..= ` and 1 {name}`
+		elseif granted == "full" then
+			reward ..= ` ({name} reward lost: cupboard full)`
+		end
 	end
 
 	local lead = if outcome.match == "perfect"
@@ -605,9 +593,6 @@ function CustomerService.init()
 				.. "lower ingredientChance (MaxIngredientRewardsPerDay still caps it)"
 		)
 	end
-	Players.PlayerRemoving:Connect(function(player: Player)
-		ingredientDay[player] = nil
-	end)
 end
 
 function CustomerService.start()
