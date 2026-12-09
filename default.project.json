@@ -31,7 +31,7 @@
           "Anchored": true,
           "Neutral": true,
           "Size": [6, 1, 6],
-          "Position": [0, -0.55, 144],
+          "Position": [0, -0.55, 152],
           "Transparency": 1,
           "CanCollide": false,
           "Duration": 0

@@ -9,10 +9,12 @@
 -- skip shadows and touch events, and nothing here moves after it is built.
 
 local CollectionService = game:GetService("CollectionService")
+local GeometryService = game:GetService("GeometryService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local CampLayout = require(ReplicatedStorage.Shared.Util.CampLayout)
+local CentralHub = require(script.Parent.Parent.Lib.CentralHub)
 local Config = require(ReplicatedStorage.Shared.Config)
 local TownLayout = require(ReplicatedStorage.Shared.Map.TownLayout)
 
@@ -31,7 +33,6 @@ local PLAZA = Color3.fromRGB(224, 208, 178)
 local WALK = Color3.fromRGB(236, 224, 198)
 local ROAD = Color3.fromRGB(226, 210, 176)
 local CLIFF = Color3.fromRGB(128, 120, 108)
-local TOWER = Color3.fromRGB(122, 98, 160)
 local MARKER_GREY = Color3.fromRGB(160, 160, 166)
 
 local root: Folder
@@ -230,21 +231,34 @@ end
 
 local function buildGround(parent: Folder)
 	local ground = folder(parent, "Ground")
+	-- A square hole through the slab under the hub's sunken pit, just wider than
+	-- the pit; its corners hide under the hub's walkway ring.
+	local hub = Config.Camps.HubCenter
+	local hole = MAP.CentralHub.PitCutRadius + 0.4
 	for _, slab in TownLayout.slabs do
 		local top = levelTop(slab.level)
-		local sizeX, sizeZ = slab.maxX - slab.minX, slab.maxZ - slab.minZ
-		part(
-			ground,
-			slab.name,
-			Vector3.new(sizeX, top - SLAB_BOTTOM, sizeZ),
-			CFrame.new(
-				(slab.minX + slab.maxX) / 2,
-				(top + SLAB_BOTTOM) / 2,
-				(slab.minZ + slab.maxZ) / 2
-			),
-			slab.color,
-			{ material = Enum.Material.Grass }
-		)
+		local function box(name: string, minX: number, maxX: number, minZ: number, maxZ: number)
+			if maxX - minX < 0.01 or maxZ - minZ < 0.01 then
+				return
+			end
+			part(
+				ground,
+				name,
+				Vector3.new(maxX - minX, top - SLAB_BOTTOM, maxZ - minZ),
+				CFrame.new((minX + maxX) / 2, (top + SLAB_BOTTOM) / 2, (minZ + maxZ) / 2),
+				slab.color,
+				{ material = Enum.Material.Grass }
+			)
+		end
+		local hx0, hx1, hz0, hz1 = hub.X - hole, hub.X + hole, hub.Z - hole, hub.Z + hole
+		if hx0 > slab.minX and hx1 < slab.maxX and hz0 > slab.minZ and hz1 < slab.maxZ then
+			box(`{slab.name}_N`, slab.minX, slab.maxX, slab.minZ, hz0)
+			box(`{slab.name}_S`, slab.minX, slab.maxX, hz1, slab.maxZ)
+			box(`{slab.name}_W`, slab.minX, hx0, hz0, hz1)
+			box(`{slab.name}_E`, hx1, slab.maxX, hz0, hz1)
+		else
+			box(slab.name, slab.minX, slab.maxX, slab.minZ, slab.maxZ)
+		end
 	end
 	-- Retaining wall face along the upper cliff (a stone skin over the slab edge).
 	local upper = levelTop("Upper")
@@ -302,45 +316,88 @@ local function buildGround(parent: Folder)
 	end
 end
 
+-- Cuts a round hole through a flat disc (for the hub's sunken pit). The result
+-- is visual only: the slab below (with its own hole) and the hub's colliders
+-- carry the players. If the cut fails the disc is kept whole, without
+-- collision, and the pit shows a floor at plaza height.
+local function cutPit(disc: Part, center: Vector3, radius: number)
+	disc.CanCollide = false
+	disc.CanQuery = false
+	local cutter = Instance.new("Part")
+	cutter.Shape = Enum.PartType.Cylinder
+	cutter.Size = Vector3.new(disc.Size.X + 2, radius * 2, radius * 2)
+	cutter.CFrame = CFrame.new(center.X, disc.Position.Y, center.Z)
+		* CFrame.Angles(0, 0, math.pi / 2)
+	cutter.Anchored = true
+	local ok, result = pcall(function()
+		return GeometryService:SubtractAsync(disc, { cutter }, {
+			CollisionFidelity = Enum.CollisionFidelity.Box,
+			RenderFidelity = Enum.RenderFidelity.Precise,
+			SplitApart = false,
+		})
+	end)
+	cutter:Destroy()
+	local cut = if ok and typeof(result) == "table" then result[1] else nil
+	if not (cut and cut:IsA("BasePart")) then
+		warn(`[MapService] could not cut the hub pit out of {disc.Name}: {result}`)
+		return
+	end
+	cut.Name = disc.Name
+	cut.Anchored = true
+	cut.CanCollide = false
+	cut.CanQuery = false
+	cut.CanTouch = false
+	cut.CastShadow = false
+	cut.Parent = disc.Parent
+	disc:Destroy()
+end
+
 local function buildHub(parent: Folder)
 	local hub = folder(parent, "Hub")
 	local camps = Config.Camps
 	local h = MAP.Hub
 	local center = camps.HubCenter
 	local y0 = center.Y
-	-- Layered discs: outer ring walk, plaza, walk round the tower.
-	disc(
-		hub,
-		"OuterWalk",
-		center,
-		h.PlazaRadius,
-		2,
-		y0 - 0.1,
-		STONE,
-		{ material = Enum.Material.Cobblestone }
-	)
-	disc(
-		hub,
-		"Plaza",
-		center,
-		h.OuterWalkInnerRadius,
-		0.5,
-		y0 - 0.08,
-		PLAZA,
-		{ material = Enum.Material.Sandstone }
-	)
-	disc(
-		hub,
-		"TowerWalk",
-		center,
-		camps.InnerRadius,
-		0.5,
-		y0 - 0.06,
-		WALK,
-		{ material = Enum.Material.Sandstone }
-	)
+	local pit = MAP.CentralHub.PitCutRadius
+	-- Layered discs: outer ring walk, plaza, walk round the central hub. Each
+	-- has the hub's sunken pit cut out of its middle.
+	local layers = {
+		disc(
+			hub,
+			"OuterWalk",
+			center,
+			h.PlazaRadius,
+			2,
+			y0 - 0.1,
+			STONE,
+			{ material = Enum.Material.Cobblestone }
+		),
+		disc(
+			hub,
+			"Plaza",
+			center,
+			h.OuterWalkInnerRadius,
+			0.5,
+			y0 - 0.08,
+			PLAZA,
+			{ material = Enum.Material.Sandstone }
+		),
+		disc(
+			hub,
+			"HubWalk",
+			center,
+			camps.InnerRadius,
+			0.5,
+			y0 - 0.06,
+			WALK,
+			{ material = Enum.Material.Sandstone }
+		),
+	}
+	for _, layer in layers do
+		cutPit(layer, center, pit)
+	end
 
-	-- Radial walks between neighbouring camps, from the tower walk to the outer ring.
+	-- Radial walks between neighbouring camps, from the hub walk to the outer ring.
 	local slotCount = camps.SlotCount
 	local spacing = 2 * math.pi / slotCount
 	for i = 1, slotCount do
@@ -351,39 +408,14 @@ local function buildHub(parent: Folder)
 		strip(hub, `Lane{i}`, a, b, h.LaneWidth, y0 - 0.07, WALK)
 	end
 
-	-- Hex tower (40 point to point): three boxes turned 60 degrees apart, so the
-	-- flat faces look straight at the camp entrances. Greybox dome and spire.
-	local tower = folder(hub, "Tower")
-	local radius, height = h.TowerRadius, h.TowerHeight
-	for i = 0, 2 do
-		part(
-			tower,
-			`Body{i + 1}`,
-			Vector3.new(radius, height, radius * math.sqrt(3)),
-			CFrame.new(center.X, y0 + height / 2 - 0.1, center.Z)
-				* CFrame.Angles(0, math.rad(60 * i), 0),
-			TOWER,
-			{ material = Enum.Material.Slate, shadow = true }
-		)
+	-- The central hub tower: its walkway top sits just above the plaza.
+	local origin = CFrame.new(center.X, y0 - 0.1, center.Z)
+		* CFrame.Angles(0, math.rad(MAP.CentralHub.YawDegrees), 0)
+	local tower = CentralHub.build(hub, origin)
+	local labelAnchor = tower:FindFirstChild("BeaconAnchor", true)
+	if labelAnchor and labelAnchor:IsA("BasePart") then
+		label(labelAnchor, "Hub", 12, 400)
 	end
-	local dome = part(
-		tower,
-		"Dome",
-		Vector3.new(radius * 1.7, radius * 1.7, radius * 1.7),
-		CFrame.new(center.X, y0 + height, center.Z),
-		Color3.fromRGB(150, 128, 190),
-		{ shape = Enum.PartType.Ball, shadow = true }
-	)
-	part(
-		tower,
-		"Spire",
-		Vector3.new(40, 4, 4),
-		CFrame.new(center.X, y0 + height + radius * 0.85 + 18, center.Z)
-			* CFrame.Angles(0, 0, math.pi / 2),
-		TOWER,
-		{ shape = Enum.PartType.Cylinder, query = false }
-	)
-	label(dome, "Tower", radius + 30, 400)
 
 	-- Faint outline and number for every camp slot, so free slots are visible.
 	if MAP.ShowSlotOutlines then

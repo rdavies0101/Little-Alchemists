@@ -4,7 +4,7 @@
 -- Heights come from Config.Map.Levels, so moving a tier is one number.
 --
 -- Sizes follow the hub and town plans in the project files, stretched to fit
--- the 1.6x camp: the hub is 304 across instead of 176-240, so the districts sit
+-- the 1.6x camp: the hub is 320 across instead of 176-240, so the districts sit
 -- further out than on the town plan (middle tier to |x| 420, river at z 240-300,
 -- upper cliff north of z -260, riverside south of z 300).
 
@@ -296,8 +296,8 @@ local houses: { House } = {
 -- Where customers can be met (the selling system finds these by the
 -- "CustomerSpot" tag). District is free text for now.
 local customerSpots: { Spot } = {
-	{ id = "hub_east", district = "Hub", level = "Middle", x = 144, z = 12 },
-	{ id = "hub_west", district = "Hub", level = "Middle", x = -144, z = -12 },
+	{ id = "hub_east", district = "Hub", level = "Middle", x = 152, z = 12 },
+	{ id = "hub_west", district = "Hub", level = "Middle", x = -152, z = -12 },
 	{ id = "market", district = "Market", level = "Middle", x = 255, z = 18 },
 	{ id = "festival", district = "Festival", level = "Middle", x = -250, z = 18 },
 	{ id = "tavern", district = "Upper", level = "Upper", x = 16, z = -318 },

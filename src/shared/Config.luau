@@ -20,10 +20,11 @@ return table.freeze({
 		-- Order in which free slots are handed out. With 12 slots, claiming
 		-- 1,3,5,7,9,11 first fills alternate positions before the in-between ones.
 		ClaimOrder = { 1, 2, 3, 4, 5, 6 },
-		-- Hub centre and the distance from it to each camp's narrow (tower) end.
-		-- 40 leaves a ~20 stud walk between the hex tower and camp entrances.
+		-- Hub centre and the distance from it to each camp's narrow (hub) end.
+		-- The central hub is 58 across (radius 29), so 48 leaves a ~19 stud walk
+		-- between its outer edge and the camp entrances.
 		HubCenter = Vector3.new(0, 0, 0),
-		InnerRadius = 40,
+		InnerRadius = 48,
 		-- Claim a camp automatically when a player joins (the only claim path for now).
 		AutoClaimOnJoin = true,
 		-- Uniform scale applied to the arena shell (floor, walls, deck, stairs).
@@ -75,25 +76,42 @@ return table.freeze({
 			Middle = 0,
 			Riverside = -12,
 		}),
-		-- Hub sizes. Camps run from Camps.InnerRadius (40) out to about 134 at
+		-- Hub sizes. Camps run from Camps.InnerRadius (48) out to about 142 at
 		-- their back corners (the 1.6x camp is ~61 deep to the back of its floor
-		-- and ~91 to the back of its raised rear platform), so the plaza is 304
-		-- across: a 20 stud walk round the tower, the camps, a 16 stud outer ring.
+		-- and ~91 to the back of its raised rear platform), so the plaza is 320
+		-- across: the central hub, a ~19 stud walk, the camps, a 16 stud outer ring.
 		Hub = table.freeze({
-			PlazaRadius = 152,
-			OuterWalkInnerRadius = 136,
-			TowerRadius = 20, -- hex, centre to corner (40 point to point)
-			TowerHeight = 36, -- greybox body; dome and spire go on top
+			PlazaRadius = 160,
+			OuterWalkInnerRadius = 144,
 			LaneWidth = 14, -- radial walks between neighbouring camps
 			MainRoadWidth = 16,
 		}),
+		-- The central hub tower (art/central-hub): 58 studs across with a sunken
+		-- pit 30 across and 3 deep, six stairs down into the pit facing the camp
+		-- entrances, and the master cauldron in the middle. Built by
+		-- server/Lib/CentralHub.luau. Collision is always simple invisible blocks;
+		-- the look comes from the imported mesh model when it can be loaded, or
+		-- from greybox blocks of the same shape when it cannot.
+		CentralHub = table.freeze({
+			-- Roblox asset id of the uploaded LA_CentralHub.glb model (0 = not
+			-- uploaded yet, use the greybox). Loaded with InsertService, so the
+			-- asset must belong to the experience's owner. A model named
+			-- LA_CentralHub in ServerStorage.Assets wins over the asset id.
+			ModelAssetId = 0,
+			Radius = 29, -- outer edge of the foundation
+			-- Ground under the pit is cut away inside this radius (pit wall is 15.45).
+			PitCutRadius = 15.6,
+			-- Turn the whole hub about its centre (degrees). At 0 the six stairs and
+			-- arches face the six camp entrances and the pillars face the lanes.
+			YawDegrees = 0,
+		}),
 		-- Flat pads that reserve the three communal dispenser spots on the walk
-		-- round the tower (radius 27, between camp entrances, at 30, 150 and 270
-		-- degrees). The dispensers themselves are placed by Config.Dispensers.
+		-- round the hub (radius 38, in the lanes between camp entrances, at 30,
+		-- 150 and 270 degrees). Dispensers themselves are placed by Config.Dispensers.
 		DispenserPads = {
-			Vector3.new(13.5, 0, 23.4),
-			Vector3.new(13.5, 0, -23.4),
-			Vector3.new(-27, 0, 0),
+			Vector3.new(19, 0, 32.909),
+			Vector3.new(19, 0, -32.909),
+			Vector3.new(-38, 0, 0),
 		},
 		-- Show a faint outline and number for every camp slot, claimed or not.
 		ShowSlotOutlines = true,
@@ -230,10 +248,10 @@ return table.freeze({
 			Enabled = true,
 			MaxCustomers = 15,
 			SpawnEverySeconds = { 1, 3 },
-			HubRadius = 160,
-			OuterRingRadius = 144,
+			HubRadius = 168,
+			OuterRingRadius = 152,
 			OuterRingCount = 12,
-			InnerRingRadius = 31,
+			InnerRingRadius = 38,
 			InnerRingAngles = { 90, 210, 330 },
 		}),
 	}),
@@ -246,12 +264,13 @@ return table.freeze({
 	-- Communal dispensers, one per potion. Everyone uses the same dispenser but
 	-- sees only their own stock in it. Offsets are from Config.Camps.HubCenter
 	-- (ground y = 0); each faces away from the hub centre. Spots agreed with the
-	-- hub map: radius 27 at 30, 150 and 270 degrees, between camp entrances.
+	-- hub map: radius 38 at 30, 150 and 270 degrees, in the lanes between camp
+	-- entrances (just outside the central hub's edge at 29).
 	Dispensers = table.freeze({
 		Placements = table.freeze({
-			table.freeze({ recipeId = "sunbloom_tonic", offset = Vector3.new(13.5, 0, 23.4) }),
-			table.freeze({ recipeId = "moonberry_brew", offset = Vector3.new(13.5, 0, -23.4) }),
-			table.freeze({ recipeId = "glowcap_elixir", offset = Vector3.new(-27, 0, 0) }),
+			table.freeze({ recipeId = "sunbloom_tonic", offset = Vector3.new(19, 0, 32.909) }),
+			table.freeze({ recipeId = "moonberry_brew", offset = Vector3.new(19, 0, -32.909) }),
+			table.freeze({ recipeId = "glowcap_elixir", offset = Vector3.new(-38, 0, 0) }),
 		}),
 		-- How close (studs, horizontal) a character must be to use one.
 		InteractRange = 8,
@@ -292,11 +311,11 @@ return table.freeze({
 		-- spots in the hub are created instead (world positions, studs; move freely).
 		SpotTag = "CustomerSpot",
 		FallbackSpots = {
-			Vector3.new(13, 0, 22.5),
-			Vector3.new(26, 0, 0),
-			Vector3.new(13, 0, -22.5),
-			Vector3.new(-13, 0, -22.5),
-			Vector3.new(-26, 0, 0),
+			Vector3.new(38, 0, 0),
+			Vector3.new(-19, 0, -32.909),
+			Vector3.new(-19, 0, 32.909),
+			Vector3.new(0, 0, 152),
+			Vector3.new(0, 0, -152),
 		},
 		-- Spawning. One new customer every SpawnEverySeconds (random in range)
 		-- while fewer than MaxCustomers wait. A spot rests SpotCooldownSeconds after
