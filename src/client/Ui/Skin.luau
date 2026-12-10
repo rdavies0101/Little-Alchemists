@@ -55,17 +55,18 @@ function Skin.backdrop(gui: GuiObject, name: string): ImageLabel?
 	if not entry then
 		return nil
 	end
-	local image = Skin.of(gui)
-	if not image then
-		local created = Instance.new("ImageLabel")
-		created.Name = SKIN_NAME
-		created.BackgroundTransparency = 1
-		created.Size = UDim2.fromScale(1, 1)
-		created.ZIndex = 0 -- under the element's own children
-		created.Parent = gui
-		image = created
+	local image: ImageLabel
+	local existing = Skin.of(gui)
+	if existing then
+		image = existing
+	else
+		image = Instance.new("ImageLabel")
+		image.Name = SKIN_NAME
+		image.BackgroundTransparency = 1
+		image.Size = UDim2.fromScale(1, 1)
+		image.ZIndex = 0 -- under the element's own children
+		image.Parent = gui
 	end
-	assert(image)
 	applyEntry(image, entry, designHeight(gui))
 	gui.BackgroundTransparency = 1
 	for _, child in gui:GetChildren() do
