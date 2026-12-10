@@ -5,10 +5,13 @@
 -- the server decides every pickup.
 
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Effects = require(ReplicatedStorage.Shared.Brewing.Effects)
+local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Types = require(ReplicatedStorage.Shared.Types)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
@@ -27,7 +30,6 @@ local COLORS = {
 type DispenserView = {
 	model: Model,
 	recipeId: string,
-	take: ProximityPrompt?,
 	putBack: ProximityPrompt?,
 	label: TextLabel,
 	billboard: BillboardGui,
@@ -80,6 +82,18 @@ local function makeSlot(i: number): Frame
 	q.TextStrokeTransparency = 0.3
 	q.Text = ""
 	q.Parent = slot
+	-- Tier numeral beside the bottle (the colour shade also shows it).
+	local tier = Instance.new("TextLabel")
+	tier.Name = "Tier"
+	tier.AnchorPoint = Vector2.new(0, 0.5)
+	tier.Position = UDim2.new(1, 1, 0.5, 0)
+	tier.Size = UDim2.fromOffset(17, 16)
+	tier.BackgroundTransparency = 1
+	tier.Font = Enum.Font.FredokaOne
+	tier.TextSize = 11
+	tier.TextColor3 = COLORS.gold
+	tier.Text = ""
+	tier.Parent = slot
 	return slot
 end
 
@@ -101,7 +115,7 @@ local function layoutSlots(capacity: number)
 	local columns = if capacity > SINGLE_COLUMN_MAX then 2 else 1
 	local rows = math.ceil(capacity / columns)
 	local width = if columns == 2 then 84 else 64
-	strip.Size = UDim2.fromOffset(width, 40 + 34 * rows)
+	strip.Size = UDim2.fromOffset(width, 40 + 34 * rows + 46)
 	for i, slot in slots do
 		local column = (i - 1) % columns
 		local row = (i - 1) // columns
@@ -150,6 +164,25 @@ local function buildHud()
 
 	layoutSlots(Config.Satchel.Capacity)
 
+	-- Shuffle: move the front potion to the back (a short fumble that resets
+	-- the selling combo). Planning the order you load saves the time.
+	local shuffle = Instance.new("TextButton")
+	shuffle.Name = "Shuffle"
+	shuffle.AnchorPoint = Vector2.new(0.5, 1)
+	shuffle.Position = UDim2.new(0.5, 0, 1, -6)
+	shuffle.Size = UDim2.fromOffset(56, 36)
+	shuffle.BackgroundColor3 = COLORS.slot
+	shuffle.Font = Enum.Font.FredokaOne
+	shuffle.TextSize = 13
+	shuffle.TextColor3 = COLORS.cream
+	shuffle.Text = "Shuffle"
+	shuffle.AutoButtonColor = true
+	shuffle.Parent = strip
+	corner(shuffle, 10)
+	shuffle.Activated:Connect(function()
+		Net.waitFor("PotionAction"):FireServer("shuffle")
+	end)
+
 	toast = Instance.new("TextLabel")
 	toast.Name = "Toast"
 	toast.AnchorPoint = Vector2.new(0.5, 1)
@@ -175,6 +208,251 @@ local function showToast(text: string)
 	task.delay(2.2, function()
 		if toastToken == token then
 			toast.Visible = false
+		end
+	end)
+end
+
+-- Dispenser tab ----------------------------------------------------------------
+-- Opened from any dispenser: every potion you have in stock, tap one to add a
+-- dose to the load-out queue (the queue order is the satchel order), then
+-- Load out. Tap a queued dose to take it off again.
+
+local tabPanel: Frame
+local tabList: ScrollingFrame
+local tabQueue: Frame
+local loadButton: TextButton
+local queue: { string } = {}
+local openedAt: Vector3? = nil
+
+local function rootPosition(): Vector3?
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root.Position else nil
+end
+
+local function queued(recipeId: string): number
+	local n = 0
+	for _, id in queue do
+		if id == recipeId then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function textLabel(parent: Instance, text: string, size: number, color: Color3): TextLabel
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.FredokaOne
+	l.TextSize = size
+	l.TextColor3 = color
+	l.Text = text
+	l.Parent = parent
+	return l
+end
+
+local function renderTab()
+	if not tabPanel or not tabPanel.Visible then
+		return
+	end
+	for _, child in tabList:GetChildren() do
+		if not child:IsA("UIListLayout") then
+			child:Destroy()
+		end
+	end
+	for _, child in tabQueue:GetChildren() do
+		if not child:IsA("UIListLayout") then
+			child:Destroy()
+		end
+	end
+	local snap = last
+	if not snap then
+		return
+	end
+	local room = snap.capacity - #snap.satchel - #queue
+	for i, entry in snap.stock do
+		local left = entry.count - queued(entry.recipeId)
+		local recipe = Recipes.byId[entry.recipeId]
+		local row = Instance.new("TextButton")
+		row.LayoutOrder = i
+		row.Size = UDim2.new(1, -6, 0, 40)
+		row.BackgroundColor3 = COLORS.slot
+		row.AutoButtonColor = left > 0 and room > 0
+		row.Text = ""
+		row.Parent = tabList
+		corner(row, 8)
+		local dot = Instance.new("Frame")
+		dot.Size = UDim2.fromOffset(24, 24)
+		dot.Position = UDim2.fromOffset(8, 8)
+		dot.BackgroundColor3 = entry.color
+		dot.Parent = row
+		corner(dot, 12)
+		local name = textLabel(row, entry.name, 15, COLORS.cream)
+		name.Position = UDim2.fromOffset(40, 2)
+		name.Size = UDim2.new(1, -110, 0, 20)
+		name.TextXAlignment = Enum.TextXAlignment.Left
+		local effect = if recipe then Effects.name(recipe.effect) else ""
+		local detail = textLabel(
+			row,
+			if entry.nextQuality then `{effect} · next {stars(entry.nextQuality)}` else effect,
+			12,
+			COLORS.gold
+		)
+		detail.Position = UDim2.fromOffset(40, 21)
+		detail.Size = UDim2.new(1, -110, 0, 16)
+		detail.TextXAlignment = Enum.TextXAlignment.Left
+		local count = textLabel(row, `x{left}`, 18, if left > 0 then COLORS.gold else COLORS.slot)
+		count.AnchorPoint = Vector2.new(1, 0.5)
+		count.Position = UDim2.new(1, -10, 0.5, 0)
+		count.Size = UDim2.fromOffset(60, 30)
+		count.TextXAlignment = Enum.TextXAlignment.Right
+		row.Activated:Connect(function()
+			local current = last
+			if not current then
+				return
+			end
+			if current.capacity - #current.satchel - #queue <= 0 then
+				showToast("Your satchel is full")
+			elseif entry.count - queued(entry.recipeId) <= 0 then
+				showToast(`No {entry.name} left in stock`)
+			else
+				table.insert(queue, entry.recipeId)
+				renderTab()
+			end
+		end)
+	end
+	-- The queue: what Load out will put in the satchel, front first.
+	for i, id in queue do
+		local chip = Instance.new("TextButton")
+		chip.LayoutOrder = i
+		chip.Size = UDim2.fromOffset(30, 30)
+		chip.BackgroundColor3 = colorFor(snap, id)
+		chip.Font = Enum.Font.FredokaOne
+		chip.TextSize = 11
+		chip.TextColor3 = COLORS.cream
+		chip.TextStrokeTransparency = 0.3
+		local recipe = Recipes.byId[id]
+		chip.Text = if recipe then Effects.tierName(recipe.tier) else ""
+		chip.Parent = tabQueue
+		corner(chip, 15)
+		chip.Activated:Connect(function()
+			table.remove(queue, i)
+			renderTab()
+		end)
+	end
+	local free = snap.capacity - #snap.satchel
+	loadButton.Text = if #queue > 0 then `Load out ({#queue})` else `Tap potions ({free} free)`
+	loadButton.AutoButtonColor = #queue > 0
+	loadButton.BackgroundTransparency = if #queue > 0 then 0 else 0.5
+end
+
+local function closeTab()
+	tabPanel.Visible = false
+	table.clear(queue)
+end
+
+local function openTab()
+	table.clear(queue)
+	tabPanel.Visible = true
+	openedAt = rootPosition()
+	renderTab()
+end
+
+local function buildTab()
+	tabPanel = Instance.new("Frame")
+	tabPanel.Name = "DispenserTab"
+	tabPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	tabPanel.Position = UDim2.fromScale(0.5, 0.5)
+	tabPanel.Size = UDim2.fromOffset(320, 330)
+	tabPanel.BackgroundColor3 = COLORS.panel
+	tabPanel.Visible = false
+	tabPanel.Parent = gui
+	corner(tabPanel, 14)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = COLORS.gold
+	stroke.Thickness = 2
+	stroke.Parent = tabPanel
+	local scale = Instance.new("UIScale")
+	scale.Parent = tabPanel
+	local camera = Workspace.CurrentCamera
+	local function rescale()
+		local size = camera.ViewportSize
+		scale.Scale = math.clamp(math.min(size.X, size.Y) / 400, 0.85, 1.4)
+	end
+	rescale()
+	camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+
+	local title = textLabel(tabPanel, "Your potions", 20, COLORS.gold)
+	title.Position = UDim2.fromOffset(12, 6)
+	title.Size = UDim2.new(1, -60, 0, 28)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	local close = Instance.new("TextButton")
+	close.Position = UDim2.new(1, -40, 0, 8)
+	close.Size = UDim2.fromOffset(30, 28)
+	close.BackgroundColor3 = COLORS.slot
+	close.Font = Enum.Font.FredokaOne
+	close.TextSize = 15
+	close.TextColor3 = COLORS.cream
+	close.Text = "✕"
+	close.Parent = tabPanel
+	corner(close, 8)
+	close.Activated:Connect(closeTab)
+
+	tabList = Instance.new("ScrollingFrame")
+	tabList.Position = UDim2.fromOffset(10, 40)
+	tabList.Size = UDim2.new(1, -20, 1, -140)
+	tabList.BackgroundTransparency = 1
+	tabList.BorderSizePixel = 0
+	tabList.ScrollBarThickness = 4
+	tabList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	tabList.CanvasSize = UDim2.new()
+	tabList.Parent = tabPanel
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.Padding = UDim.new(0, 6)
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	listLayout.Parent = tabList
+
+	tabQueue = Instance.new("Frame")
+	tabQueue.Position = UDim2.new(0, 10, 1, -94)
+	tabQueue.Size = UDim2.new(1, -20, 0, 34)
+	tabQueue.BackgroundTransparency = 1
+	tabQueue.Parent = tabPanel
+	local queueLayout = Instance.new("UIListLayout")
+	queueLayout.FillDirection = Enum.FillDirection.Horizontal
+	queueLayout.Padding = UDim.new(0, 4)
+	queueLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	queueLayout.Parent = tabQueue
+
+	loadButton = Instance.new("TextButton")
+	loadButton.AnchorPoint = Vector2.new(0.5, 1)
+	loadButton.Position = UDim2.new(0.5, 0, 1, -10)
+	loadButton.Size = UDim2.new(1, -20, 0, 44)
+	loadButton.BackgroundColor3 = COLORS.gold
+	loadButton.Font = Enum.Font.FredokaOne
+	loadButton.TextSize = 18
+	loadButton.TextColor3 = COLORS.panel
+	loadButton.Parent = tabPanel
+	corner(loadButton, 10)
+	loadButton.Activated:Connect(function()
+		if #queue == 0 then
+			return
+		end
+		Net.waitFor("PotionAction"):FireServer("loadout", table.clone(queue))
+		closeTab()
+	end)
+
+	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt)
+		if prompt.Name == "Dispenser" then
+			openTab()
+		end
+	end)
+	-- Walking away closes it.
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			local at = rootPosition()
+			if tabPanel.Visible and openedAt and at and (at - openedAt).Magnitude > 14 then
+				closeTab()
+			end
 		end
 	end)
 end
@@ -205,11 +483,6 @@ local function refreshDispenser(view: DispenserView, snap: Types.PotionSnapshot?
 			then `Your stock: {count}   next {stars(nextQ)}`
 			else `Your stock: {count}`
 	end
-	-- Local-only prompt changes: every player sees their own numbers.
-	local take = view.take
-	if take then
-		take.ActionText = if count > 0 then `Take potion ({count})` else "None in stock"
-	end
 	local putBack = view.putBack
 	if putBack then
 		putBack.Enabled = carried > 0
@@ -224,17 +497,22 @@ local function render(snap: Types.PotionSnapshot)
 	for i, slot in slots do
 		local item = snap.satchel[i]
 		local q = slot:FindFirstChild("Quality") :: TextLabel
+		local tier = slot:FindFirstChild("Tier") :: TextLabel
+		local recipe = item and Recipes.byId[item.recipeId]
 		if item then
 			slot.BackgroundColor3 = colorFor(snap, item.recipeId)
 			q.Text = stars(item.quality)
+			tier.Text = if recipe then Effects.tierName(recipe.tier) else ""
 		else
 			slot.BackgroundColor3 = COLORS.slot
 			q.Text = ""
+			tier.Text = ""
 		end
 	end
 	for _, view in views do
 		refreshDispenser(view, snap)
 	end
+	renderTab()
 	if snap.message then
 		showToast(snap.message)
 	end
@@ -249,7 +527,6 @@ local function track(model: Instance)
 	if typeof(recipeId) ~= "string" or not marker or not marker:IsA("BasePart") then
 		return
 	end
-	local take = marker:WaitForChild("Take", 5)
 	local putBack = marker:WaitForChild("PutBack", 5)
 
 	local billboard = Instance.new("BillboardGui")
@@ -271,7 +548,6 @@ local function track(model: Instance)
 	local view: DispenserView = {
 		model = model,
 		recipeId = recipeId,
-		take = if take and take:IsA("ProximityPrompt") then take else nil,
 		putBack = if putBack and putBack:IsA("ProximityPrompt") then putBack else nil,
 		label = label,
 		billboard = billboard,
@@ -286,6 +562,7 @@ end
 
 function PotionController.start()
 	buildHud()
+	buildTab()
 	local stateRemote = Net.waitFor("PotionState")
 	stateRemote.OnClientEvent:Connect(function(snap: Types.PotionSnapshot)
 		last = snap

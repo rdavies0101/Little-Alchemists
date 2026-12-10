@@ -71,6 +71,8 @@ return table.freeze({
 		BinOffset = Vector3.new(8, 0, 9),
 		-- The sand pile for cooling the fire (see Config.Brewing Sand*).
 		SandOffset = Vector3.new(-6, 0, 6),
+		-- The steeping jar for infusing (in the old cupboard spot, right side).
+		InfuserOffset = Vector3.new(13, 0, 15),
 		-- Where an owner's character appears, in unscaled camp-local space.
 		SpawnOffset = Vector3.new(0, 3, 12),
 		-- Which way the owner faces on spawn: true = into the camp (away from the
@@ -205,7 +207,7 @@ return table.freeze({
 		BrewTimeScale = 1,
 		ParOverheadSeconds = 20, -- fire, fetching and adding the first ingredient
 		ParSlack = 1.3, -- allowance for speed/heat mistakes on top of brew time
-		ParPerPrepSeconds = 10, -- per chop/grind step
+		ParPerPrepSeconds = 10, -- per chop/grind/infuse step
 		-- Sand cools the fire slowly (the opposite of a bellows). Hold at the pile
 		-- to scoop, carry it to the cauldron, hold to pour. One shovel takes
 		-- SandCoolTotal heat off, spread over SandCoolTotal / SandCoolPerSecond
@@ -220,19 +222,13 @@ return table.freeze({
 		-- Dropping an ingredient in the bin returns it to stock (practice stock is
 		-- unlimited anyway). Set false once ingredients become a real cost.
 		BinRefundsIngredient = true,
-		-- Preparation: chop taps / grind strokes needed.
+		-- How much prep grades (chopping, crushing, infusing; see Config.Prep)
+		-- count towards quality: quality = time quality x (1 - w + w x prep score),
+		-- where prep score is the average of the brew's prep steps, 0-1. 0 turns
+		-- it off; a brew with no prep steps is unaffected.
+		PrepQualityWeight = 0.25,
 		-- Highlight the station a new player needs next.
 		StationGlow = true,
-		-- Chopping is a timing game: a marker sweeps up the bar every
-		-- ChopCycleSeconds; tap while it is inside ChopGreen (fractions of the bar)
-		-- to count. A tap outside it locks chopping for ChopMissDelay seconds.
-		-- One count per sweep. ChopForgiveSeconds absorbs network lag.
-		ChopActions = 6, -- good chops needed
-		ChopCycleSeconds = 1.2,
-		ChopGreen = { 0.58, 0.82 },
-		ChopMissDelay = 0.9,
-		ChopForgiveSeconds = 0.12,
-		GrindStrokes = 14, -- scrub sweeps at the mortar (a tap-pound counts as 2)
 		-- Quality bands for the result message (stars out of 3).
 		QualityBands = {
 			{ min = 90, label = "Excellent", stars = 3 },
@@ -242,13 +238,56 @@ return table.freeze({
 		},
 	}),
 
+	-- Preparation activities (shared/Brewing/PrepRules.luau). Each one ends in a
+	-- grade; the prepared ingredient carries its score (0-1) to the cauldron.
+	Prep = table.freeze({
+		-- Chopping: a rhythm lane. Notes slide along a straight lane to the blade
+		-- and you tap as each crosses it. Patterns are in PrepRules (per recipe
+		-- step: chopPattern). ChopLeadIn = seconds before the first note arrives;
+		-- ChopLaneSeconds = how long a note is visible on the lane.
+		ChopLeadIn = 1.6,
+		ChopLaneSeconds = 1.6,
+		-- Timing windows, seconds either side of the note. A tap within `miss`
+		-- but outside `good` uses the note up as a miss (stops button mashing);
+		-- further out, a tap is ignored.
+		ChopWindows = table.freeze({ perfect = 0.06, great = 0.11, good = 0.17, miss = 0.3 }),
+		-- Taps are timed by the tapping device's clock (synced server time), so
+		-- lag doesn't cost a perfect. The server accepts a tap up to this many
+		-- seconds old (larger = a laggy tap counts as made now).
+		ChopMaxTapLag = 0.35,
+		-- Crushing: hold and drag the pestle along a pattern (PrepRules; per
+		-- step: crushPattern). Speed doesn't matter, staying on the line does.
+		-- Sizes are in HUD design pixels (scaled with the HUD).
+		CrushPadSize = 250,
+		CrushOnLine = 14, -- within this of the line = full accuracy
+		CrushTolerance = 34, -- further than this = off the line (no progress)
+		CrushLookAhead = 46, -- how far along the line one drag can jump
+		-- Fastest the server accepts a whole pattern, seconds (caps progress).
+		CrushMinSeconds = 2.5,
+		-- Infusing: set and collect at the steeping jar. Drop the ingredient in,
+		-- go and do something else, come back and pull it. Grade by how far the
+		-- steep got (fraction of InfuseSeconds), first band whose upTo is above.
+		InfuseSeconds = 12,
+		InfuseBands = table.freeze({
+			table.freeze({ upTo = 0.5, grade = "weak" }),
+			table.freeze({ upTo = 0.72, grade = "good" }),
+			table.freeze({ upTo = 0.82, grade = "great" }),
+			table.freeze({ upTo = 0.92, grade = "perfect" }),
+			table.freeze({ upTo = 1.05, grade = "great" }),
+			table.freeze({ upTo = 1.25, grade = "good" }),
+			-- Beyond the last band: bitter (still usable, lowest grade).
+		}),
+		-- Prep score bots use (they don't play the minigames).
+		BotScore = 0.8,
+	}),
+
 	-- Finished potions. Each dose is one item carrying its own quality (25-100).
 	-- Collecting at the cauldron puts the batch into the player's own stock;
 	-- stock is collected from the communal dispensers into the satchel.
 	Potions = table.freeze({
 		-- Most doses of one potion a player can keep in stock. Collecting a batch
 		-- that would go over this is refused until some are taken out.
-		MaxStockPerRecipe = 60,
+		MaxStockPerRecipe = 15,
 	}),
 
 	-- TEST SETTINGS for playtesting the selling loop. Turn both off before any
@@ -282,15 +321,15 @@ return table.freeze({
 			OuterRingRadius = 152,
 			OuterRingCount = 12,
 			InnerRingRadius = 38,
-			-- 90 is the upgrade station, 210 the wholesaler.
-			InnerRingAngles = { 330 },
+			-- 90 is the upgrade station, 210 the wholesaler, 330 the delivery board.
+			InnerRingAngles = {},
 		}),
 	}),
 
 	Satchel = table.freeze({
-		-- Potions a player can carry at once (the pickup limit at dispensers),
-		-- before the Bigger Satchel upgrade (Config.Upgrades).
-		Capacity = 6,
+		-- Potions a player can carry at once (the pickup limit at dispensers).
+		-- Starts small; the Bigger Satchel upgrade (Config.Upgrades) takes it up to 6.
+		Capacity = 3,
 	}),
 
 	-- Upgrades bought with gold at the hub's upgrade station: the first gold
@@ -337,8 +376,8 @@ return table.freeze({
 				blurb = "Carry more potions out to your customers",
 				category = "gameplay",
 				effect = "satchelBonus",
-				values = { 0, 1, 2, 3, 4 },
-				costs = { 120, 300, 600, 1000 },
+				values = { 0, 1, 2, 3 },
+				costs = { 120, 300, 600 },
 			}),
 			table.freeze({
 				id = "steady_hand",
@@ -523,6 +562,20 @@ return table.freeze({
 		-- it just never earns an ingredient reward.
 		QualityBase = 25,
 		QualityBonusAtMax = 1,
+		-- Shuffle: one tap moves the satchel's front potion to the back. It is a
+		-- short fumble: no selling or shuffling again for this many seconds, and
+		-- it resets the combo. Planning the satchel order saves the time.
+		ShuffleSeconds = 1.5,
+		-- Combo for clean selling: each sale within WindowSeconds of the last,
+		-- with no shuffle between, adds a point (NewEffectPoints when its effect
+		-- differs from the last sale's). Gold bonus = (points - 1) x StepBonus,
+		-- up to MaxBonus. The bonus still respects MaxGoldPerSale.
+		Combo = table.freeze({
+			WindowSeconds = 20,
+			StepBonus = 0.05,
+			MaxBonus = 0.25,
+			NewEffectPoints = 2,
+		}),
 		-- Hard ceiling on gold from one sale, whatever the factors say.
 		MaxGoldPerSale = 150,
 		-- Ingredient rewards: at most this many per player per economy day (saved,
@@ -558,7 +611,7 @@ return table.freeze({
 				priceMultiplier = 1.4,
 				qualityWishes = { 35, 60 },
 				ingredientChance = 0.15,
-				ingredientIds = { "moonberry", "glowcap" },
+				ingredientIds = { "moonberry", "emberroot" },
 				color = Color3.fromRGB(120, 140, 125),
 				hat = Color3.fromRGB(86, 150, 92),
 			},
@@ -571,11 +624,73 @@ return table.freeze({
 				priceMultiplier = 2.2,
 				qualityWishes = { 60, 90 },
 				ingredientChance = 0.25,
-				ingredientIds = { "glowcap" },
+				ingredientIds = { "emberroot" },
 				color = Color3.fromRGB(140, 128, 150),
 				hat = Color3.fromRGB(230, 190, 80),
 			},
 		}),
+	}),
+
+	-- Town deliveries: the slow pace. Landmarks post bulk orders on a board in
+	-- the hub; take up to MaxActive, load the satchel, walk them out. Hand-in
+	-- takes every matching potion at once, in any order; partial deliveries pay.
+	-- Landmarks are the map's CustomerSpot markers grouped by their "Landmark"
+	-- attribute (Studio town) or SpotId (greybox), outside HubRadius.
+	Deliveries = table.freeze({
+		-- The board, offset from Camps.HubCenter (330 degrees, between camp
+		-- entrances, like the dispensers at 30/150/270).
+		BoardOffset = Vector3.new(-13.5, 0, 23.4),
+		BoardRange = 10, -- studs to use the board
+		HubRadius = 170, -- landmarks closer than this to the hub are not used
+		DeliverRange = 26, -- studs from a landmark's centre to hand in
+		OffersShown = 3, -- orders on the board per player
+		-- Who places orders (each order names a person and where they are).
+		People = {
+			"Mabel",
+			"Old Tom",
+			"Wren",
+			"Hattie",
+			"Bram",
+			"Pip",
+			"Odessa",
+			"Fenwick",
+			"Juniper",
+			"Captain Rook",
+			"Marigold",
+			"Tobias",
+		},
+		MaxActive = 3,
+		Doses = { 3, 6 }, -- doses per order (min, max), split across effects
+		-- Pay per dose: the potion's base price x quality, like a sale at the hub
+		-- but with no combo. On top:
+		ExtraStopBonus = 0.15, -- each further landmark in one trip: +15% at that stop
+		DistanceGoldPerStud = 0.03, -- straight line from the last stop (hub first)
+		CompletionBonus = 0.25, -- of the order's paid gold, when it is finished
+		MixedEffectBonus = 0.15, -- extra completion bonus per extra effect in it
+		IngredientChance = 0.5, -- on completing an order
+		IngredientIds = { "moonberry", "emberroot" },
+		MaxIngredientRewardsPerDay = 3,
+	}),
+
+	-- VIPs: appear at a landmark in the outer town for a few minutes, wanting
+	-- one high-quality potion. Everyone hears about it; the first to serve them
+	-- wins the big reward, anyone else who makes it in time gets a thank-you.
+	Vip = table.freeze({
+		SpawnEverySeconds = { 150, 300 }, -- wait between VIPs (random)
+		FirstSpawnSeconds = 60,
+		LifetimeSeconds = 180,
+		MinQuality = 90, -- 3 stars
+		PriceMultiplier = 3,
+		MaxGold = 300,
+		RareIngredientChance = 0.6,
+		IngredientIds = { "emberroot", "frostmint" },
+		ThankYouGold = 5, -- for each other player who arrives in time
+		LingerSeconds = 10, -- after being served, still there for thank-yous
+		-- Landmark choice is weighted towards players out on deliveries: each
+		-- such player within NearRadius adds NearWeight to that landmark.
+		NearRadius = 320,
+		NearWeight = 4,
+		ServeRange = 10,
 	}),
 
 	-- Movement buttons (bottom right, next to the interact button).

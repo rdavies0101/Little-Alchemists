@@ -38,38 +38,49 @@ function SaleRules.pickType(types: { CustomerType }, roll: number): CustomerType
 	return types[#types]
 end
 
--- A request: any known recipe, and one of the type's quality wishes.
+-- A request: any effect that has a sellable potion, and one of the type's
+-- quality wishes.
 function SaleRules.makeRequest(
 	customerType: CustomerType,
-	recipeIds: { string },
-	recipeRoll: number,
+	effects: { string },
+	effectRoll: number,
 	wishRoll: number
 ): Request
 	local wishes = customerType.qualityWishes
 	local minQuality = if #wishes > 0 then wishes[pickIndex(#wishes, wishRoll)] else 0
 	return {
-		recipeId = recipeIds[pickIndex(#recipeIds, recipeRoll)],
+		effect = effects[pickIndex(#effects, effectRoll)],
 		minQuality = minQuality,
 	}
 end
 
+-- Combo bonus (fraction of gold) for a streak of `points` (see Config.Selling.Combo).
+function SaleRules.comboBonus(points: number, step: number, max: number): number
+	if points <= 1 then
+		return 0
+	end
+	return math.clamp((points - 1) * step, 0, max)
+end
+
 -- Decide a sale of `potion` (the satchel's front potion) to this customer.
--- rewardRoll decides whether an ingredient is given, pickRoll which one.
+-- Any tier of the asked-for effect sells, at that potion's own base price.
+-- rewardRoll decides whether an ingredient is given, pickRoll which one;
+-- comboBonus (0-1, from SaleRules.comboBonus) adds to the gold.
 function SaleRules.evaluate(
 	customerType: CustomerType,
 	request: Request,
 	potion: PotionItem,
 	rules: PriceRules,
 	rewardRoll: number,
-	pickRoll: number
+	pickRoll: number,
+	comboBonus: number?
 ): SaleOutcome
 	local base = rules.BasePrice[potion.recipeId]
 	if base == nil then
 		return { accepted = false, refusal = "unknownPotion", gold = 0 }
 	end
-	local exact = potion.recipeId == request.recipeId
-	-- Only exactly the potion asked for ever sells.
-	if not exact then
+	-- Only a potion of the effect asked for ever sells.
+	if rules.RecipeEffect[potion.recipeId] ~= request.effect then
 		return { accepted = false, refusal = "wrongPotion", gold = 0 }
 	end
 
@@ -80,11 +91,12 @@ function SaleRules.evaluate(
 	local qualityFactor = 1 + math.max(rules.QualityBonusAtMax, 0) * above
 	local match: SellTypes.Match = if quality >= request.minQuality then "perfect" else "lowQuality"
 
-	local raw = base * customerType.priceMultiplier * qualityFactor
+	local combo = math.clamp(comboBonus or 0, 0, 1)
+	local raw = base * customerType.priceMultiplier * qualityFactor * (1 + combo)
 	local gold = if finite(raw) then math.floor(raw + 0.5) else 0
 	gold = math.clamp(gold, 1, math.max(1, math.floor(rules.MaxGoldPerSale)))
 
-	-- Ingredients only for exactly what was asked, at the wished quality.
+	-- Ingredients only for what was asked, at the wished quality.
 	local ingredientId: string? = nil
 	local ids = customerType.ingredientIds
 	if match == "perfect" and #ids > 0 and rewardRoll < customerType.ingredientChance then

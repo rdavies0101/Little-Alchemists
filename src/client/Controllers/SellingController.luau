@@ -164,9 +164,11 @@ local function matchKind(model: Model): Match
 	if not item then
 		return "no"
 	end
-	local recipeId = model:GetAttribute("RecipeId")
+	-- Any tier of the asked-for effect sells.
+	local effect = model:GetAttribute("Effect")
 	local minQuality = model:GetAttribute("MinQuality")
-	if item.recipeId == recipeId then
+	local recipe = Recipes.byId[item.recipeId]
+	if recipe and recipe.effect == effect then
 		if typeof(minQuality) == "number" and item.quality < minQuality then
 			return "partly"
 		end

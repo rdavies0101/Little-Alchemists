@@ -12,6 +12,7 @@ local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Fuels = require(ReplicatedStorage.Shared.Brewing.Fuels)
 local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
+local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local StirSpeed = require(ReplicatedStorage.Shared.Brewing.StirSpeed)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -24,14 +25,28 @@ local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 local UpgradeService = require(script.Parent.UpgradeService)
 
 type Camp = CampService.Camp
-type StationKey = "cauldron" | "wood" | "sand" | "exit" | "cupboard" | "chop" | "grind" | "bin"
+type StationKey =
+	"cauldron"
+	| "wood"
+	| "sand"
+	| "exit"
+	| "cupboard"
+	| "chop"
+	| "grind"
+	| "infuse"
+	| "bin"
 
 type Carry = {
 	kind: "wood" | "sand" | "ingredient",
 	ingredientId: string?,
 	fuelId: string?,
 	prepared: boolean,
+	prepScore: number?, -- 0-1 grade of the preparation, once prepared
+	prepGrade: Types.PrepGrade?,
 }
+
+-- What is steeping in the infusing jar.
+type Infusion = { ingredientId: string, start: number }
 
 type Session = {
 	player: Player,
@@ -56,9 +71,19 @@ type Session = {
 	dirty: boolean,
 	lastSent: number,
 	stirSpeed: StirSpeed.StirSpeed,
-	chopStart: number, -- server time the chop timing bar started
-	chopLockUntil: number, -- server time chopping unlocks after a mistimed tap
-	chopCycle: number, -- last sweep that already scored
+	-- Chopping rhythm lane (PrepRules): note i reaches the blade at
+	-- chopStart + chopTimes[i]; chopResults[i] is its grade, "" until played.
+	chopStart: number, -- server time
+	chopPattern: string,
+	chopTimes: { number },
+	chopResults: { string },
+	-- Crushing: progress along the path, accuracy-weighted progress.
+	crushPattern: string,
+	crushStart: number, -- os.clock()
+	crushDone: number,
+	crushWeighted: number,
+	infusion: Infusion?, -- what is in the steeping jar
+	lastPrepGrade: Types.PrepGrade?, -- shown in the snapshot after a prep
 	confirmLeave: boolean, -- waiting for the player to confirm leaving
 	leaveUntil: number, -- os.clock() until which walking out of the camp is allowed
 	lastInside: Vector3?, -- last position seen inside the camp
@@ -80,9 +105,9 @@ local VERB_LIMITS: { [string]: { rate: number, burst: number } } = {
 	pickLog = { rate = 4, burst = 4 },
 	closeWood = { rate = 4, burst = 4 },
 	back = { rate = 4, burst = 4 },
-	chop = { rate = 7, burst = 7 },
+	chop = { rate = 8, burst = 8 },
 	stir = { rate = 15, burst = 15 },
-	grind = { rate = 15, burst = 15 },
+	crush = { rate = 15, burst = 15 },
 	leaveCamp = { rate = 1, burst = 2 },
 	stayCamp = { rate = 2, burst = 2 },
 }
@@ -244,6 +269,9 @@ end
 
 local function showPrepVisual(session: Session, kind: Types.PrepKind, ingredientId: string)
 	clearPrepVisual(session)
+	if kind == "infuse" then
+		return
+	end
 	local stationName = if kind == "chop" then "ChoppingStation" else "GrindingStation"
 	local equipment = session.camp.model:FindFirstChild("Equipment")
 	local station = equipment and equipment:FindFirstChild(stationName)
@@ -337,6 +365,13 @@ local function willOverheat(brew: Types.BrewState, step: Types.RecipeStep): bool
 			> step.heat[2]
 end
 
+local function stationLabel(kind: Types.PrepKind): string
+	return if kind == "chop"
+		then "chopping board"
+		elseif kind == "grind" then "mortar"
+		else "steeping jar"
+end
+
 local function hint(session: Session): string
 	if session.message and os.clock() < session.messageUntil then
 		return session.message
@@ -354,7 +389,9 @@ local function hint(session: Session): string
 	end
 	local name = ingredientName(step.ingredientId)
 	if session.mode == "prep" then
-		return if session.station == "chop" then "Tap Chop!" else "Scrub side to side"
+		return if session.station == "chop"
+			then "Tap as each note crosses the blade"
+			else "Hold and drag the pestle along the line"
 	end
 	local carry = session.carry
 	if carry and carry.kind == "sand" then
@@ -372,10 +409,21 @@ local function hint(session: Session): string
 		if carry.kind == "wood" then
 			return "Take the log to the cauldron"
 		end
+		local held = ingredientName(carry.ingredientId)
+		if carry.ingredientId ~= step.ingredientId then
+			-- Steeped early for the next card: hold it until this one is done.
+			return if carry.prepared
+				then `Finish this card, then add the {held}`
+				else `Take {held} to the steeping jar`
+		end
 		if step.prep and not carry.prepared then
-			return `Take {name} to the {if step.prep == "chop" then "chopping board" else "mortar"}`
+			return `Take {name} to the {stationLabel(step.prep)}`
 		end
 		return `Take {name} to the cauldron`
+	end
+	local infusion = session.infusion
+	if infusion and not brew.added and infusion.ingredientId == step.ingredientId then
+		return `{name} is steeping: pull it from the jar at the gold mark`
 	end
 	if not brew.added then
 		return `Collect {name} from the cupboard`
@@ -397,6 +445,19 @@ local function hint(session: Session): string
 	return "Perfect! Keep that pace"
 end
 
+-- The card after the current one, if it is steeped: its ingredient may be
+-- fetched early and left in the jar while the current card brews.
+local function earlyInfuseStep(brew: Types.BrewState?): Types.RecipeStep?
+	if not brew or brew.complete then
+		return nil
+	end
+	local nextStep = brew.recipe.steps[brew.stepIndex + 1]
+	if nextStep and nextStep.prep == "infuse" then
+		return nextStep
+	end
+	return nil
+end
+
 local function recipeView(brew: Types.BrewState): Types.RecipeView
 	local steps: { Types.StepView } = {}
 	for _, step in brew.recipe.steps do
@@ -405,7 +466,8 @@ local function recipeView(brew: Types.BrewState): Types.RecipeView
 			name = ingredient.name,
 			action = if step.prep == "chop"
 				then "Chop & add"
-				elseif step.prep == "grind" then "Grind & add"
+				elseif step.prep == "grind" then "Crush & add"
+				elseif step.prep == "infuse" then "Steep & add"
 				else "Add",
 			color = ingredient.color,
 		})
@@ -449,10 +511,19 @@ local function nextStation(session: Session): string?
 	end
 	local carry = session.carry
 	if carry then
-		if carry.kind == "ingredient" and step.prep ~= nil and not carry.prepared then
-			return step.prep
+		if carry.kind == "ingredient" and not carry.prepared then
+			if carry.ingredientId ~= step.ingredientId then
+				return "infuse" -- fetched early for the steeping jar
+			end
+			if step.prep ~= nil then
+				return step.prep
+			end
 		end
 		return "cauldron"
+	end
+	local infusion = session.infusion
+	if infusion and not brew.added and infusion.ingredientId == step.ingredientId then
+		return "infuse"
 	end
 	if not brew.lit then
 		return "wood"
@@ -480,8 +551,10 @@ local function send(session: Session)
 			elseif carry.kind == "sand" then "Sand"
 			else `{if carry.prepared then "Prepared " else ""}{ingredientName(
 				carry.ingredientId
-			)}`
+			)}{if carry.prepGrade then ` ({PrepRules.GRADE_LABEL[carry.prepGrade]})` else ""}`
 	end
+	local infusion = session.infusion
+	local infusing = infusion and Ingredients.byId[infusion.ingredientId]
 	local snapshot: Types.BrewSnapshot = {
 		camp = session.camp.model,
 		active = session.active,
@@ -496,7 +569,13 @@ local function send(session: Session)
 		recipe = if brew then recipeView(brew) else nil,
 		nextStation = if Config.Brewing.StationGlow then nextStation(session) else nil,
 		chopStart = session.chopStart,
-		chopLockUntil = session.chopLockUntil,
+		chopPattern = session.chopPattern,
+		chopResults = session.chopResults,
+		crushPattern = session.crushPattern,
+		infusing = if infusing then infusing.name else nil,
+		infuseStart = if infusion then infusion.start else 0,
+		infuseColor = if infusing then infusing.color else nil,
+		prepGrade = session.lastPrepGrade,
 		confirmLeave = session.confirmLeave,
 		canChooseRecipe = brew == nil or (brew.complete and not session.potionReady),
 		stock = InventoryService.stockView(session.player),
@@ -533,6 +612,15 @@ local function publishEffects(session: Session)
 		color = BrewRules.potionColor(brew)
 	end
 	model:SetAttribute("LiquidColor", color)
+
+	-- The steeping jar prompt: pull when something is in it.
+	local jarPrompt = session.prompts.infuse
+	if jarPrompt then
+		local text = if session.infusion then "Pull" else "Steep"
+		if jarPrompt.ActionText ~= text then
+			jarPrompt.ActionText = text
+		end
+	end
 
 	-- The cauldron prompt says what tapping it will do right now.
 	local prompt = session.prompts.cauldron
@@ -688,16 +776,34 @@ local function interactCauldron(session: Session)
 		return
 	end
 	local id = carry.ingredientId
-	if id and BrewRules.add(brew, id, carry.prepared) then
+	if id and BrewRules.add(brew, id, carry.prepared, carry.prepScore) then
 		session.carry = nil
 		clearCarryVisual(session)
 		cue(session, "Add")
 		say(session, "Added! Stir at the right pace to brew")
 	elseif not brew.lit then
 		say(session, "Light the fire first: fetch a log from the woodpile")
+	elseif id and id ~= (BrewRules.current(brew) :: Types.RecipeStep).ingredientId then
+		say(session, "Finish this recipe card first")
 	else
 		say(session, "That isn't ready for this recipe card")
 	end
+end
+
+-- Finish a preparation: the ingredient in hand becomes prepared with a score.
+local function finishPrep(session: Session, score: number)
+	local grade: Types.PrepGrade = PrepRules.scoreGrade(score)
+	local carry = session.carry
+	if carry then
+		carry.prepared = true
+		carry.prepScore = score
+		carry.prepGrade = grade
+	end
+	session.lastPrepGrade = grade
+	toArena(session)
+	refreshCarryVisual(session)
+	cue(session, "Prepared")
+	say(session, `{PrepRules.GRADE_LABEL[grade]} Take it to the cauldron`)
 end
 
 local function interactPrep(session: Session, kind: Types.PrepKind)
@@ -719,9 +825,19 @@ local function interactPrep(session: Session, kind: Types.PrepKind)
 	session.mode = "prep"
 	session.station = kind
 	session.prepProgress = 0
-	session.chopStart = Workspace:GetServerTimeNow()
-	session.chopLockUntil = 0
-	session.chopCycle = -1
+	session.lastPrepGrade = nil
+	if kind == "chop" then
+		-- Notes start sliding now; the first reaches the blade after the lead-in.
+		session.chopStart = Workspace:GetServerTimeNow()
+		session.chopPattern = PrepRules.chopPattern(step.chopPattern)
+		session.chopTimes = PrepRules.chopNoteTimes(session.chopPattern)
+		session.chopResults = table.create(#session.chopTimes, "")
+	else
+		session.crushPattern = PrepRules.crushPattern(step.crushPattern)
+		session.crushStart = os.clock()
+		session.crushDone = 0
+		session.crushWeighted = 0
+	end
 	session.cupboardOpen = false
 	session.woodOpen = false
 	clearCarryVisual(session)
@@ -729,26 +845,191 @@ local function interactPrep(session: Session, kind: Types.PrepKind)
 	session.dirty = true
 end
 
-local function addPrepWork(session: Session, kind: Types.PrepKind, amount: number)
-	local needed = if kind == "chop"
-		then Config.Brewing.ChopActions
-		else Config.Brewing.GrindStrokes
-	-- Swift Spoon upgrade: each chop / grind stroke counts for more.
-	local brew = session.brew
-	local rate = if brew and brew.progressRate then brew.progressRate else 1
-	session.prepProgress = math.min(1, session.prepProgress + amount * rate / needed)
-	updatePrepVisual(session)
-	cue(session, if kind == "chop" then "Chop" else "Grind")
-	if session.prepProgress >= 1 - 1e-6 then
-		local carry = session.carry
-		if carry then
-			carry.prepared = true
+-- Chopping ---------------------------------------------------------------------
+
+local function chopProgress(session: Session): number
+	local played = 0
+	for _, result in session.chopResults do
+		if result ~= "" then
+			played += 1
 		end
-		toArena(session)
-		refreshCarryVisual(session)
-		cue(session, "Prepared")
-		say(session, "Prepared! Take it to the cauldron")
 	end
+	return if #session.chopResults > 0 then played / #session.chopResults else 0
+end
+
+-- After a note is graded: update progress and finish once every note is played.
+local function afterChopNote(session: Session)
+	session.prepProgress = chopProgress(session)
+	updatePrepVisual(session)
+	session.dirty = true
+	if session.prepProgress >= 1 - 1e-6 then
+		local scores = {}
+		for i, result in session.chopResults do
+			scores[i] = PrepRules.GRADE_SCORE[result] or 0
+		end
+		finishPrep(session, PrepRules.average(scores))
+	end
+end
+
+-- A chop tap. The client sends the synced server time it saw the tap at, so
+-- network lag doesn't spoil the timing; the server only accepts a time from
+-- the recent past (ChopMaxTapLag) and grades it against the nearest note.
+local function chopTap(session: Session, claimed: unknown)
+	local now = Workspace:GetServerTimeNow()
+	local tapTime = now
+	if typeof(claimed) == "number" and claimed == claimed then
+		tapTime = math.clamp(claimed, now - Config.Prep.ChopMaxTapLag, now)
+	end
+	local t = tapTime - session.chopStart
+	local index = PrepRules.chopTarget(session.chopTimes, session.chopResults, t)
+	if not index then
+		return -- a stray tap between notes
+	end
+	local grade: Types.PrepGrade = PrepRules.gradeChop(t - session.chopTimes[index]) or "miss"
+	session.chopResults[index] = grade
+	cue(session, if grade == "miss" then "Miss" else "Chop")
+	afterChopNote(session)
+end
+
+-- Notes that slid past the blade without a tap are misses.
+local function expireChopNotes(session: Session)
+	local t = Workspace:GetServerTimeNow() - session.chopStart
+	local changed = false
+	for i, noteTime in session.chopTimes do
+		if session.chopResults[i] == "" and t > noteTime + Config.Prep.ChopWindows.miss then
+			session.chopResults[i] = "miss"
+			changed = true
+		end
+	end
+	if changed then
+		afterChopNote(session)
+	end
+end
+
+-- Crushing ---------------------------------------------------------------------
+
+-- A crush report: `done` = fraction of the path covered since the last report,
+-- `accuracy` = how close to the line that stretch was (0-1). Progress is capped
+-- at the fastest allowed pace, so the reported numbers can't skip the work.
+local function crushReport(session: Session, report: unknown)
+	if typeof(report) ~= "table" then
+		return
+	end
+	local r = report :: { [string]: unknown }
+	local d, a = r.d, r.a
+	if typeof(d) ~= "number" or typeof(a) ~= "number" or d ~= d or a ~= a then
+		return
+	end
+	if d <= 0 or d > 0.5 then
+		return
+	end
+	local allowed = (os.clock() - session.crushStart) / Config.Prep.CrushMinSeconds + 0.05
+	local applied = math.min(d, allowed - session.crushDone, 1 - session.crushDone)
+	if applied <= 0 then
+		return
+	end
+	session.crushDone += applied
+	session.crushWeighted += applied * math.clamp(a, 0, 1)
+	session.prepProgress = session.crushDone
+	updatePrepVisual(session)
+	cue(session, "Grind")
+	session.dirty = true
+	if session.crushDone >= 1 - 1e-4 then
+		finishPrep(session, session.crushWeighted / math.max(session.crushDone, 1e-6))
+	end
+end
+
+-- Infusing ---------------------------------------------------------------------
+
+local function steepFraction(infusion: Infusion): number
+	return (Workspace:GetServerTimeNow() - infusion.start) / Config.Prep.InfuseSeconds
+end
+
+local function jarLiquid(session: Session): BasePart?
+	local marker = session.camp.markers.infuse
+	local jar = marker.Parent
+	local liquid = jar and jar:FindFirstChild("Liquid")
+	return if liquid and liquid:IsA("BasePart") then liquid else nil
+end
+
+local function setJarColor(session: Session, color: Color3?)
+	local liquid = jarLiquid(session)
+	if liquid then
+		liquid.Color = color or Color3.fromRGB(196, 224, 232)
+		liquid.Transparency = if color then 0.15 else 0.55
+	end
+end
+
+-- Empty the jar, giving the raw ingredient back (brew abandoned or restarted).
+local function clearInfusion(session: Session)
+	local infusion = session.infusion
+	if infusion then
+		InventoryService.give(session.player, infusion.ingredientId, 1)
+		session.infusion = nil
+		setJarColor(session, nil)
+		session.dirty = true
+	end
+end
+
+-- The steeping jar: drop a raw ingredient in (it steeps on its own), or pull
+-- the steeping one out. Pulling grades it by how far it steeped.
+local function interactInfuse(session: Session)
+	local brew = session.brew
+	local step = BrewRules.current(brew)
+	if session.mode ~= "arena" or not brew or not step then
+		return
+	end
+	local infusion = session.infusion
+	local carry = session.carry
+	if infusion then
+		if carry then
+			say(session, "Hands full: something is already steeping")
+			return
+		end
+		local grade: Types.PrepGrade = PrepRules.gradeInfuse(steepFraction(infusion))
+		local score = PrepRules.GRADE_SCORE[grade] or 0
+		session.infusion = nil
+		setJarColor(session, nil)
+		session.carry = {
+			kind = "ingredient",
+			ingredientId = infusion.ingredientId,
+			fuelId = nil,
+			prepared = true,
+			prepScore = score,
+			prepGrade = grade,
+		}
+		session.lastPrepGrade = grade
+		refreshCarryVisual(session)
+		cue(session, if grade == "bitter" or grade == "weak" then "Miss" else "Prepared")
+		say(
+			session,
+			`{PrepRules.GRADE_LABEL[grade]} Steeped {ingredientName(infusion.ingredientId)}`
+		)
+		session.dirty = true
+		return
+	end
+	local id: string? = nil
+	if carry and carry.kind == "ingredient" and not carry.prepared then
+		id = carry.ingredientId
+	end
+	local early = earlyInfuseStep(brew)
+	local fits = id ~= nil
+		and (
+			(step.prep == "infuse" and id == step.ingredientId and not brew.added)
+			or (early ~= nil and id == early.ingredientId)
+		)
+	if not id or not fits then
+		say(session, "Bring a raw ingredient the recipe says to steep")
+		return
+	end
+	session.infusion = { ingredientId = id, start = Workspace:GetServerTimeNow() }
+	session.carry = nil
+	session.lastPrepGrade = nil
+	clearCarryVisual(session)
+	local ingredient = Ingredients.byId[id]
+	setJarColor(session, if ingredient then ingredient.color else nil)
+	cue(session, "Add")
+	say(session, "Steeping! Come back and pull it at the gold mark")
 	session.dirty = true
 end
 
@@ -775,31 +1056,6 @@ local function interactBin(session: Session)
 	say(session, "Dropped in the bin")
 end
 
--- A chop tap. The marker sweeps the bar every ChopCycleSeconds from chopStart;
--- a tap inside the green zone counts once per sweep, any other tap locks
--- chopping for ChopMissDelay.
-local function chopTap(session: Session)
-	local now = Workspace:GetServerTimeNow()
-	if now < session.chopLockUntil then
-		return
-	end
-	local tune = Config.Brewing
-	local t = (now - session.chopStart) / tune.ChopCycleSeconds
-	local sweep = math.floor(t)
-	local phase = t - sweep
-	local forgive = tune.ChopForgiveSeconds / tune.ChopCycleSeconds
-	if phase >= tune.ChopGreen[1] - forgive and phase <= tune.ChopGreen[2] + forgive then
-		if sweep ~= session.chopCycle then
-			session.chopCycle = sweep
-			addPrepWork(session, "chop", 1)
-		end
-	else
-		session.chopLockUntil = now + tune.ChopMissDelay
-		cue(session, "Miss")
-		session.dirty = true
-	end
-end
-
 -- Leaving the camp. The camp keeps players inside (see step) unless they go out
 -- through the entrance; abandoning a brew in progress asks first.
 local function beginLeave(session: Session)
@@ -809,6 +1065,7 @@ local function beginLeave(session: Session)
 		session.potionReady = false
 		session.finished = nil
 		session.stirSpeed:clear()
+		clearInfusion(session)
 	end
 	toArena(session)
 	returnCarry(session)
@@ -836,7 +1093,8 @@ local STATION_PROMPTS: { { key: StationKey, object: string, action: string } } =
 	{ key = "sand", object = "Sand pile", action = "Scoop sand" },
 	{ key = "cupboard", object = "Cupboard", action = "Open" },
 	{ key = "chop", object = "Chopping board", action = "Chop" },
-	{ key = "grind", object = "Mortar", action = "Grind" },
+	{ key = "grind", object = "Mortar", action = "Crush" },
+	{ key = "infuse", object = "Steeping jar", action = "Steep / Pull" },
 	{ key = "bin", object = "Bin", action = "Drop item" },
 	{ key = "exit", object = "Camp entrance", action = "Leave camp" },
 }
@@ -857,6 +1115,8 @@ local function onStation(session: Session, key: StationKey)
 		interactPrep(session, "chop")
 	elseif key == "grind" then
 		interactPrep(session, "grind")
+	elseif key == "infuse" then
+		interactInfuse(session)
 	elseif key == "bin" then
 		interactBin(session)
 	elseif key == "exit" then
@@ -942,6 +1202,7 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		if not recipe or (brew and (not brew.complete or session.potionReady)) then
 			return
 		end
+		clearInfusion(session)
 		returnCarry(session)
 		-- Ingredients are real stock now: the whole recipe must be in the
 		-- cupboard before starting (only this brew takes from it, so it cannot
@@ -996,8 +1257,17 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		if not Ingredients.byId[arg] then
 			return
 		end
-		if arg ~= step.ingredientId or brew.added then
+		local early = earlyInfuseStep(brew)
+		local earlyOk = early ~= nil
+			and arg == early.ingredientId
+			and session.infusion == nil
+			and not (step.prep == "infuse" and not brew.added)
+		if (arg ~= step.ingredientId or brew.added) and not earlyOk then
 			say(session, "Follow the unlocked recipe card")
+			return
+		end
+		if session.infusion and session.infusion.ingredientId == arg then
+			say(session, `{ingredientName(arg)} is already steeping in the jar`)
 			return
 		end
 		if not InventoryService.take(player, arg) then
@@ -1011,9 +1281,13 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		session.dirty = true
 	elseif verb == "chop" then
 		if session.mode == "prep" and session.station == "chop" and near(session, "chop") then
-			chopTap(session)
+			chopTap(session, arg)
 		end
-	elseif verb == "stir" or verb == "grind" then
+	elseif verb == "crush" then
+		if session.mode == "prep" and session.station == "grind" and near(session, "grind") then
+			crushReport(session, arg)
+		end
+	elseif verb == "stir" then
 		if not isStrokeCount(arg) then
 			return
 		end
@@ -1029,13 +1303,9 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		then
 			return
 		end
-		if verb == "stir" then
-			local brew = session.brew
-			if session.mode == "stir" and brew and near(session, "cauldron") then
-				session.stirSpeed:add(os.clock(), strokes)
-			end
-		elseif session.mode == "prep" and session.station == "grind" and near(session, "grind") then
-			addPrepWork(session, "grind", strokes)
+		local brew = session.brew
+		if session.mode == "stir" and brew and near(session, "cauldron") then
+			session.stirSpeed:add(os.clock(), strokes)
 		end
 	end
 end
@@ -1100,8 +1370,15 @@ local function onCampClaimed(camp: Camp)
 		lastSent = 0,
 		stirSpeed = StirSpeed.new(Config.Brewing.StirSpeedWindow, Config.Brewing.StrokesPerTurn),
 		chopStart = 0,
-		chopLockUntil = 0,
-		chopCycle = -1,
+		chopPattern = "steady",
+		chopTimes = {},
+		chopResults = {},
+		crushPattern = "spiral",
+		crushStart = 0,
+		crushDone = 0,
+		crushWeighted = 0,
+		infusion = nil,
+		lastPrepGrade = nil,
 		confirmLeave = false,
 		leaveUntil = 0,
 		lastInside = nil,
@@ -1180,6 +1457,9 @@ local function step(session: Session, dt: number)
 			toArena(session)
 			refreshCarryVisual(session)
 		end
+		if session.mode == "prep" and session.station == "chop" then
+			expireChopNotes(session)
+		end
 		if session.cupboardOpen and not near(session, "cupboard") then
 			session.cupboardOpen = false
 			session.dirty = true
@@ -1210,6 +1490,9 @@ local function step(session: Session, dt: number)
 				stars = stars,
 				seconds = math.floor(brew.totalTime + 0.5),
 				parSeconds = brew.recipe.parSeconds,
+				prepGrade = if #brew.prepScores > 0
+					then PrepRules.scoreGrade(BrewRules.prepScore(brew))
+					else nil,
 			}
 			session.potionReady = true
 			toArena(session)

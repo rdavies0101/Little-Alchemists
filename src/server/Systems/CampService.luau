@@ -19,6 +19,7 @@ export type Markers = {
 	cupboard: BasePart,
 	chop: BasePart,
 	grind: BasePart,
+	infuse: BasePart,
 	bin: BasePart,
 	exit: BasePart,
 }
@@ -295,6 +296,87 @@ local function buildSandPile(model: Model, offset: Vector3, scale: number): Base
 	return marker
 end
 
+-- The steeping jar for infusing: a glass jar on a small stool. Its "Liquid"
+-- part is recoloured by BrewingService while something steeps.
+local function buildInfuser(model: Model, offset: Vector3, scale: number): BasePart
+	local equipment = model:FindFirstChild("Equipment")
+	assert(equipment, "camp template is missing Equipment")
+	local jar = Instance.new("Model")
+	jar.Name = "SteepingJar"
+	local base = Vector3.new(offset.X * scale, offset.Y, offset.Z * scale)
+
+	local function cylinder(
+		name: string,
+		height: number,
+		diameter: number,
+		y: number,
+		color: Color3,
+		material: Enum.Material,
+		transparency: number,
+		collide: boolean
+	)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Shape = Enum.PartType.Cylinder
+		p.Size = Vector3.new(height, diameter, diameter)
+		p.CFrame = CFrame.new(base + Vector3.new(0, y, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+		p.Color = color
+		p.Material = material
+		p.Transparency = transparency
+		p.Anchored = true
+		p.CanCollide = collide
+		p.CanTouch = false
+		p.CanQuery = true
+		p.Parent = jar
+		return p
+	end
+	local wood = Color3.fromRGB(110, 76, 48)
+	cylinder("Stool", 2.2, 2.8, 1.1, wood, Enum.Material.WoodPlanks, 0, true)
+	cylinder("Glass", 2.6, 2.2, 3.5, Color3.fromRGB(210, 236, 240), Enum.Material.Glass, 0.6, false)
+	cylinder(
+		"Liquid",
+		2,
+		2,
+		3.25,
+		Color3.fromRGB(196, 224, 232),
+		Enum.Material.SmoothPlastic,
+		0.55,
+		false
+	)
+	cylinder("Lid", 0.3, 1.6, 4.95, wood, Enum.Material.Wood, 0, false)
+
+	local marker = Instance.new("Part")
+	marker.Name = "Interact"
+	marker.Size = Vector3.new(0.45, 0.45, 0.45)
+	marker.Position = base + Vector3.new(0, 2.4, 0)
+	marker.Transparency = 1
+	marker.Anchored = true
+	marker.CanCollide = false
+	marker.CanTouch = false
+	marker.CanQuery = false
+	marker.Parent = jar
+
+	local tag = Instance.new("BillboardGui")
+	tag.Name = "Label"
+	tag.Size = UDim2.fromOffset(110, 26)
+	tag.StudsOffset = Vector3.new(0, 3.4, 0)
+	tag.MaxDistance = 70
+	tag.Adornee = marker
+	tag.Parent = jar
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Font = Enum.Font.FredokaOne
+	text.TextSize = 20
+	text.Text = "Steeping jar"
+	text.TextColor3 = Color3.fromRGB(255, 248, 232)
+	text.TextStrokeTransparency = 0.3
+	text.Parent = tag
+
+	jar.Parent = equipment
+	return marker
+end
+
 function CampService.onClaimed(listener: (Camp) -> ())
 	table.insert(claimedListeners, listener)
 	for _, camp in campsBySlot do
@@ -360,6 +442,7 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 	local binMarker = buildBin(model, Config.Camps.BinOffset, Config.Camps.ArenaScale)
 	local sandMarker = buildSandPile(model, Config.Camps.SandOffset, Config.Camps.ArenaScale)
 	local exitMarker = buildExit(model, Config.Camps.ArenaScale)
+	local infuseMarker = buildInfuser(model, Config.Camps.InfuserOffset, Config.Camps.ArenaScale)
 	model:PivotTo(cframe)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
@@ -380,6 +463,7 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 			cupboard = findPart(model, { "Equipment", "HerbCupboard", "Interact" }),
 			chop = findPart(model, { "Equipment", "ChoppingStation", "Interact" }),
 			grind = findPart(model, { "Equipment", "GrindingStation", "Interact" }),
+			infuse = infuseMarker,
 			bin = binMarker,
 			sand = sandMarker,
 			exit = exitMarker,

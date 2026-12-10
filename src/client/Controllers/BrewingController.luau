@@ -18,6 +18,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 
 local BrewHUD = require(script.Parent.Parent.Brewing.BrewHUD)
 local CameraRig = require(script.Parent.Parent.Brewing.CameraRig)
+local CrushPad = require(script.Parent.Parent.Brewing.CrushPad)
 local DebugState = require(script.Parent.Parent.Brewing.DebugState)
 local StirMethods = require(script.Parent.Parent.Brewing.StirMethods)
 local CampEffectsController = require(script.Parent.CampEffectsController)
@@ -44,16 +45,28 @@ local localSpeed = StirSpeed.new(Config.Brewing.StirSpeedWindow, Config.Brewing.
 
 -- Strokes are batched and flushed a few times a second instead of one remote
 -- call per stroke.
-local pendingStrokes = { stir = 0, grind = 0 }
+local pendingStrokes = { stir = 0 }
 local lastFlush = 0
 
 local function fire(verb: Types.BrewVerb, arg: any?)
-	if (verb == "stir" or verb == "grind") and typeof(arg) == "number" then
+	if verb == "stir" and typeof(arg) == "number" then
 		DebugState.recordStrokes(arg)
 	elseif verb == "chop" then
 		DebugState.chopsSent += 1
 	end
 	actionRemote:FireServer(verb, arg)
+end
+
+-- A chop tap: stamped with the synced server time the finger landed, so the
+-- server can grade it without network lag; the lane grades it locally at once.
+local function chop()
+	local snap = last
+	if not snap or snap.mode ~= "prep" or snap.station ~= "chop" then
+		return
+	end
+	local now = Workspace:GetServerTimeNow()
+	hud:chopTap(now)
+	fire("chop", now)
 end
 
 -- Movement lock while stirring/preparing (PlayerModule controls).
@@ -92,7 +105,7 @@ local function stopCurrentGesture()
 	DebugState.gesture = "-"
 end
 
--- Start the chosen stir method for stirring, or for grinding at the mortar.
+-- Start the chosen stir method for stirring, or the crush pad at the mortar.
 local function syncGesture(snap: Types.BrewSnapshot?)
 	local camp = activeCamp
 	local verb: Types.BrewVerb? = nil
@@ -100,17 +113,33 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 		if snap.mode == "stir" then
 			verb = "stir"
 		elseif snap.mode == "prep" and snap.station == "grind" then
-			verb = "grind"
+			verb = "crush"
 		end
+	end
+	if verb == "crush" and snap then
+		local key = `crush:{snap.crushPattern}`
+		if key == gestureKey then
+			return
+		end
+		stopCurrentGesture()
+		stopGesture = CrushPad.start(
+			hud.gestureLayer,
+			hud.scales,
+			snap.crushPattern,
+			function(report: CrushPad.Report)
+				fire("crush", report)
+			end
+		)
+		gestureKey = key
+		DebugState.gesture = key
+		return
 	end
 	local pattern: Types.StirPattern = if snap
 			and snap.recipe
 			and verb == "stir"
 		then snap.recipe.stirPattern
 		else "circle"
-	local method = if verb == "grind"
-		then StirMethods.forGrind(currentMethodId())
-		else StirMethods.forPattern(currentMethodId(), pattern)
+	local method = StirMethods.forPattern(currentMethodId(), pattern)
 	local key = if verb and method then `{verb}:{method.id}:{pattern}` else ""
 	if key == gestureKey then
 		return
@@ -131,8 +160,6 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 			if strokeVerb == "stir" then
 				pendingStrokes.stir += count
 				localSpeed:add(os.clock(), count)
-			else
-				pendingStrokes.grind += count
 			end
 		end,
 		onSpin = function(delta: number)
@@ -163,6 +190,7 @@ local STATION_MODELS: { [string]: string } = {
 	cupboard = "HerbCupboard",
 	chop = "ChoppingStation",
 	grind = "GrindingStation",
+	infuse = "SteepingJar",
 	bin = "Bin",
 }
 local glow: Highlight? = nil
@@ -341,9 +369,7 @@ function BrewingController.start()
 		onBack = function()
 			fire("back")
 		end,
-		onChop = function()
-			fire("chop")
-		end,
+		onChop = chop,
 		onLeave = function()
 			fire("leaveCamp")
 		end,
@@ -387,9 +413,7 @@ function BrewingController.start()
 				end
 			end
 			flush("stir", pendingStrokes.stir)
-			flush("grind", pendingStrokes.grind)
 			pendingStrokes.stir = 0
-			pendingStrokes.grind = 0
 		end
 		local snap = last
 		if not snap or not snap.active or not snap.recipe then
@@ -413,7 +437,7 @@ function BrewingController.start()
 			and snap.mode == "prep"
 			and snap.station == "chop"
 		then
-			fire("chop")
+			chop()
 		end
 	end)
 

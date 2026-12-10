@@ -28,7 +28,16 @@ local CampService = require(script.Parent.CampService)
 local Network = require(script.Parent.Network)
 
 type Camp = CampService.Camp
-type StationKey = "cauldron" | "wood" | "sand" | "cupboard" | "chop" | "grind" | "bin" | "exit"
+type StationKey =
+	"cauldron"
+	| "wood"
+	| "sand"
+	| "cupboard"
+	| "chop"
+	| "grind"
+	| "infuse"
+	| "bin"
+	| "exit"
 
 type Bot = {
 	index: number,
@@ -342,7 +351,13 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 				return false
 			end
 			bot.mode = "prep"
-			task.wait(if step.prep == "chop" then CFG.ChopSeconds else CFG.GrindSeconds)
+			-- Bots steep in place (they don't juggle the jar like players can).
+			task.wait(
+				if step.prep == "chop"
+					then CFG.ChopSeconds
+					elseif step.prep == "grind" then CFG.GrindSeconds
+					else Config.Prep.InfuseSeconds * 0.85
+			)
 			bot.mode = "arena"
 			cue(bot, "Prepared")
 		end
@@ -353,7 +368,7 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 			fetchLog(bot, "split")
 		end
 		setHeld(bot, nil)
-		if BrewRules.add(brew, step.ingredientId, true) then
+		if BrewRules.add(brew, step.ingredientId, true, Config.Prep.BotScore) then
 			cue(bot, "Add")
 		end
 		-- Stir until this card is done, tending the fire between turns.
