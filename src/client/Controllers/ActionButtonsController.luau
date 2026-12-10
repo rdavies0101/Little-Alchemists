@@ -47,6 +47,7 @@ local ICONS: { [string]: string } = {
 	Brew_cupboard = "🌿",
 	Brew_chop = "🔪",
 	Brew_grind = "🥣",
+	Brew_infuse = "🫙",
 	Brew_bin = "🗑️",
 	Brew_exit = "🚪",
 	Take = "🧴",

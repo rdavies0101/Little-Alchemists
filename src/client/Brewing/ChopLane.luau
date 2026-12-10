@@ -1,0 +1,337 @@
+--!strict
+-- Chopping rhythm lane. Notes slide along a straight lane from the right to the
+-- blade on the left; tap (the lane, the Chop button or Space) as each one
+-- crosses the blade. The note times come from the shared PrepRules pattern and
+-- the server's chop start, so this draws exactly what the server grades. Taps
+-- are graded here too, only for instant feedback: the server's grades (in the
+-- snapshot) replace the local ones as they arrive.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
+
+local WIDTH, HEIGHT = 440, 96
+local TRACK_Y, TRACK_H = 30, 62
+local BLADE_X = 70
+local NOTE = 40
+local FAR_X = WIDTH - NOTE / 2 - 6
+
+local COLORS = {
+	track = Color3.fromRGB(37, 29, 36),
+	gold = Color3.fromRGB(200, 155, 83),
+	cream = Color3.fromRGB(251, 231, 192),
+	white = Color3.fromRGB(255, 248, 232),
+	perfect = Color3.fromRGB(255, 214, 92),
+	great = Color3.fromRGB(143, 196, 94),
+	good = Color3.fromRGB(110, 170, 230),
+	miss = Color3.fromRGB(235, 96, 80),
+}
+
+local function round(parent: GuiObject, radius: number)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = parent
+end
+
+local ChopLane = {}
+ChopLane.__index = ChopLane
+
+type Fields = {
+	root: Frame,
+	track: TextButton,
+	notes: { Frame },
+	popup: TextLabel,
+	popupScale: UIScale,
+	counter: TextLabel,
+	ready: TextLabel,
+	start: number,
+	pattern: string,
+	times: { number },
+	server: { string },
+	localResults: { string },
+	connection: RBXScriptConnection?,
+}
+export type ChopLane = typeof(setmetatable({} :: Fields, ChopLane))
+
+-- parent: the HUD ScreenGui; scales: the HUD's scale list (so the lane grows
+-- with the rest of the HUD); onTap: send a chop to the server.
+function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): ChopLane
+	local root = Instance.new("Frame")
+	root.Name = "ChopLane"
+	root.AnchorPoint = Vector2.new(0.5, 1)
+	root.Position = UDim2.new(0.5, 0, 1, -80)
+	root.Size = UDim2.fromOffset(WIDTH, HEIGHT)
+	root.BackgroundTransparency = 1
+	root.Visible = false
+	root.Parent = parent
+	local scale = Instance.new("UIScale")
+	scale.Parent = root
+	table.insert(scales, scale)
+
+	-- The whole lane is a tap target (big for thumbs), as is the Chop button.
+	local track = Instance.new("TextButton")
+	track.Name = "Track"
+	track.Text = ""
+	track.AutoButtonColor = false
+	track.Position = UDim2.fromOffset(0, TRACK_Y)
+	track.Size = UDim2.fromOffset(WIDTH, TRACK_H)
+	track.BackgroundColor3 = COLORS.track
+	track.BackgroundTransparency = 0.1
+	track.BorderSizePixel = 0
+	track.Parent = root
+	round(track, 14)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = COLORS.gold
+	stroke.Thickness = 2
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = track
+
+	-- The straight line the notes travel along.
+	local rail = Instance.new("Frame")
+	rail.Name = "Rail"
+	rail.AnchorPoint = Vector2.new(0, 0.5)
+	rail.Position = UDim2.new(0, BLADE_X, 0.5, 0)
+	rail.Size = UDim2.new(1, -BLADE_X - 10, 0, 4)
+	rail.BackgroundColor3 = COLORS.cream
+	rail.BackgroundTransparency = 0.7
+	rail.BorderSizePixel = 0
+	rail.Parent = track
+
+	-- The blade: hit zone ring plus a bright line.
+	local zone = Instance.new("Frame")
+	zone.Name = "HitZone"
+	zone.AnchorPoint = Vector2.new(0.5, 0.5)
+	zone.Position = UDim2.new(0, BLADE_X, 0.5, 0)
+	zone.Size = UDim2.fromOffset(NOTE + 12, NOTE + 12)
+	zone.BackgroundTransparency = 1
+	zone.Parent = track
+	round(zone, (NOTE + 12) // 2)
+	local zoneStroke = Instance.new("UIStroke")
+	zoneStroke.Color = COLORS.perfect
+	zoneStroke.Thickness = 3
+	zoneStroke.Parent = zone
+	local blade = Instance.new("Frame")
+	blade.Name = "Blade"
+	blade.AnchorPoint = Vector2.new(0.5, 0.5)
+	blade.Position = UDim2.new(0, BLADE_X, 0.5, 0)
+	blade.Size = UDim2.fromOffset(5, TRACK_H + 14)
+	blade.BackgroundColor3 = COLORS.white
+	blade.BorderSizePixel = 0
+	blade.ZIndex = 3
+	blade.Parent = track
+	round(blade, 2)
+
+	local popup = Instance.new("TextLabel")
+	popup.Name = "Grade"
+	popup.AnchorPoint = Vector2.new(0.5, 1)
+	popup.Position = UDim2.fromOffset(BLADE_X + 30, TRACK_Y)
+	popup.Size = UDim2.fromOffset(160, 30)
+	popup.BackgroundTransparency = 1
+	popup.Font = Enum.Font.FredokaOne
+	popup.TextSize = 26
+	popup.TextColor3 = COLORS.perfect
+	popup.TextStrokeTransparency = 0.2
+	popup.TextTransparency = 1
+	popup.TextStrokeColor3 = Color3.new(0, 0, 0)
+	popup.Text = ""
+	popup.Parent = root
+	local popupScale = Instance.new("UIScale")
+	popupScale.Parent = popup
+
+	local counter = Instance.new("TextLabel")
+	counter.Name = "Counter"
+	counter.AnchorPoint = Vector2.new(1, 1)
+	counter.Position = UDim2.fromOffset(WIDTH - 6, TRACK_Y - 2)
+	counter.Size = UDim2.fromOffset(160, 24)
+	counter.BackgroundTransparency = 1
+	counter.Font = Enum.Font.FredokaOne
+	counter.TextSize = 18
+	counter.TextXAlignment = Enum.TextXAlignment.Right
+	counter.TextColor3 = COLORS.white
+	counter.TextStrokeTransparency = 0.3
+	counter.Text = ""
+	counter.Parent = root
+
+	local ready = Instance.new("TextLabel")
+	ready.Name = "Ready"
+	ready.Size = UDim2.fromScale(1, 1)
+	ready.BackgroundTransparency = 1
+	ready.Font = Enum.Font.FredokaOne
+	ready.TextSize = 22
+	ready.TextColor3 = COLORS.white
+	ready.TextStrokeTransparency = 0.3
+	ready.Text = "Ready..."
+	ready.ZIndex = 4
+	ready.Parent = track
+
+	local self = setmetatable({
+		root = root,
+		track = track,
+		notes = {},
+		popup = popup,
+		popupScale = popupScale,
+		counter = counter,
+		ready = ready,
+		start = 0,
+		pattern = "",
+		times = {},
+		server = {},
+		localResults = {},
+		connection = nil,
+	}, ChopLane)
+
+	-- Fire on press, not release: a rhythm tap must land when the finger lands.
+	track.InputBegan:Connect(function(input: InputObject)
+		if
+			input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+		then
+			onTap()
+		end
+	end)
+	return self
+end
+
+-- The grade to draw for note i: the server's once it has one, else ours.
+function ChopLane._result(self: ChopLane, i: number): string
+	local server = self.server[i]
+	if server and server ~= "" then
+		return server
+	end
+	return self.localResults[i] or ""
+end
+
+function ChopLane._flash(self: ChopLane, grade: string)
+	self.popup.Text = PrepRules.GRADE_LABEL[grade] or grade
+	self.popup.TextColor3 = (COLORS :: any)[grade] or COLORS.white
+	self.popup.TextTransparency = 0
+	self.popup.TextStrokeTransparency = 0.2
+	self.popupScale.Scale = 1.35
+	TweenService:Create(
+		self.popupScale,
+		TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Scale = 1 }
+	):Play()
+	TweenService:Create(
+		self.popup,
+		TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.35),
+		{ TextTransparency = 1, TextStrokeTransparency = 1 }
+	):Play()
+end
+
+-- Show (or keep showing) the lane for a chop that started at server time
+-- `start`. `results` is the server's grade per note ("" = not played yet).
+function ChopLane.show(self: ChopLane, start: number, pattern: string, results: { string })
+	if start ~= self.start or pattern ~= self.pattern then
+		self.start = start
+		self.pattern = pattern
+		self.times = PrepRules.chopNoteTimes(pattern)
+		self.localResults = table.create(#self.times, "")
+		for _, note in self.notes do
+			note:Destroy()
+		end
+		self.notes = {}
+		for i = 1, #self.times do
+			local note = Instance.new("Frame")
+			note.Name = `Note{i}`
+			note.AnchorPoint = Vector2.new(0.5, 0.5)
+			note.Size = UDim2.fromOffset(NOTE, NOTE)
+			note.BackgroundColor3 = COLORS.cream
+			note.BorderSizePixel = 0
+			note.Visible = false
+			note.ZIndex = 2
+			note.Parent = self.track
+			round(note, NOTE // 2)
+			local ring = Instance.new("UIStroke")
+			ring.Color = COLORS.gold
+			ring.Thickness = 3
+			ring.Parent = note
+			self.notes[i] = note
+		end
+	end
+	-- Flash grades the server decided that we had not predicted (e.g. a note
+	-- that slid past untapped).
+	for i, grade in results do
+		if grade ~= "" and (self.server[i] or "") == "" and self.localResults[i] == "" then
+			self:_flash(grade)
+		end
+	end
+	self.server = table.clone(results)
+	if not self.root.Visible then
+		self.root.Visible = true
+		self.connection = RunService.RenderStepped:Connect(function()
+			self:_draw()
+		end)
+	end
+end
+
+function ChopLane.hide(self: ChopLane)
+	self.root.Visible = false
+	if self.connection then
+		self.connection:Disconnect()
+		self.connection = nil
+	end
+	self.start = 0
+	self.pattern = ""
+	self.server = {}
+end
+
+-- A tap at synced server time `now`: grade it locally for instant feedback.
+function ChopLane.tap(self: ChopLane, now: number)
+	if not self.root.Visible then
+		return
+	end
+	local t = now - self.start
+	local pending: { string } = {}
+	for i = 1, #self.times do
+		pending[i] = self:_result(i)
+	end
+	local index = PrepRules.chopTarget(self.times, pending, t)
+	if not index then
+		return
+	end
+	local grade = PrepRules.gradeChop(t - self.times[index]) or "miss"
+	self.localResults[index] = grade
+	self:_flash(grade)
+end
+
+function ChopLane._draw(self: ChopLane)
+	local t = Workspace:GetServerTimeNow() - self.start
+	local laneSeconds = Config.Prep.ChopLaneSeconds
+	local played, good = 0, 0
+	for i, note in self.notes do
+		local result = self:_result(i)
+		local ahead = self.times[i] - t -- seconds until it reaches the blade
+		if result ~= "" then
+			played += 1
+			if result ~= "miss" then
+				good += 1
+			end
+			note.Visible = false
+		elseif ahead > laneSeconds or ahead < -Config.Prep.ChopWindows.miss then
+			note.Visible = false
+		else
+			note.Visible = true
+			local x = BLADE_X + (FAR_X - BLADE_X) * (ahead / laneSeconds)
+			note.Position = UDim2.new(0, x, 0.5, 0)
+			-- Notes brighten as they near the blade.
+			note.BackgroundTransparency = math.clamp(ahead / laneSeconds, 0, 0.6)
+		end
+	end
+	self.ready.Visible = #self.times > 0 and t < self.times[1] - laneSeconds * 0.6
+	self.counter.Text = `{good} / {#self.times}`
+	if played == #self.times and played > 0 then
+		self.counter.Text = `{good} / {#self.times}  done`
+	end
+end
+
+function ChopLane.destroy(self: ChopLane)
+	self:hide()
+	self.root:Destroy()
+end
+
+return ChopLane

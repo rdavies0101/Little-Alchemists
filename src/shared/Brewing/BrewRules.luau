@@ -32,6 +32,7 @@ function BrewRules.new(recipe: Types.Recipe, tuning: BrewTuning): BrewState
 		complete = false,
 		totalTime = 0,
 		sand = 0,
+		prepScores = {},
 	}
 end
 
@@ -170,9 +171,20 @@ function BrewRules.canAdd(state: BrewState, ingredientId: string, prepared: bool
 	return true
 end
 
-function BrewRules.add(state: BrewState, ingredientId: string, prepared: boolean): boolean
+-- prepScore: 0-1 grade of the preparation (chop / crush / infuse); only
+-- recorded for steps that need preparing.
+function BrewRules.add(
+	state: BrewState,
+	ingredientId: string,
+	prepared: boolean,
+	prepScore: number?
+): boolean
 	if not BrewRules.canAdd(state, ingredientId, prepared) then
 		return false
+	end
+	local step = BrewRules.current(state)
+	if step and step.prep ~= nil then
+		table.insert(state.prepScores, math.clamp(prepScore or 1, 0, 1))
 	end
 	state.added = true
 	return true
@@ -246,10 +258,25 @@ function BrewRules.progress(state: BrewState): number
 	return ((state.stepIndex - 1) + stepFraction) / #state.recipe.steps
 end
 
+-- Average prep score of the ingredients added so far (1 with no prep steps).
+function BrewRules.prepScore(state: BrewState): number
+	if #state.prepScores == 0 then
+		return 1
+	end
+	local total = 0
+	for _, s in state.prepScores do
+		total += s
+	end
+	return total / #state.prepScores
+end
+
 -- Quality from finish time against the recipe's par: par or faster is 100,
--- slower scales down, never below the floor so slow brews stay usable.
+-- slower scales down, never below the floor so slow brews stay usable. Prep
+-- grades then scale it by up to PrepQualityWeight (perfect prep keeps it all).
 function BrewRules.quality(state: BrewState, tuning: BrewTuning): number
-	local raw = 100 * state.recipe.parSeconds / math.max(state.totalTime, 1)
+	local timeQuality = math.min(100, 100 * state.recipe.parSeconds / math.max(state.totalTime, 1))
+	local w = math.clamp(tuning.PrepQualityWeight, 0, 1)
+	local raw = timeQuality * (1 - w + w * BrewRules.prepScore(state))
 	return math.clamp(math.floor(raw + 0.5), tuning.MinQuality, 100)
 end
 

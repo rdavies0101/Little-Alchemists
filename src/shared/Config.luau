@@ -57,6 +57,8 @@ return table.freeze({
 		BinOffset = Vector3.new(8, 0, 9),
 		-- The sand pile for cooling the fire (see Config.Brewing Sand*).
 		SandOffset = Vector3.new(-6, 0, 6),
+		-- The steeping jar for infusing (in the old cupboard spot, right side).
+		InfuserOffset = Vector3.new(13, 0, 15),
 		-- Where an owner's character appears, in unscaled camp-local space.
 		SpawnOffset = Vector3.new(0, 3, 12),
 		-- Which way the owner faces on spawn: true = into the camp (away from the
@@ -164,7 +166,7 @@ return table.freeze({
 		BrewTimeScale = 1,
 		ParOverheadSeconds = 20, -- fire, fetching and adding the first ingredient
 		ParSlack = 1.3, -- allowance for speed/heat mistakes on top of brew time
-		ParPerPrepSeconds = 10, -- per chop/grind step
+		ParPerPrepSeconds = 10, -- per chop/grind/infuse step
 		-- Sand cools the fire slowly (the opposite of a bellows). Hold at the pile
 		-- to scoop, carry it to the cauldron, hold to pour. One shovel takes
 		-- SandCoolTotal heat off, spread over SandCoolTotal / SandCoolPerSecond
@@ -179,19 +181,13 @@ return table.freeze({
 		-- Dropping an ingredient in the bin returns it to stock (practice stock is
 		-- unlimited anyway). Set false once ingredients become a real cost.
 		BinRefundsIngredient = true,
-		-- Preparation: chop taps / grind strokes needed.
+		-- How much prep grades (chopping, crushing, infusing; see Config.Prep)
+		-- count towards quality: quality = time quality x (1 - w + w x prep score),
+		-- where prep score is the average of the brew's prep steps, 0-1. 0 turns
+		-- it off; a brew with no prep steps is unaffected.
+		PrepQualityWeight = 0.25,
 		-- Highlight the station a new player needs next.
 		StationGlow = true,
-		-- Chopping is a timing game: a marker sweeps up the bar every
-		-- ChopCycleSeconds; tap while it is inside ChopGreen (fractions of the bar)
-		-- to count. A tap outside it locks chopping for ChopMissDelay seconds.
-		-- One count per sweep. ChopForgiveSeconds absorbs network lag.
-		ChopActions = 6, -- good chops needed
-		ChopCycleSeconds = 1.2,
-		ChopGreen = { 0.58, 0.82 },
-		ChopMissDelay = 0.9,
-		ChopForgiveSeconds = 0.12,
-		GrindStrokes = 14, -- scrub sweeps at the mortar (a tap-pound counts as 2)
 		-- Quality bands for the result message (stars out of 3).
 		QualityBands = {
 			{ min = 90, label = "Excellent", stars = 3 },
@@ -199,6 +195,49 @@ return table.freeze({
 			{ min = 35, label = "Fair", stars = 1 },
 			{ min = 0, label = "Rough", stars = 1 },
 		},
+	}),
+
+	-- Preparation activities (shared/Brewing/PrepRules.luau). Each one ends in a
+	-- grade; the prepared ingredient carries its score (0-1) to the cauldron.
+	Prep = table.freeze({
+		-- Chopping: a rhythm lane. Notes slide along a straight lane to the blade
+		-- and you tap as each crosses it. Patterns are in PrepRules (per recipe
+		-- step: chopPattern). ChopLeadIn = seconds before the first note arrives;
+		-- ChopLaneSeconds = how long a note is visible on the lane.
+		ChopLeadIn = 1.6,
+		ChopLaneSeconds = 1.6,
+		-- Timing windows, seconds either side of the note. A tap within `miss`
+		-- but outside `good` uses the note up as a miss (stops button mashing);
+		-- further out, a tap is ignored.
+		ChopWindows = table.freeze({ perfect = 0.06, great = 0.11, good = 0.17, miss = 0.3 }),
+		-- Taps are timed by the tapping device's clock (synced server time), so
+		-- lag doesn't cost a perfect. The server accepts a tap up to this many
+		-- seconds old (larger = a laggy tap counts as made now).
+		ChopMaxTapLag = 0.35,
+		-- Crushing: hold and drag the pestle along a pattern (PrepRules; per
+		-- step: crushPattern). Speed doesn't matter, staying on the line does.
+		-- Sizes are in HUD design pixels (scaled with the HUD).
+		CrushPadSize = 250,
+		CrushOnLine = 14, -- within this of the line = full accuracy
+		CrushTolerance = 34, -- further than this = off the line (no progress)
+		CrushLookAhead = 46, -- how far along the line one drag can jump
+		-- Fastest the server accepts a whole pattern, seconds (caps progress).
+		CrushMinSeconds = 2.5,
+		-- Infusing: set and collect at the steeping jar. Drop the ingredient in,
+		-- go and do something else, come back and pull it. Grade by how far the
+		-- steep got (fraction of InfuseSeconds), first band whose upTo is above.
+		InfuseSeconds = 12,
+		InfuseBands = table.freeze({
+			table.freeze({ upTo = 0.5, grade = "weak" }),
+			table.freeze({ upTo = 0.72, grade = "good" }),
+			table.freeze({ upTo = 0.82, grade = "great" }),
+			table.freeze({ upTo = 0.92, grade = "perfect" }),
+			table.freeze({ upTo = 1.05, grade = "great" }),
+			table.freeze({ upTo = 1.25, grade = "good" }),
+			-- Beyond the last band: bitter (still usable, lowest grade).
+		}),
+		-- Prep score bots use (they don't play the minigames).
+		BotScore = 0.8,
 	}),
 
 	-- Finished potions. Each dose is one item carrying its own quality (25-100).

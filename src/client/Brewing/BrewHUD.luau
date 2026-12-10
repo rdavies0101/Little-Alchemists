@@ -3,7 +3,6 @@
 -- side) with large touch targets, then scaled up for tablets/desktop. Renders
 -- server snapshots only; every button just calls back into the controller.
 
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -11,7 +10,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Fuels = require(ReplicatedStorage.Shared.Brewing.Fuels)
 local Types = require(ReplicatedStorage.Shared.Types)
+local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
+
+local ChopLane = require(script.Parent.ChopLane)
+local InfuseGauge = require(script.Parent.InfuseGauge)
 
 export type Callbacks = {
 	onSelectRecipe: (recipeId: string) -> (),
@@ -350,12 +353,9 @@ type HudFields = {
 	dosesLabel: TextLabel,
 	gestureLayer: Frame,
 	prepBillboard: Frame,
-	chopBar: Frame,
-	chopZone: Frame,
-	chopMarker: Frame,
+	chopLane: ChopLane.ChopLane,
+	infuseGauge: InfuseGauge.InfuseGauge,
 	confirm: Frame,
-	chopStart: number,
-	chopLockUntil: number,
 	prepFill: Frame,
 	prepLabel: TextLabel,
 	connections: { RBXScriptConnection },
@@ -443,8 +443,18 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	local backButton =
 		button(actions, "Back", "Step back", UDim2.fromOffset(180, 56), callbacks.onBack)
 	backButton.LayoutOrder = 2
-	local chopButton = button(actions, "Chop", "Chop!", UDim2.fromOffset(200, 96), callbacks.onChop)
+	-- Chop fires on press (InputBegan), not on release: rhythm taps must land
+	-- when the finger lands.
+	local chopButton = button(actions, "Chop", "Chop!", UDim2.fromOffset(200, 96), function() end)
 	chopButton.TextSize = 32
+	chopButton.InputBegan:Connect(function(input: InputObject)
+		if
+			input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+		then
+			callbacks.onChop()
+		end
+	end)
 	chopButton.LayoutOrder = 3
 
 	-- Top-right: small stir style and camera view toggles, away from the thumb zone.
@@ -470,30 +480,10 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	-- (callbacks.onCycleView) but is hidden.
 	viewToggle.Visible = false
 
-	-- Chop timing bar, beside the Chop button: the marker sweeps up each cycle;
-	-- tap Chop while it is in the green zone.
-	local chopBar, chopBarScale = group(
-		gui,
-		"ChopBar",
-		Vector2.new(1, 1),
-		UDim2.new(1, -216, 1, -8),
-		UDim2.fromOffset(48, 176)
-	)
-	table.insert(scales, chopBarScale)
-	chopBar.Visible = false
-	local chopTrack = frame(chopBar, "Track", UDim2.fromOffset(40, 168), COLORS.plumDark, 0.05)
-	chopTrack.Position = UDim2.fromOffset(4, 4)
-	corner(chopTrack, 10)
-	stroke(chopTrack, COLORS.gold, 2)
-	local chopZone = frame(chopTrack, "Green", UDim2.fromScale(1, 0.24), COLORS.green, 0.35)
-	chopZone.AnchorPoint = Vector2.new(0, 1)
-	corner(chopZone, 6)
-	stroke(chopZone, COLORS.green, 2)
-	local chopMarker = frame(chopTrack, "Marker", UDim2.new(1, 8, 0, 6), COLORS.white)
-	chopMarker.AnchorPoint = Vector2.new(0.5, 0.5)
-	chopMarker.Position = UDim2.fromScale(0.5, 1)
-	corner(chopMarker, 3)
-
+	-- Chopping rhythm lane (bottom centre, above the prep progress bar).
+	local chopLane = ChopLane.new(gui, scales, callbacks.onChop)
+	-- Steeping gauge (left side, plus a billboard over the jar).
+	local infuseGauge = InfuseGauge.new(gui, scales, playerGui)
 	-- Leave-camp confirmation.
 	local confirm, confirmScale = group(
 		gui,
@@ -574,7 +564,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		"RecipeChoice",
 		Vector2.new(0.5, 0.5),
 		UDim2.fromScale(0.5, 0.5),
-		UDim2.fromOffset(400, 96 + 70 * #recipes)
+		UDim2.fromOffset(400, 92 + 58 * #recipes)
 	)
 	table.insert(scales, recipeScale)
 	recipePanel.BackgroundTransparency = 0.04
@@ -600,16 +590,16 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 			recipePanel,
 			recipe.id,
 			`{recipe.name}  ·  {stepsText}`,
-			UDim2.fromOffset(372, 60),
+			UDim2.fromOffset(372, 50),
 			function()
 				callbacks.onSelectRecipe(recipe.id)
 			end
 		)
-		b.Position = UDim2.fromOffset(14, 64 + (i - 1) * 70)
+		b.Position = UDim2.fromOffset(14, 62 + (i - 1) * 58)
 	end
 	local dosesLabel =
 		label(recipePanel, "Doses", "", UDim2.fromOffset(380, 22), 14, COLORS.cream, false)
-	dosesLabel.Position = UDim2.fromOffset(10, 64 + 70 * #recipes)
+	dosesLabel.Position = UDim2.fromOffset(10, 64 + 58 * #recipes)
 
 	-- Full-screen layer that stir methods draw into (guide ring, rhythm bar).
 	local gestureLayer = frame(gui, "Gesture", UDim2.fromScale(1, 1))
@@ -672,12 +662,9 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		dosesLabel = dosesLabel,
 		gestureLayer = gestureLayer,
 		prepBillboard = prepBillboard,
-		chopBar = chopBar,
-		chopZone = chopZone,
-		chopMarker = chopMarker,
+		chopLane = chopLane,
+		infuseGauge = infuseGauge,
 		confirm = confirm,
-		chopStart = 0,
-		chopLockUntil = 0,
 		prepFill = prepFill,
 		prepLabel = prepLabel,
 		connections = {},
@@ -688,7 +675,6 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	}, BrewHUD)
 
 	self:_watchViewport()
-	self:_watchChop()
 	return self
 end
 
@@ -723,27 +709,9 @@ function BrewHUD._watchViewport(self: BrewHUD)
 	bindCamera()
 end
 
--- Every frame: slide the chop marker up the bar on the server's clock and show
--- when a mistimed tap has locked chopping.
-function BrewHUD._watchChop(self: BrewHUD)
-	local green = Config.Brewing.ChopGreen
-	self.chopZone.Position = UDim2.fromScale(0, 1 - green[1])
-	self.chopZone.Size = UDim2.fromScale(1, green[2] - green[1])
-	table.insert(
-		self.connections,
-		RunService.RenderStepped:Connect(function()
-			if not self.chopBar.Visible then
-				return
-			end
-			local now = Workspace:GetServerTimeNow()
-			local phase = ((now - self.chopStart) / Config.Brewing.ChopCycleSeconds) % 1
-			self.chopMarker.Position = UDim2.fromScale(0.5, 1 - phase)
-			local locked = now < self.chopLockUntil
-			self.chopButton.Text = if locked then "Missed!" else "Chop!"
-			self.chopButton.BackgroundTransparency = if locked then 0.55 else 0
-			self.chopMarker.BackgroundColor3 = if locked then COLORS.warn else COLORS.white
-		end)
-	)
+-- A chop tap at synced server time `now`: instant local grade on the lane.
+function BrewHUD.chopTap(self: BrewHUD, now: number)
+	self.chopLane:tap(now)
 end
 
 function BrewHUD.setVisible(self: BrewHUD, visible: boolean)
@@ -751,6 +719,8 @@ function BrewHUD.setVisible(self: BrewHUD, visible: boolean)
 	self.topGui.Enabled = visible
 	if not visible then
 		self.prepBillboard.Visible = false
+		self.chopLane:hide()
+		self.infuseGauge:set(nil, 0, nil, false)
 	end
 end
 
@@ -864,7 +834,9 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	self.recipePanel.Visible = choosing
 	local result = snap.lastResult
 	self.resultLabel.Text = if result
-		then `Brewed {result.name} ×{result.doses}  ·  {QualityStars.text(result.quality)}  ·  {result.seconds}s (par {result.parSeconds}s)`
+		then `Brewed {result.name} ×{result.doses}  ·  {QualityStars.text(result.quality)}  ·  {result.seconds}s (par {result.parSeconds}s){if result.prepGrade
+			then `  ·  prep {PrepRules.GRADE_LABEL[result.prepGrade]}`
+			else ""}`
 		else "Practice ingredients are restocked for each brew"
 	self.dosesLabel.Text = `Potions brewed: {snap.totalDoses} doses`
 
@@ -916,9 +888,22 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	local inPrep = snap.mode == "prep"
 	self.actions.Visible = not trayOpen and not choosing
 	self.chopButton.Visible = inPrep and snap.station == "chop"
-	self.chopBar.Visible = inPrep and snap.station == "chop" and not trayOpen
-	self.chopStart = snap.chopStart
-	self.chopLockUntil = snap.chopLockUntil
+	if inPrep and snap.station == "chop" and not trayOpen then
+		self.chopLane:show(snap.chopStart, snap.chopPattern, snap.chopResults)
+	else
+		self.chopLane:hide()
+	end
+	-- Steeping jar gauge: on the HUD while walking about, over the jar always.
+	local camp = snap.camp
+	local equipment = camp and camp:FindFirstChild("Equipment")
+	local jar = equipment and equipment:FindFirstChild("SteepingJar")
+	local jarMarker = jar and jar:FindFirstChild("Interact")
+	self.infuseGauge:set(
+		snap.infusing,
+		snap.infuseStart,
+		if jarMarker and jarMarker:IsA("BasePart") then jarMarker else nil,
+		snap.mode == "arena" and not trayOpen and not choosing
+	)
 	self.confirm.Visible = snap.confirmLeave
 	self.backButton.Visible = snap.mode ~= "arena"
 	self.carryLabel.Text = if snap.carrying
@@ -931,7 +916,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 		self.prepBillboard.Visible = true
 		local percent = math.floor(math.clamp(snap.prepProgress, 0, 1) * 100 + 0.5)
 		self.prepLabel.Text =
-			`{if snap.station == "chop" then "Chopping" else "Grinding"}  {percent}%`
+			`{if snap.station == "chop" then "Chopping" else "Crushing"}  {percent}%`
 		TweenService:Create(
 			self.prepFill,
 			POP,
@@ -947,6 +932,8 @@ function BrewHUD.destroy(self: BrewHUD)
 	for _, connection in self.connections do
 		connection:Disconnect()
 	end
+	self.chopLane:destroy()
+	self.infuseGauge:destroy()
 	self.gui:Destroy()
 	self.topGui:Destroy()
 end

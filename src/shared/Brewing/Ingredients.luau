@@ -18,6 +18,13 @@ local list: { Types.Ingredient } = {
 		color = Color3.fromRGB(132, 81, 179),
 	},
 	{ id = "glowcap", name = "Glowcap", category = "Fungi", color = Color3.fromRGB(103, 176, 219) },
+	-- Steeped in the infusing jar (set and collect).
+	{
+		id = "frostmint",
+		name = "Frostmint",
+		category = "Herbs",
+		color = Color3.fromRGB(126, 214, 178),
+	},
 }
 
 local byId: { [string]: Types.Ingredient } = {}

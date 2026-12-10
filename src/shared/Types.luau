@@ -44,7 +44,10 @@ export type PotionSnapshot = {
 
 -- Brewing catalog ---------------------------------------------------------
 
-export type PrepKind = "chop" | "grind"
+-- chop = rhythm lane, grind = crushing along a pattern, infuse = steeping jar.
+export type PrepKind = "chop" | "grind" | "infuse"
+-- Grades from the prep activities (see shared/Brewing/PrepRules).
+export type PrepGrade = "perfect" | "great" | "good" | "miss" | "weak" | "bitter"
 -- How a step must be stirred. Only "circle" exists today; patterns such as
 -- "figure8" can be added later as new gesture recognisers (see StirMethods).
 export type StirPattern = "circle" | "figure8"
@@ -63,6 +66,8 @@ export type RecipeStep = {
 	heat: Range,
 	stir: Range, -- target stirring speed, turns per second
 	stirPattern: StirPattern?, -- nil = "circle"
+	chopPattern: string?, -- rhythm for "chop" steps (PrepRules), nil = "steady"
+	crushPattern: string?, -- path for "grind" steps (PrepRules), nil = "spiral"
 	duration: number, -- seconds fully in range to finish the step
 }
 
@@ -87,6 +92,7 @@ export type BrewTuning = {
 	SandCoolPerSecond: number,
 	MaxSandCharge: number,
 	OverheatLookahead: number,
+	PrepQualityWeight: number,
 }
 
 -- Fuel (logs) -------------------------------------------------------------
@@ -118,6 +124,7 @@ export type BrewState = {
 	complete: boolean,
 	totalTime: number, -- seconds since the recipe was chosen
 	sand: number, -- cooling still to be applied from shovelled sand
+	prepScores: { number }, -- 0-1 score of each prepared ingredient added
 }
 
 export type Mode = "arena" | "stir" | "prep"
@@ -169,6 +176,7 @@ export type BrewResult = {
 	stars: number,
 	seconds: number,
 	parSeconds: number,
+	prepGrade: PrepGrade?, -- overall prep grade (nil = no prep steps)
 }
 
 export type BrewSnapshot = {
@@ -188,8 +196,19 @@ export type BrewSnapshot = {
 	totalDoses: number, -- all-time doses brewed (saved)
 	lastResult: BrewResult?,
 	nextStation: string?, -- station key to highlight for new players
-	chopStart: number, -- server time the chop timing bar started
-	chopLockUntil: number, -- server time chopping unlocks after a mistimed tap
+	-- Chopping rhythm lane: notes reach the blade at chopStart + note times of
+	-- chopPattern (PrepRules.chopNoteTimes); chopResults has one grade per note
+	-- ("" = not played yet).
+	chopStart: number, -- server time
+	chopPattern: string,
+	chopResults: { string },
+	crushPattern: string, -- path drawn in the mortar while crushing
+	-- Steeping jar: what is in it and since when (server time). The gauge is
+	-- (now - infuseStart) / Config.Prep.InfuseSeconds.
+	infusing: string?, -- ingredient name, nil = jar empty
+	infuseStart: number,
+	infuseColor: Color3?,
+	prepGrade: PrepGrade?, -- grade of the ingredient in hand / last finished prep
 	confirmLeave: boolean, -- asking whether to leave the camp and abandon the brew
 }
 
@@ -205,7 +224,7 @@ export type BrewVerb =
 	| "back"
 	| "chop"
 	| "stir"
-	| "grind"
+	| "crush"
 	| "leaveCamp"
 	| "stayCamp"
 

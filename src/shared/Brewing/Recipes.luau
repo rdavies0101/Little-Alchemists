@@ -2,7 +2,8 @@
 -- Recipe catalog: 1-, 2- and 3-ingredient practice brews that step up in
 -- difficulty (more steps, a prep method, then narrower / shifted ranges).
 -- step(ingredient, prep, heat range 0-100, stir speed range in turns/second,
--- seconds of good brewing). A step may also set stirPattern later.
+-- seconds of good brewing, optional stir pattern, optional prep pattern: the
+-- chop rhythm or crush path from PrepRules).
 
 local Types = require(script.Parent.Parent.Types)
 local Config = require(script.Parent.Parent.Config)
@@ -15,7 +16,8 @@ local function step(
 	heat: Types.Range,
 	stir: Types.Range,
 	duration: number,
-	stirPattern: Types.StirPattern?
+	stirPattern: Types.StirPattern?,
+	prepPattern: string?
 ): Types.RecipeStep
 	return {
 		ingredientId = ingredientId,
@@ -24,6 +26,8 @@ local function step(
 		stir = stir,
 		duration = duration * TUNE.BrewTimeScale,
 		stirPattern = stirPattern,
+		chopPattern = if prep == "chop" then prepPattern else nil,
+		crushPattern = if prep == "grind" then prepPattern else nil,
 	}
 end
 
@@ -60,7 +64,7 @@ local rawList: { { id: string, name: string, batch: number, steps: { Types.Recip
 		batch = 3,
 		steps = {
 			step("sunbloom", nil, { 40, 70 }, { 0.6, 1.6 }, 5),
-			step("moonberry", "chop", { 38, 62 }, { 0.8, 1.8 }, 5),
+			step("moonberry", "chop", { 38, 62 }, { 0.8, 1.8 }, 5, nil, "steady"),
 		},
 	},
 	{
@@ -69,9 +73,21 @@ local rawList: { { id: string, name: string, batch: number, steps: { Types.Recip
 		batch = 3,
 		steps = {
 			step("sunbloom", nil, { 38, 64 }, { 0.6, 1.6 }, 5),
-			step("moonberry", "chop", { 34, 58 }, { 0.8, 1.8 }, 6),
+			step("moonberry", "chop", { 34, 58 }, { 0.8, 1.8 }, 6, nil, "swing"),
 			-- Figure of 8 is harder than circling, so the speed band is wider.
-			step("glowcap", "grind", { 30, 50 }, { 0.8, 1.8 }, 7, "figure8"),
+			step("glowcap", "grind", { 30, 50 }, { 0.8, 1.8 }, 7, "figure8", "spiral"),
+		},
+	},
+	-- Practice brew for infusing: start the frostmint steeping while the
+	-- sunbloom brews, then pull it at the right moment.
+	{
+		id = "frostmint_cordial",
+		name = "Frostmint Cordial",
+		batch = 3,
+		steps = {
+			step("sunbloom", nil, { 40, 68 }, { 0.6, 1.6 }, 6),
+			step("frostmint", "infuse", { 36, 60 }, { 0.7, 1.7 }, 5),
+			step("glowcap", "grind", { 34, 56 }, { 0.7, 1.7 }, 5, nil, "zigzag"),
 		},
 	},
 }
