@@ -242,15 +242,12 @@ local function send(player: Player)
 	refresh(state)
 	local views: { DeliveryTypes.LandmarkView } = {}
 	for _, landmark in landmarks do
-		table.insert(
-			views,
-			{
-				id = landmark.id,
-				name = landmark.name,
-				area = landmark.area,
-				position = landmark.position,
-			}
-		)
+		table.insert(views, {
+			id = landmark.id,
+			name = landmark.name,
+			area = landmark.area,
+			position = landmark.position,
+		})
 	end
 	local view: DeliveryTypes.DeliveryView = {
 		offers = state.offers,
