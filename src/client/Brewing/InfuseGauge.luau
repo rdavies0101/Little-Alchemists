@@ -193,7 +193,7 @@ function InfuseGauge.set(
 	local holder = self.holder
 	if not name then
 		if self.name ~= "" then
-			Feedback.play("steepCollect") -- pulled out of the jar
+			Feedback.play("SteepCollect") -- pulled out of the jar
 		end
 		self.name = ""
 		self.lastGrade = ""
@@ -211,7 +211,7 @@ function InfuseGauge.set(
 	end
 	self.billboard.Enabled = jar ~= nil
 	if self.name == "" then
-		Feedback.play("steepPour")
+		Feedback.play("SteepPour")
 	end
 	self.start = start
 	self.name = name
@@ -223,7 +223,7 @@ function InfuseGauge.set(
 			-- Ding as it reaches the best moment to pull it.
 			local grade = PrepRules.gradeInfuse(fraction)
 			if grade == "perfect" and self.lastGrade ~= "perfect" then
-				Feedback.play("steepReady")
+				Feedback.play("SteepReady")
 			end
 			self.lastGrade = grade
 		end)

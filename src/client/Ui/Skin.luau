@@ -143,10 +143,10 @@ function Skin.icon(parent: Instance, nameOrId: string, size: UDim2): ImageLabel?
 	return image
 end
 
--- A bar fill drawn with white art tinted by the frame's colour, so code that
--- recolours the fill keeps working.
-function Skin.tintedFill(fill: Frame)
-	local found = Skin.backdrop(fill, "Bar_Fill")
+-- White art tinted by the frame's own colour, so code that recolours the
+-- frame (bar fills, crush dots) keeps working. Default art: the progress fill.
+function Skin.tintedFill(fill: Frame, name: string?)
+	local found = Skin.backdrop(fill, name or "LA_Progress_Fill")
 	if not found then
 		return
 	end

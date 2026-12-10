@@ -120,7 +120,7 @@ function CrushPad.start(
 	edge.Color = COLORS.bowlEdge
 	edge.Thickness = 4
 	edge.Parent = root
-	Skin.backdrop(root, "Crush_Bowl")
+	Skin.backdrop(root, "LA_Crush_Mortar")
 
 	local dots: { { frame: Frame, s: number } } = {}
 	local count = math.max(2, math.floor(total / DOT_SPACING))
@@ -138,6 +138,7 @@ function CrushPad.start(
 		local c = Instance.new("UICorner")
 		c.CornerRadius = UDim.new(0.5, 0)
 		c.Parent = dot
+		Skin.tintedFill(dot, "LA_Crush_RibbonDot")
 		table.insert(dots, { frame = dot, s = s })
 	end
 	-- Finish flag at the end of the line.
@@ -151,6 +152,9 @@ function CrushPad.start(
 	local finishCorner = Instance.new("UICorner")
 	finishCorner.CornerRadius = UDim.new(0.5, 0)
 	finishCorner.Parent = finish
+	if Skin.backdrop(finish, "LA_Crush_FinishMarker") then
+		finish.Size = UDim2.fromOffset(26, 26)
+	end
 
 	local pestle = Instance.new("Frame")
 	pestle.Name = "Pestle"
@@ -168,7 +172,7 @@ function CrushPad.start(
 	pestleRing.Color = COLORS.bowlEdge
 	pestleRing.Thickness = 3
 	pestleRing.Parent = pestle
-	local pestleArt = Skin.backdrop(pestle, "Crush_Pestle")
+	local pestleArt = Skin.backdrop(pestle, "LA_Crush_Pestle")
 
 	local caption = Instance.new("TextLabel")
 	caption.AnchorPoint = Vector2.new(0.5, 0)
@@ -288,7 +292,7 @@ function CrushPad.start(
 
 	local lastReport = 0
 	local done = false
-	local grind = Feedback.loop("crushLoop")
+	local grind = Feedback.loop("CrushLoop")
 	local wasOff = false
 	local lastS = 0
 	table.insert(
@@ -315,7 +319,7 @@ function CrushPad.start(
 				0.9 + speed * 0.3
 			)
 			if slipping and not wasOff then
-				Feedback.play("crushOff")
+				Feedback.play("CrushOffPath")
 			end
 			wasOff = slipping
 			for _, dot in dots do
@@ -338,7 +342,7 @@ function CrushPad.start(
 				done = true
 				flush(true)
 				grind.set(0, 1)
-				Feedback.play("crushDone")
+				Feedback.play("CrushFinish")
 				return
 			end
 			local now = os.clock()

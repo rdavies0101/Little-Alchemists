@@ -154,7 +154,7 @@ local function button(
 	b.Activated:Connect(function()
 		if b.Active then
 			if not (style and style.silent) then
-				Feedback.play("button")
+				Feedback.play("UIButton")
 			end
 			onActivated()
 		end
@@ -214,7 +214,13 @@ local TOGGLE_H = 48 -- full thumb-size touch target
 local TOGGLES_W = 112 + 64 + 64 + 8
 local TRACK_W = 156
 
-local function meter(parent: Instance, title: string, accent: Color3, order: number): Meter
+local function meter(
+	parent: Instance,
+	title: string,
+	accent: Color3,
+	order: number,
+	iconKey: string
+): Meter
 	local f = frame(parent, title, UDim2.fromOffset(METER_W, 58), COLORS.plum, 0.08)
 	f.LayoutOrder = order
 	corner(f, 12)
@@ -222,6 +228,13 @@ local function meter(parent: Instance, title: string, accent: Color3, order: num
 	Skin.backdrop(f, "Panel_Leather")
 	local t = label(f, "Title", title, UDim2.fromOffset(100, 24), 17, accent, true)
 	t.Position = UDim2.fromOffset(10, 4)
+	-- Flame / swirl icon ahead of the title once uploaded.
+	local icon = Skin.icon(f, iconKey, UDim2.fromOffset(22, 22))
+	if icon then
+		icon.Position = UDim2.fromOffset(8, 5)
+		t.Position = UDim2.fromOffset(34, 4)
+		t.Text = string.split(title, " ")[1] -- "Stir speed" -> "Stir", room for status
+	end
 	t.TextXAlignment = Enum.TextXAlignment.Left
 	local status = label(f, "Status", "", UDim2.fromOffset(84, 24), 14, COLORS.white, true)
 	status.Position = UDim2.fromOffset(METER_W - 94, 4)
@@ -229,7 +242,7 @@ local function meter(parent: Instance, title: string, accent: Color3, order: num
 	local track = frame(f, "Track", UDim2.fromOffset(TRACK_W, 16), COLORS.plumDark)
 	track.Position = UDim2.fromOffset(10, 32)
 	corner(track, 6)
-	Skin.backdrop(track, "Bar_Track")
+	Skin.backdrop(track, "LA_Gauge_Track")
 	local zone = frame(track, "Target", UDim2.fromOffset(10, 16), COLORS.green, 0.55)
 	local zoneStroke = stroke(zone, COLORS.green, 2)
 	local fill = frame(track, "Fill", UDim2.fromOffset(0, 16), accent, 0.15)
@@ -474,7 +487,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	progress.Position = UDim2.fromOffset(6, 66)
 	corner(progress, 5)
 	stroke(progress, COLORS.gold, 1.5)
-	Skin.backdrop(progress, "Bar_Track")
+	Skin.backdrop(progress, "LA_Progress_Track")
 	local progressFill = frame(progress, "Fill", UDim2.fromScale(0, 1), COLORS.purple, 0)
 	corner(progressFill, 5)
 	Skin.tintedFill(progressFill)
@@ -494,8 +507,8 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	table.insert(scales, metersScale)
 	listLayout(meters, Enum.FillDirection.Vertical, 6).VerticalAlignment =
 		Enum.VerticalAlignment.Top
-	local heat = meter(meters, "Heat", COLORS.heat, 1)
-	local stir = meter(meters, "Stir speed", COLORS.stir, 2)
+	local heat = meter(meters, "Heat", COLORS.heat, 1, "LA_Gauge_Heat")
+	local stir = meter(meters, "Stir speed", COLORS.stir, 2, "LA_Gauge_Stir")
 
 	-- Bottom-right: big thumb-zone actions.
 	local actions, actionsScale = group(
@@ -746,7 +759,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	prepTrack.Position = UDim2.fromOffset(12, 32)
 	corner(prepTrack, 11)
 	stroke(prepTrack, COLORS.gold, 1.5)
-	Skin.backdrop(prepTrack, "Bar_Track")
+	Skin.backdrop(prepTrack, "LA_Progress_Track")
 	local prepFill = frame(prepTrack, "Fill", UDim2.fromScale(0, 1), COLORS.green, 0)
 	corner(prepFill, 11)
 	Skin.tintedFill(prepFill)
@@ -889,7 +902,7 @@ function BrewHUD._renderCards(self: BrewHUD, recipe: Types.RecipeView)
 				c.swatch.Visible = c.icon == nil
 			end
 			local skinState = if done
-				then "Card_Done"
+				then "LA_Card_Done"
 				elseif active then "Card_Selected"
 				else "Card_Default"
 			if not Skin.setState(c.frame, skinState) then
@@ -984,7 +997,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	-- A new result (not the one already showing when the HUD first drew).
 	if resultKey ~= self.lastResultKey then
 		if resultKey ~= "" and self.renderedOnce then
-			Feedback.play("potionDone")
+			Feedback.play("PotionReveal")
 		end
 		self.lastResultKey = resultKey
 	end
@@ -1007,7 +1020,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 		self:_renderCards(recipe)
 		-- An ingredient went in: plop.
 		if recipe.id == self.lastRecipeId and recipe.activeStep > self.lastActiveStep then
-			Feedback.play("ingredientPlop")
+			Feedback.play("IngredientPlop")
 		end
 		self.lastActiveStep = recipe.activeStep
 	end
@@ -1040,7 +1053,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 
 	-- Trays.
 	if cupboardOpen ~= self.lastCupboardOpen then
-		Feedback.play(if cupboardOpen then "panelOpen" else "panelClose")
+		Feedback.play(if cupboardOpen then "PanelOpen" else "PanelClose")
 		self.lastCupboardOpen = cupboardOpen
 	end
 	self.cupboard.Visible = cupboardOpen

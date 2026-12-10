@@ -95,7 +95,7 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 	stroke.Thickness = 2
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Parent = track
-	Skin.backdrop(track, "Chop_Board")
+	Skin.backdrop(track, "LA_Chop_Board")
 
 	-- The straight line the notes travel along.
 	local rail = Instance.new("Frame")
@@ -121,6 +121,9 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 	zoneStroke.Color = COLORS.perfect
 	zoneStroke.Thickness = 3
 	zoneStroke.Parent = zone
+	if Skin.backdrop(zone, "LA_Chop_HitGlow") then
+		zone.Size = UDim2.fromOffset(NOTE + 24, NOTE + 24)
+	end
 	local blade = Instance.new("Frame")
 	blade.Name = "Blade"
 	blade.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -131,7 +134,7 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 	blade.ZIndex = 3
 	blade.Parent = track
 	round(blade, 2)
-	local bladeArt = Skin.icon(track, "Chop_Blade", UDim2.fromOffset(44, TRACK_H + 24))
+	local bladeArt = Skin.icon(track, "LA_Chop_Cleaver", UDim2.fromOffset(44, TRACK_H + 24))
 	if bladeArt then
 		bladeArt.AnchorPoint = Vector2.new(0.5, 0.5)
 		bladeArt.Position = UDim2.new(0, BLADE_X, 0.5, 0)
@@ -232,21 +235,22 @@ function ChopLane._result(self: ChopLane, i: number): string
 end
 
 local GRADE_ART: { [string]: string } = {
-	perfect = "Grade_Perfect",
-	great = "Grade_Great",
-	good = "Grade_Good",
-	miss = "Grade_Miss",
+	perfect = "LA_Grade_Perfect",
+	great = "LA_Grade_Great",
+	good = "LA_Grade_Good",
+	miss = "LA_Grade_Miss",
 }
 
 function ChopLane._flash(self: ChopLane, grade: string)
 	-- Sound: each hit in a row pitches up a step, a miss resets it.
 	if grade == "miss" then
 		self.combo = 0
-		Feedback.play("chopMiss")
+		Feedback.play("ChopMiss")
 	else
 		self.combo += 1
 		local pitch = 1 + 0.05 * math.min(self.combo - 1, 8)
-		Feedback.play(if grade == "perfect" then "chopPerfect" else "chopHit", pitch)
+		local hit = `ChopHit{(self.combo - 1) % 3 + 1}` -- rotate the three thunks
+		Feedback.play(if grade == "perfect" then "ChopPerfect" else hit, pitch)
 	end
 
 	local art = UiArt.get(GRADE_ART[grade] or "")
@@ -306,7 +310,7 @@ function ChopLane.show(self: ChopLane, start: number, pattern: string, results: 
 			ring.Color = COLORS.gold
 			ring.Thickness = 3
 			ring.Parent = note
-			Skin.backdrop(note, "Chop_Note")
+			Skin.backdrop(note, "LA_Chop_NoteRound")
 			self.notes[i] = note
 		end
 	end
