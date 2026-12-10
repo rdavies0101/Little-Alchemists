@@ -52,6 +52,7 @@ local ICONS: { [string]: string } = {
 	Take = "🧴",
 	PutBack = "↩️",
 	Sell = "💰",
+	Upgrades = "⚒️",
 }
 -- Prompts that only ever appear on the small pill above the main button, so
 -- tapping the main button repeatedly keeps doing the main action (Take).

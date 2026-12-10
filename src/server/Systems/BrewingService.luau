@@ -21,6 +21,7 @@ local InventoryService = require(script.Parent.InventoryService)
 local Network = require(script.Parent.Network)
 local PotionService = require(script.Parent.PotionService)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
+local UpgradeService = require(script.Parent.UpgradeService)
 
 type Camp = CampService.Camp
 type StationKey = "cauldron" | "wood" | "sand" | "exit" | "cupboard" | "chop" | "grind" | "bin"
@@ -424,7 +425,7 @@ local function recipeView(brew: Types.BrewState): Types.RecipeView
 		heatRange = current.heat,
 		heatForecast = BrewRules.forecastHeat(brew, TUNING, Config.Brewing.OverheatLookahead),
 		sand = brew.sand,
-		stirRange = current.stir,
+		stirRange = BrewRules.stirRange(brew, current),
 		stirPattern = BrewRules.stirPattern(brew),
 		warning = BrewRules.warning(brew, TUNING),
 		complete = brew.complete,
@@ -732,7 +733,10 @@ local function addPrepWork(session: Session, kind: Types.PrepKind, amount: numbe
 	local needed = if kind == "chop"
 		then Config.Brewing.ChopActions
 		else Config.Brewing.GrindStrokes
-	session.prepProgress = math.min(1, session.prepProgress + amount / needed)
+	-- Swift Spoon upgrade: each chop / grind stroke counts for more.
+	local brew = session.brew
+	local rate = if brew and brew.progressRate then brew.progressRate else 1
+	session.prepProgress = math.min(1, session.prepProgress + amount * rate / needed)
 	updatePrepVisual(session)
 	cue(session, if kind == "chop" then "Chop" else "Grind")
 	if session.prepProgress >= 1 - 1e-6 then
@@ -940,7 +944,11 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		end
 		InventoryService.practiceRestock(player)
 		returnCarry(session)
-		session.brew = BrewRules.new(recipe, TUNING)
+		local newBrew = BrewRules.new(recipe, TUNING)
+		-- Upgrade effects are fixed for the whole brew when it starts.
+		newBrew.progressRate = UpgradeService.getEffect(player, "brewSpeed")
+		newBrew.stirLeeway = UpgradeService.getEffect(player, "stirLeeway")
+		session.brew = newBrew
 		session.lastResult = nil
 		session.message = nil
 		session.dirty = true

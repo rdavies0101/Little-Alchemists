@@ -3,6 +3,8 @@
 -- and the server never trusts a client-reported value from this file.
 -- All brewing numbers are playtest starting points, not final balance.
 
+local Types = require(script.Parent.Types)
+
 return table.freeze({
 	AUTOSAVE_INTERVAL = 60,
 
@@ -264,13 +266,73 @@ return table.freeze({
 			OuterRingRadius = 152,
 			OuterRingCount = 12,
 			InnerRingRadius = 38,
-			InnerRingAngles = { 90, 210, 330 },
+			InnerRingAngles = { 210, 330 }, -- 90 is the upgrade station
 		}),
 	}),
 
 	Satchel = table.freeze({
-		-- Potions a player can carry at once (the pickup limit at dispensers).
+		-- Potions a player can carry at once (the pickup limit at dispensers),
+		-- before the Bigger Satchel upgrade (Config.Upgrades).
 		Capacity = 6,
+	}),
+
+	-- Upgrades bought with gold at the hub's upgrade station: the first gold
+	-- sinks. Each upgrade raises one EFFECT per level; gameplay reads effects,
+	-- not levels, so later sources (skill trees, guild upgrades) can feed the
+	-- same effects. Every number here is a playtest starting point. A brew of
+	-- 3 doses sells for roughly 30-180 gold, so level 1 of each is a few brews.
+	-- Upgrades are gold-only and never sold for Robux (fair play).
+	Upgrades = table.freeze({
+		-- The station on the walk round the hub tower, between the camp entrances
+		-- at 60 and 120 degrees (radius 38, angle 90; dispensers are at radius 38 too).
+		Station = table.freeze({
+			Offset = Vector3.new(38, 0, 0),
+			InteractRange = 9, -- studs, horizontal; prompt and purchases
+		}),
+		-- Purchase attempts per player (per second, burst).
+		BuyRate = 2,
+		BuyBurst = 3,
+		-- Effects and how upgrades feeding the same one combine.
+		Effects = table.freeze({
+			-- Multiplies brewing progress while stirring and every chop/grind.
+			brewSpeed = table.freeze({ base = 1, combine = "multiply" }),
+			-- Extra satchel slots on top of Config.Satchel.Capacity.
+			satchelBonus = table.freeze({ base = 0, combine = "add" }),
+			-- Widens each step's stir speed band by this fraction at both edges.
+			stirLeeway = table.freeze({ base = 0, combine = "add" }),
+		} :: { [string]: Types.EffectSpec }),
+		-- The catalog. values[1] is level 0; costs[n] buys level n. Add an entry
+		-- (or a level) here and the menu, saving and checks pick it up.
+		-- requires = { { id = "...", level = n } } gates an upgrade behind another.
+		List = table.freeze({
+			table.freeze({
+				id = "swift_spoon",
+				name = "Swift Spoon",
+				blurb = "Stirring, chopping and grinding move your brew along faster",
+				category = "gameplay",
+				effect = "brewSpeed",
+				values = { 1, 1.1, 1.2, 1.3, 1.4, 1.5 },
+				costs = { 100, 250, 500, 900, 1500 },
+			}),
+			table.freeze({
+				id = "big_satchel",
+				name = "Bigger Satchel",
+				blurb = "Carry more potions out to your customers",
+				category = "gameplay",
+				effect = "satchelBonus",
+				values = { 0, 1, 2, 3, 4 },
+				costs = { 120, 300, 600, 1000 },
+			}),
+			table.freeze({
+				id = "steady_hand",
+				name = "Steady Hand",
+				blurb = "A wider good stirring speed, so the brew keeps going",
+				category = "gameplay",
+				effect = "stirLeeway",
+				values = { 0, 0.1, 0.2, 0.3 },
+				costs = { 80, 220, 480 },
+			}),
+		} :: { Types.UpgradeDef }),
 	}),
 
 	-- Communal dispensers, one per potion. Everyone uses the same dispenser but
