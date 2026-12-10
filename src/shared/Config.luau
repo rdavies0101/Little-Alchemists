@@ -71,13 +71,15 @@ return table.freeze({
 	-- and the layout in shared/Map/TownLayout.luau. Studs; in the greybox town the hub centre is (0, 0, 0),
 	-- north is -Z, slot 1 sits at +Z (south) and slots go round clockwise.
 	Map = table.freeze({
-		-- Rob's hand-built Studio town: a Workspace folder with this name. When it
+		-- Rob's hand-built Studio town: a Workspace folder with one of these names. When it
 		-- exists MapService builds only the camp-slot outlines and dispenser pads
 		-- round Camps.HubCenter and leaves the ground, roads, houses and the central
 		-- hub to the place. Without it (a bare Rojo place) the old greybox town is
 		-- built instead, for quick tests.
 		StudioTown = table.freeze({
-			FolderName = "LA_Town_V14",
+			-- Checked in order: LA_Town is the rebuilt town in the new place,
+			-- LA_Town_V14 the first hand-built test town.
+			FolderNames = { "LA_Town", "LA_Town_V14" },
 		}),
 		-- Floor heights of the three town tiers (tops of the walkable slabs).
 		-- The hub is on the middle tier, so camp code keeps working at y = 0.

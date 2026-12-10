@@ -728,7 +728,13 @@ function MapService.init()
 	-- place, so the generated greybox town stays out of the way. Only the
 	-- camp-slot outlines and dispenser pads are added, round Config.Camps.HubCenter.
 	local studio = MAP.StudioTown
-	local town = Workspace:FindFirstChild(studio.FolderName)
+	local town: Instance? = nil
+	for _, name in studio.FolderNames do
+		town = Workspace:FindFirstChild(name)
+		if town then
+			break
+		end
+	end
 	if town then
 		local hub = Workspace:FindFirstChild("LA_CentralHub")
 		if hub and hub:IsA("Model") then
