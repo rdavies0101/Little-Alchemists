@@ -259,9 +259,8 @@ function CrushPad.start(
 	table.insert(
 		connections,
 		UserInputService.InputChanged:Connect(function(input: InputObject)
-			if input == finger then
-				move(toPad(input.Position))
-			elseif mouseDown and input.UserInputType == Enum.UserInputType.MouseMovement then
+			local mouseDrag = mouseDown and input.UserInputType == Enum.UserInputType.MouseMovement
+			if input == finger or mouseDrag then
 				move(toPad(input.Position))
 			end
 		end)
