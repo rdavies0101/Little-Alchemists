@@ -7,8 +7,8 @@
 -- Stir patterns: each recipe step names a pattern ("circle" today). A method
 -- lists the patterns it can recognise; `patterns = nil` means it ignores the
 -- pattern (an accessibility fallback such as Tap). Figure8 emits strokes only
--- while the finger follows two opposite loops. Grinding is separate: Scrub
--- (drag side to side) unless the player chose Tap.
+-- while the finger follows two opposite loops. Crushing at the mortar is
+-- separate (Brewing/CrushPad: follow a path, not a speed).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -37,7 +37,6 @@ local registry: { [string]: Method } = {
 -- Order searched when the player's own choice can't do a pattern. Tap last:
 -- it can do anything but is the least skilful.
 local order = { "Circle", "Figure8", "Tap" }
-local Scrub = require(script.Scrub) :: Method
 
 function StirMethods.get(id: string): Method?
 	return registry[id]
@@ -61,14 +60,6 @@ function StirMethods.forPattern(preferredId: string, pattern: Types.StirPattern)
 		end
 	end
 	return nil
-end
-
--- Method for grinding at the mortar: Scrub, or Tap if that is the player's pick.
-function StirMethods.forGrind(preferredId: string): Method
-	if preferredId == "Tap" then
-		return registry.Tap
-	end
-	return Scrub
 end
 
 return StirMethods

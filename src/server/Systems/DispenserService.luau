@@ -11,6 +11,7 @@ local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 
+local Network = require(script.Parent.Network)
 local PotionService = require(script.Parent.PotionService)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
@@ -19,6 +20,9 @@ local DispenserService = {}
 local MAX_VERTICAL_REACH = 6
 
 type Dispenser = { recipeId: string, model: Model, marker: BasePart }
+
+local MAX_LOADOUT = 12 -- doses per load-out request (above any satchel size)
+local dispensers: { Dispenser } = {}
 
 local function part(
 	parent: Instance,
@@ -179,20 +183,17 @@ end
 
 local function addPrompts(dispenser: Dispenser)
 	local recipe = Recipes.byId[dispenser.recipeId]
-	local take = Instance.new("ProximityPrompt")
-	take.Name = "Take"
-	take.ObjectText = recipe.name
-	take.ActionText = "Take potion"
-	take.KeyboardKeyCode = Enum.KeyCode.E
-	take.MaxActivationDistance = Config.Dispensers.InteractRange
-	take.RequiresLineOfSight = false
-	take.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
-	take.Parent = dispenser.marker
-	take.Triggered:Connect(function(player: Player)
-		if allowed(player, dispenser) then
-			PotionService.pickup(player, dispenser.recipeId)
-		end
-	end)
+	-- Opens the potion tab on the client (tap potions, then Load out); the
+	-- load-out itself comes back as PotionAction "loadout".
+	local open = Instance.new("ProximityPrompt")
+	open.Name = "Dispenser"
+	open.ObjectText = "Dispenser"
+	open.ActionText = "Load out"
+	open.KeyboardKeyCode = Enum.KeyCode.E
+	open.MaxActivationDistance = Config.Dispensers.InteractRange
+	open.RequiresLineOfSight = false
+	open.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
+	open.Parent = dispenser.marker
 
 	local putBack = Instance.new("ProximityPrompt")
 	putBack.Name = "PutBack"
@@ -213,6 +214,53 @@ local function addPrompts(dispenser: Dispenser)
 	end)
 end
 
+-- Load out: a list of recipe ids, one entry per dose, taken in order into the
+-- satchel from this player's stock. Allowed at any dispenser.
+local function loadOut(player: Player, list: unknown)
+	if typeof(list) ~= "table" or player.Parent ~= Players then
+		return
+	end
+	if not RateLimiter.allow(player, "loadout", 1, 2) then
+		return
+	end
+	local near = false
+	for _, dispenser in dispensers do
+		if isNear(player, dispenser.marker) then
+			near = true
+			break
+		end
+	end
+	if not near then
+		return
+	end
+	local ids: { string } = {}
+	for i, id in list :: { unknown } do
+		if typeof(i) ~= "number" or typeof(id) ~= "string" or not Recipes.byId[id] then
+			return
+		end
+		table.insert(ids, id)
+		if #ids > MAX_LOADOUT then
+			return
+		end
+	end
+	-- Stops at the first dose that doesn't fit (full satchel or out of stock).
+	for _, id in ids do
+		local item = PotionService.pickup(player, id)
+		if not item then
+			break
+		end
+	end
+end
+
+function DispenserService.init()
+	Network.get("PotionAction").OnServerEvent
+		:Connect(function(player: Player, verb: unknown, arg: unknown)
+			if verb == "loadout" then
+				loadOut(player, arg)
+			end
+		end)
+end
+
 function DispenserService.start()
 	local folder = Instance.new("Folder")
 	folder.Name = "Dispensers"
@@ -230,6 +278,7 @@ function DispenserService.start()
 			else CFrame.new(position)
 		local dispenser = build(placement.recipeId, base, folder)
 		addPrompts(dispenser)
+		table.insert(dispensers, dispenser)
 	end
 	folder.Parent = workspace
 end

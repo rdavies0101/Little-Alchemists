@@ -1,0 +1,48 @@
+{
+  "groups": {
+    "Foundation": 2028,
+    "Pit_Wall": 580,
+    "Pit_Rim": 580,
+    "Pit_Floor_Inlay": 1160,
+    "Pit_Stairs": 360,
+    "Floor_Inlay": 2024,
+    "Cauldron_Dais": 576,
+    "Runes": 1176,
+    "Pillars": 504,
+    "Lanterns": 576,
+    "Banners": 36,
+    "Banner_Emblems": 1008,
+    "Arches": 936,
+    "Arch_Spandrels": 1152,
+    "Eave_Soffit": 580,
+    "Dome_Roof": 2016,
+    "Dome_Trim": 432,
+    "Roof_Ribs": 432,
+    "Tower": 504,
+    "Tower_Timber": 936,
+    "Tower_Windows": 72,
+    "Crown_Base": 460,
+    "FX_Crystal": 24,
+    "FX_OrbitRing1": 516,
+    "FX_OrbitRing2": 516,
+    "FX_Shard1": 20,
+    "FX_Shard2": 20,
+    "FX_Shard3": 20,
+    "Master_Cauldron": 2132,
+    "FX_Liquid": 192,
+    "Dais_Lights": 480
+  },
+  "triangles": 22048,
+  "bounds": [
+    [
+      -29.0,
+      -4.4,
+      -29.0
+    ],
+    [
+      29.0,
+      71.2,
+      29.0
+    ]
+  ]
+}

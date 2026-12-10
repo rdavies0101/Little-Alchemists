@@ -19,6 +19,17 @@ local function inRange(value: number, range: Types.Range): boolean
 end
 BrewRules.inRange = inRange
 
+-- The step's stir speed band, widened by the brew's stirLeeway (Steady Hand
+-- upgrade) as a fraction at both edges. Everything that judges or shows the
+-- band uses this so the gauge and the rules always agree.
+function BrewRules.stirRange(state: BrewState, step: Types.RecipeStep): Types.Range
+	local leeway = state.stirLeeway or 0
+	if leeway <= 0 then
+		return step.stir
+	end
+	return { step.stir[1] * (1 - leeway), step.stir[2] * (1 + leeway) }
+end
+
 function BrewRules.new(recipe: Types.Recipe, tuning: BrewTuning): BrewState
 	return {
 		recipe = recipe,
@@ -32,6 +43,7 @@ function BrewRules.new(recipe: Types.Recipe, tuning: BrewTuning): BrewState
 		complete = false,
 		totalTime = 0,
 		sand = 0,
+		prepScores = {},
 	}
 end
 
@@ -134,20 +146,23 @@ local function mixAfter(recipe: Types.Recipe, count: number): Color3
 end
 
 -- Colour of a recipe's finished potion (bottles, dispensers, satchel).
+-- A recipe may set its own bottle colour (each tier a shade of its effect).
 function BrewRules.finishedColor(recipe: Types.Recipe): Color3
-	return mixAfter(recipe, #recipe.steps)
+	return recipe.color or mixAfter(recipe, #recipe.steps)
 end
 
 function BrewRules.potionColor(state: BrewState): Color3
 	local steps = state.recipe.steps
 	if state.complete then
-		return mixAfter(state.recipe, #steps)
+		return BrewRules.finishedColor(state.recipe)
 	end
 	local from = mixAfter(state.recipe, state.stepIndex - 1)
 	if not state.added then
 		return from
 	end
-	local to = mixAfter(state.recipe, state.stepIndex)
+	local to = if state.stepIndex >= #steps
+		then BrewRules.finishedColor(state.recipe)
+		else mixAfter(state.recipe, state.stepIndex)
 	local fraction = math.clamp(state.elapsed / steps[state.stepIndex].duration, 0, 1)
 	-- A small immediate tint when the ingredient goes in, then the slow shift.
 	return from:Lerp(to, 0.12 + 0.88 * fraction)
@@ -170,9 +185,20 @@ function BrewRules.canAdd(state: BrewState, ingredientId: string, prepared: bool
 	return true
 end
 
-function BrewRules.add(state: BrewState, ingredientId: string, prepared: boolean): boolean
+-- prepScore: 0-1 grade of the preparation (chop / crush / infuse); only
+-- recorded for steps that need preparing.
+function BrewRules.add(
+	state: BrewState,
+	ingredientId: string,
+	prepared: boolean,
+	prepScore: number?
+): boolean
 	if not BrewRules.canAdd(state, ingredientId, prepared) then
 		return false
+	end
+	local step = BrewRules.current(state)
+	if step and step.prep ~= nil then
+		table.insert(state.prepScores, math.clamp(prepScore or 1, 0, 1))
 	end
 	state.added = true
 	return true
@@ -214,12 +240,14 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 		return "none"
 	end
 	local heatOk = inRange(state.heat, step.heat)
-	local speedOk = inRange(state.stirSpeed, step.stir)
+	local speedOk = inRange(state.stirSpeed, BrewRules.stirRange(state, step))
+	-- Swift Spoon upgrade: progress builds faster (finish time, and so quality).
+	local rate = state.progressRate or 1
 	if heatOk and speedOk then
-		state.elapsed += dt
+		state.elapsed += dt * rate
 	else
 		if speedOk then
-			state.elapsed += dt * tuning.PartialProgressRate
+			state.elapsed += dt * rate * tuning.PartialProgressRate
 		end
 	end
 
@@ -246,10 +274,25 @@ function BrewRules.progress(state: BrewState): number
 	return ((state.stepIndex - 1) + stepFraction) / #state.recipe.steps
 end
 
+-- Average prep score of the ingredients added so far (1 with no prep steps).
+function BrewRules.prepScore(state: BrewState): number
+	if #state.prepScores == 0 then
+		return 1
+	end
+	local total = 0
+	for _, s in state.prepScores do
+		total += s
+	end
+	return total / #state.prepScores
+end
+
 -- Quality from finish time against the recipe's par: par or faster is 100,
--- slower scales down, never below the floor so slow brews stay usable.
+-- slower scales down, never below the floor so slow brews stay usable. Prep
+-- grades then scale it by up to PrepQualityWeight (perfect prep keeps it all).
 function BrewRules.quality(state: BrewState, tuning: BrewTuning): number
-	local raw = 100 * state.recipe.parSeconds / math.max(state.totalTime, 1)
+	local timeQuality = math.min(100, 100 * state.recipe.parSeconds / math.max(state.totalTime, 1))
+	local w = math.clamp(tuning.PrepQualityWeight, 0, 1)
+	local raw = timeQuality * (1 - w + w * BrewRules.prepScore(state))
 	return math.clamp(math.floor(raw + 0.5), tuning.MinQuality, 100)
 end
 
@@ -258,11 +301,12 @@ function BrewRules.warning(state: BrewState, tuning: BrewTuning): Types.Warning
 	if not step or not state.added then
 		return ""
 	end
+	local stir = BrewRules.stirRange(state, step)
 	if state.stirSpeed < tuning.StirIdleSpeed then
 		return "still"
-	elseif state.stirSpeed < step.stir[1] then
+	elseif state.stirSpeed < stir[1] then
 		return "slow"
-	elseif state.stirSpeed > step.stir[2] then
+	elseif state.stirSpeed > stir[2] then
 		return "fast"
 	elseif state.heat < step.heat[1] then
 		return "cold"

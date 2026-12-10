@@ -2,7 +2,8 @@
 -- Finished potions, server-owned and saved (DataService). Two places a dose
 -- can be:
 --   stock   - the player's own supply, shown at the communal dispensers
---   satchel - potions the player carries (Config.Satchel.Capacity), oldest
+--   satchel - potions the player carries (Config.Satchel.Capacity plus the
+--             Bigger Satchel upgrade, see capacity()), oldest
 --             pickup first; selling takes from the front
 -- Each dose carries its quality. Every change goes through this module, which
 -- checks the profile is loaded; DispenserService checks proximity.
@@ -17,6 +18,8 @@
 --   PotionService.takeFromSatchel(player, recipeId?): PotionItem?
 --   PotionService.pickup(player, recipeId): (PotionItem?, string?)  -- stock -> satchel
 --   PotionService.putBack(player, recipeId): (PotionItem?, string?) -- satchel -> stock
+--   PotionService.capacity(player): number  -- satchel slots incl. upgrades
+--   PotionService.refresh(player)           -- resend the owner's view
 --   PotionService.onChanged(listener: (Player) -> ())
 
 local Players = game:GetService("Players")
@@ -26,6 +29,7 @@ local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local Types = require(ReplicatedStorage.Shared.Types)
+local UpgradeRules = require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
 
 local DataService = require(script.Parent.DataService)
 local Network = require(script.Parent.Network)
@@ -38,6 +42,8 @@ local PotionService = {}
 
 local changedListeners: { (Player) -> () } = {}
 local stateRemote: RemoteEvent
+local shuffledListeners: { (Player) -> () } = {}
+local fumbleUntil: { [Player]: number } = {}
 local messages: { [Player]: string } = {}
 local pendingSend: { [Player]: boolean } = {}
 
@@ -48,6 +54,10 @@ end
 
 local function validRecipe(recipeId: unknown): boolean
 	return typeof(recipeId) == "string" and Recipes.byId[recipeId] ~= nil
+end
+
+local function capacityOf(profile: Types.PlayerProfile?): number
+	return UpgradeRules.satchelCapacity(if profile then profile.upgrades else nil)
 end
 
 local function snapshot(player: Player): Types.PotionSnapshot
@@ -75,7 +85,7 @@ local function snapshot(player: Player): Types.PotionSnapshot
 		saving = DataService.isPersistent(player),
 		stock = stock,
 		satchel = satchel,
-		capacity = Config.Satchel.Capacity,
+		capacity = capacityOf(profile),
 		brewed = if profile then profile.stats.brewed else 0,
 		message = messages[player],
 	}
@@ -203,21 +213,35 @@ function PotionService.takeFromSatchel(player: Player, recipeId: string?): Potio
 	return item
 end
 
+-- Remove and return the carried potion at a satchel position (1 = front), as
+-- listed by PotionService.satchel (deliveries pick the best dose for a VIP).
+function PotionService.takeSatchelAt(player: Player, index: number): PotionItem?
+	local potions = potionsOf(player)
+	if not potions or index < 1 or index > #potions.satchel then
+		return nil
+	end
+	local item = table.remove(potions.satchel, index)
+	changed(player)
+	return item
+end
+
 -- Stock -> satchel, one dose. Caller has checked the player is at the
 -- dispenser. Returns the item, or nil and a reason for the player.
 function PotionService.pickup(player: Player, recipeId: string): (PotionItem?, string?)
-	local potions = potionsOf(player)
-	if not potions then
+	local profile = DataService.get(player)
+	if not profile then
 		return nil, "Still loading your potions..."
 	end
+	local potions = profile.potions
 	if not validRecipe(recipeId) then
 		return nil, nil
 	end
-	if #potions.satchel >= Config.Satchel.Capacity then
+	local capacity = capacityOf(profile)
+	if #potions.satchel >= capacity then
 		notify(player, "Your satchel is full")
 		return nil, "Your satchel is full"
 	end
-	local item = PotionLedger.pickup(potions, recipeId, Config.Satchel.Capacity)
+	local item = PotionLedger.pickup(potions, recipeId, capacity)
 	if not item then
 		local reason = `No {Recipes.byId[recipeId].name} in stock: brew some first`
 		notify(player, reason)
@@ -241,6 +265,47 @@ function PotionService.putBack(player: Player, recipeId: string): (PotionItem?, 
 	return item, nil
 end
 
+-- Is the player mid-shuffle (no selling until it ends)?
+function PotionService.isFumbling(player: Player): boolean
+	return os.clock() < (fumbleUntil[player] or 0)
+end
+
+-- Called after a player shuffles their satchel (selling resets its combo).
+function PotionService.onShuffled(listener: (Player) -> ())
+	table.insert(shuffledListeners, listener)
+end
+
+-- Move the front potion to the back of the satchel (a short fumble).
+local function shuffle(player: Player)
+	local potions = potionsOf(player)
+	if not potions or PotionService.isFumbling(player) then
+		return
+	end
+	if #potions.satchel < 2 then
+		notify(player, "Nothing to shuffle")
+		return
+	end
+	local front = table.remove(potions.satchel, 1)
+	if front then
+		table.insert(potions.satchel, front)
+	end
+	fumbleUntil[player] = os.clock() + Config.Selling.ShuffleSeconds
+	changed(player, "Shuffling...")
+	for _, listener in shuffledListeners do
+		task.spawn(listener, player)
+	end
+end
+
+-- Satchel slots this player has (base plus upgrades).
+function PotionService.capacity(player: Player): number
+	return capacityOf(DataService.get(player))
+end
+
+-- Resend the owner's view (e.g. after an upgrade changed their capacity).
+function PotionService.refresh(player: Player)
+	sendSoon(player)
+end
+
 function PotionService.onChanged(listener: (Player) -> ())
 	table.insert(changedListeners, listener)
 end
@@ -250,6 +315,12 @@ end
 function PotionService.init()
 	stateRemote = Network.get("PotionState")
 	Network.get("PotionAction").OnServerEvent:Connect(function(player: Player, verb: unknown)
+		if verb == "shuffle" then
+			if RateLimiter.allow(player, "potionShuffle", 2, 2) then
+				shuffle(player)
+			end
+			return
+		end
 		if verb ~= "hello" or not RateLimiter.allow(player, "potionHello", 1, 3) then
 			return
 		end
@@ -283,6 +354,7 @@ function PotionService.start()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		messages[player] = nil
 		pendingSend[player] = nil
+		fumbleUntil[player] = nil
 	end)
 end
 

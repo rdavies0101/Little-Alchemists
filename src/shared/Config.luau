@@ -3,6 +3,17 @@
 -- and the server never trusts a client-reported value from this file.
 -- All brewing numbers are playtest starting points, not final balance.
 
+local Types = require(script.Parent.Types)
+
+-- One kind of town gathering pocket (see Gathering.Kinds).
+export type GatherKind = {
+	label: string,
+	color: Color3,
+	respawnSeconds: number,
+	amount: { number },
+	yields: { { id: string, weight: number } },
+}
+
 return table.freeze({
 	AUTOSAVE_INTERVAL = 60,
 
@@ -20,10 +31,13 @@ return table.freeze({
 		-- Order in which free slots are handed out. With 12 slots, claiming
 		-- 1,3,5,7,9,11 first fills alternate positions before the in-between ones.
 		ClaimOrder = { 1, 2, 3, 4, 5, 6 },
-		-- Hub centre and the distance from it to each camp's narrow (tower) end.
-		-- 40 leaves a ~20 stud walk between the hex tower and camp entrances.
-		HubCenter = Vector3.new(0, 0, 0),
-		InnerRadius = 40,
+		-- Hub centre and the distance from it to each camp's narrow (hub) end.
+		-- The central hub is 58 across (radius 29), so 48 leaves a ~19 stud walk
+		-- between its outer edge and the camp entrances.
+		-- Centre of the town plaza in the Studio town (plaza top is y 18.12; the
+		-- camps stand a hair above it so their floors don't flicker against it).
+		HubCenter = Vector3.new(0, 18.15, -20),
+		InnerRadius = 48,
 		-- Claim a camp automatically when a player joins (the only claim path for now).
 		AutoClaimOnJoin = true,
 		-- Uniform scale applied to the arena shell (floor, walls, deck, stairs).
@@ -57,6 +71,8 @@ return table.freeze({
 		BinOffset = Vector3.new(8, 0, 9),
 		-- The sand pile for cooling the fire (see Config.Brewing Sand*).
 		SandOffset = Vector3.new(-6, 0, 6),
+		-- The steeping jar for infusing (in the old cupboard spot, right side).
+		InfuserOffset = Vector3.new(13, 0, 15),
 		-- Where an owner's character appears, in unscaled camp-local space.
 		SpawnOffset = Vector3.new(0, 3, 12),
 		-- Which way the owner faces on spawn: true = into the camp (away from the
@@ -65,9 +81,19 @@ return table.freeze({
 	}),
 
 	-- Greybox town and hub, built by server/Systems/MapService from these numbers
-	-- and the layout in shared/Map/TownLayout.luau. Studs; hub centre is (0, 0, 0),
+	-- and the layout in shared/Map/TownLayout.luau. Studs; in the greybox town the hub centre is (0, 0, 0),
 	-- north is -Z, slot 1 sits at +Z (south) and slots go round clockwise.
 	Map = table.freeze({
+		-- Rob's hand-built Studio town: a Workspace folder with one of these names. When it
+		-- exists MapService builds only the camp-slot outlines and dispenser pads
+		-- round Camps.HubCenter and leaves the ground, roads, houses and the central
+		-- hub to the place. Without it (a bare Rojo place) the old greybox town is
+		-- built instead, for quick tests.
+		StudioTown = table.freeze({
+			-- Checked in order: LA_Town is the rebuilt town in the new place,
+			-- LA_Town_V14 the first hand-built test town.
+			FolderNames = { "LA_Town", "LA_Town_V14" },
+		}),
 		-- Floor heights of the three town tiers (tops of the walkable slabs).
 		-- The hub is on the middle tier, so camp code keeps working at y = 0.
 		Levels = table.freeze({
@@ -75,25 +101,42 @@ return table.freeze({
 			Middle = 0,
 			Riverside = -12,
 		}),
-		-- Hub sizes. Camps run from Camps.InnerRadius (40) out to about 134 at
+		-- Hub sizes. Camps run from Camps.InnerRadius (48) out to about 142 at
 		-- their back corners (the 1.6x camp is ~61 deep to the back of its floor
-		-- and ~91 to the back of its raised rear platform), so the plaza is 304
-		-- across: a 20 stud walk round the tower, the camps, a 16 stud outer ring.
+		-- and ~91 to the back of its raised rear platform), so the plaza is 320
+		-- across: the central hub, a ~19 stud walk, the camps, a 16 stud outer ring.
 		Hub = table.freeze({
-			PlazaRadius = 152,
-			OuterWalkInnerRadius = 136,
-			TowerRadius = 20, -- hex, centre to corner (40 point to point)
-			TowerHeight = 36, -- greybox body; dome and spire go on top
+			PlazaRadius = 160,
+			OuterWalkInnerRadius = 144,
 			LaneWidth = 14, -- radial walks between neighbouring camps
 			MainRoadWidth = 16,
 		}),
+		-- The central hub tower (art/central-hub): 58 studs across with a sunken
+		-- pit 30 across and 3 deep, six stairs down into the pit facing the camp
+		-- entrances, and the master cauldron in the middle. Built by
+		-- server/Lib/CentralHub.luau. Collision is always simple invisible blocks;
+		-- the look comes from the imported mesh model when it can be loaded, or
+		-- from greybox blocks of the same shape when it cannot.
+		CentralHub = table.freeze({
+			-- Roblox asset id of the uploaded LA_CentralHub.glb model (0 = not
+			-- uploaded yet, use the greybox). Loaded with InsertService, so the
+			-- asset must belong to the experience's owner. A model named
+			-- LA_CentralHub in ServerStorage.Assets wins over the asset id.
+			ModelAssetId = 0,
+			Radius = 29, -- outer edge of the foundation
+			-- Ground under the pit is cut away inside this radius (pit wall is 15.45).
+			PitCutRadius = 15.6,
+			-- Turn the whole hub about its centre (degrees). At 0 the six stairs and
+			-- arches face the six camp entrances and the pillars face the lanes.
+			YawDegrees = 0,
+		}),
 		-- Flat pads that reserve the three communal dispenser spots on the walk
-		-- round the tower (radius 27, between camp entrances, at 30, 150 and 270
-		-- degrees). The dispensers themselves are placed by Config.Dispensers.
+		-- round the hub (radius 38, in the lanes between camp entrances, at 30,
+		-- 150 and 270 degrees). Dispensers themselves are placed by Config.Dispensers.
 		DispenserPads = {
-			Vector3.new(13.5, 0, 23.4),
-			Vector3.new(13.5, 0, -23.4),
-			Vector3.new(-27, 0, 0),
+			Vector3.new(19, 0, 32.909),
+			Vector3.new(19, 0, -32.909),
+			Vector3.new(-38, 0, 0),
 		},
 		-- Show a faint outline and number for every camp slot, claimed or not.
 		ShowSlotOutlines = true,
@@ -164,7 +207,7 @@ return table.freeze({
 		BrewTimeScale = 1,
 		ParOverheadSeconds = 20, -- fire, fetching and adding the first ingredient
 		ParSlack = 1.3, -- allowance for speed/heat mistakes on top of brew time
-		ParPerPrepSeconds = 10, -- per chop/grind step
+		ParPerPrepSeconds = 10, -- per chop/grind/infuse step
 		-- Sand cools the fire slowly (the opposite of a bellows). Hold at the pile
 		-- to scoop, carry it to the cauldron, hold to pour. One shovel takes
 		-- SandCoolTotal heat off, spread over SandCoolTotal / SandCoolPerSecond
@@ -179,19 +222,13 @@ return table.freeze({
 		-- Dropping an ingredient in the bin returns it to stock (practice stock is
 		-- unlimited anyway). Set false once ingredients become a real cost.
 		BinRefundsIngredient = true,
-		-- Preparation: chop taps / grind strokes needed.
+		-- How much prep grades (chopping, crushing, infusing; see Config.Prep)
+		-- count towards quality: quality = time quality x (1 - w + w x prep score),
+		-- where prep score is the average of the brew's prep steps, 0-1. 0 turns
+		-- it off; a brew with no prep steps is unaffected.
+		PrepQualityWeight = 0.25,
 		-- Highlight the station a new player needs next.
 		StationGlow = true,
-		-- Chopping is a timing game: a marker sweeps up the bar every
-		-- ChopCycleSeconds; tap while it is inside ChopGreen (fractions of the bar)
-		-- to count. A tap outside it locks chopping for ChopMissDelay seconds.
-		-- One count per sweep. ChopForgiveSeconds absorbs network lag.
-		ChopActions = 6, -- good chops needed
-		ChopCycleSeconds = 1.2,
-		ChopGreen = { 0.58, 0.82 },
-		ChopMissDelay = 0.9,
-		ChopForgiveSeconds = 0.12,
-		GrindStrokes = 14, -- scrub sweeps at the mortar (a tap-pound counts as 2)
 		-- Quality bands for the result message (stars out of 3).
 		QualityBands = {
 			{ min = 90, label = "Excellent", stars = 3 },
@@ -201,13 +238,56 @@ return table.freeze({
 		},
 	}),
 
+	-- Preparation activities (shared/Brewing/PrepRules.luau). Each one ends in a
+	-- grade; the prepared ingredient carries its score (0-1) to the cauldron.
+	Prep = table.freeze({
+		-- Chopping: a rhythm lane. Notes slide along a straight lane to the blade
+		-- and you tap as each crosses it. Patterns are in PrepRules (per recipe
+		-- step: chopPattern). ChopLeadIn = seconds before the first note arrives;
+		-- ChopLaneSeconds = how long a note is visible on the lane.
+		ChopLeadIn = 1.6,
+		ChopLaneSeconds = 1.6,
+		-- Timing windows, seconds either side of the note. A tap within `miss`
+		-- but outside `good` uses the note up as a miss (stops button mashing);
+		-- further out, a tap is ignored.
+		ChopWindows = table.freeze({ perfect = 0.06, great = 0.11, good = 0.17, miss = 0.3 }),
+		-- Taps are timed by the tapping device's clock (synced server time), so
+		-- lag doesn't cost a perfect. The server accepts a tap up to this many
+		-- seconds old (larger = a laggy tap counts as made now).
+		ChopMaxTapLag = 0.35,
+		-- Crushing: hold and drag the pestle along a pattern (PrepRules; per
+		-- step: crushPattern). Speed doesn't matter, staying on the line does.
+		-- Sizes are in HUD design pixels (scaled with the HUD).
+		CrushPadSize = 250,
+		CrushOnLine = 14, -- within this of the line = full accuracy
+		CrushTolerance = 34, -- further than this = off the line (no progress)
+		CrushLookAhead = 46, -- how far along the line one drag can jump
+		-- Fastest the server accepts a whole pattern, seconds (caps progress).
+		CrushMinSeconds = 2.5,
+		-- Infusing: set and collect at the steeping jar. Drop the ingredient in,
+		-- go and do something else, come back and pull it. Grade by how far the
+		-- steep got (fraction of InfuseSeconds), first band whose upTo is above.
+		InfuseSeconds = 12,
+		InfuseBands = table.freeze({
+			table.freeze({ upTo = 0.5, grade = "weak" }),
+			table.freeze({ upTo = 0.72, grade = "good" }),
+			table.freeze({ upTo = 0.82, grade = "great" }),
+			table.freeze({ upTo = 0.92, grade = "perfect" }),
+			table.freeze({ upTo = 1.05, grade = "great" }),
+			table.freeze({ upTo = 1.25, grade = "good" }),
+			-- Beyond the last band: bitter (still usable, lowest grade).
+		}),
+		-- Prep score bots use (they don't play the minigames).
+		BotScore = 0.8,
+	}),
+
 	-- Finished potions. Each dose is one item carrying its own quality (25-100).
 	-- Collecting at the cauldron puts the batch into the player's own stock;
 	-- stock is collected from the communal dispensers into the satchel.
 	Potions = table.freeze({
 		-- Most doses of one potion a player can keep in stock. Collecting a batch
 		-- that would go over this is refused until some are taken out.
-		MaxStockPerRecipe = 60,
+		MaxStockPerRecipe = 15,
 	}),
 
 	-- TEST SETTINGS for playtesting the selling loop. Turn both off before any
@@ -221,6 +301,13 @@ return table.freeze({
 			Enabled = true,
 			Qualities = { 45, 70, 95 }, -- 3 doses: low, middle and high quality
 		}),
+		-- Free ingredients: tops every ingredient up to TopUpTo when data loads.
+		-- OFF by default so the real ingredient economy gets tested; turn on to
+		-- practise brewing without gathering.
+		FreeIngredients = table.freeze({
+			Enabled = false,
+			TopUpTo = 10,
+		}),
 		-- A crowd of customers around the hub: up to MaxCustomers at once, only
 		-- at spots within HubRadius of the hub centre, with extra spots added on
 		-- the hub's outer walk (OuterRingCount evenly spaced at OuterRingRadius)
@@ -230,28 +317,90 @@ return table.freeze({
 			Enabled = true,
 			MaxCustomers = 15,
 			SpawnEverySeconds = { 1, 3 },
-			HubRadius = 160,
-			OuterRingRadius = 144,
+			HubRadius = 168,
+			OuterRingRadius = 152,
 			OuterRingCount = 12,
-			InnerRingRadius = 31,
-			InnerRingAngles = { 90, 210, 330 },
+			InnerRingRadius = 38,
+			-- 90 is the upgrade station, 210 the wholesaler, 330 the delivery board.
+			InnerRingAngles = {},
 		}),
 	}),
 
 	Satchel = table.freeze({
 		-- Potions a player can carry at once (the pickup limit at dispensers).
-		Capacity = 6,
+		-- Starts small; the Bigger Satchel upgrade (Config.Upgrades) takes it up to 6.
+		Capacity = 3,
+	}),
+
+	-- Upgrades bought with gold at the hub's upgrade station: the first gold
+	-- sinks. Each upgrade raises one EFFECT per level; gameplay reads effects,
+	-- not levels, so later sources (skill trees, guild upgrades) can feed the
+	-- same effects. Every number here is a playtest starting point. A brew of
+	-- 3 doses sells for roughly 30-180 gold, so level 1 of each is a few brews.
+	-- Upgrades are gold-only and never sold for Robux (fair play).
+	Upgrades = table.freeze({
+		-- The station on the walk round the hub tower, between the camp entrances
+		-- at 60 and 120 degrees (radius 38, angle 90; dispensers are at radius 38 too).
+		Station = table.freeze({
+			Offset = Vector3.new(38, 0, 0),
+			InteractRange = 9, -- studs, horizontal; prompt and purchases
+		}),
+		-- Purchase attempts per player (per second, burst).
+		BuyRate = 2,
+		BuyBurst = 3,
+		-- Effects and how upgrades feeding the same one combine.
+		Effects = table.freeze({
+			-- Multiplies brewing progress while stirring and every chop/grind.
+			brewSpeed = table.freeze({ base = 1, combine = "multiply" }),
+			-- Extra satchel slots on top of Config.Satchel.Capacity.
+			satchelBonus = table.freeze({ base = 0, combine = "add" }),
+			-- Widens each step's stir speed band by this fraction at both edges.
+			stirLeeway = table.freeze({ base = 0, combine = "add" }),
+		} :: { [string]: Types.EffectSpec }),
+		-- The catalog. values[1] is level 0; costs[n] buys level n. Add an entry
+		-- (or a level) here and the menu, saving and checks pick it up.
+		-- requires = { { id = "...", level = n } } gates an upgrade behind another.
+		List = table.freeze({
+			table.freeze({
+				id = "swift_spoon",
+				name = "Swift Spoon",
+				blurb = "Stirring, chopping and grinding move your brew along faster",
+				category = "gameplay",
+				effect = "brewSpeed",
+				values = { 1, 1.1, 1.2, 1.3, 1.4, 1.5 },
+				costs = { 100, 250, 500, 900, 1500 },
+			}),
+			table.freeze({
+				id = "big_satchel",
+				name = "Bigger Satchel",
+				blurb = "Carry more potions out to your customers",
+				category = "gameplay",
+				effect = "satchelBonus",
+				values = { 0, 1, 2, 3 },
+				costs = { 120, 300, 600 },
+			}),
+			table.freeze({
+				id = "steady_hand",
+				name = "Steady Hand",
+				blurb = "A wider good stirring speed, so the brew keeps going",
+				category = "gameplay",
+				effect = "stirLeeway",
+				values = { 0, 0.1, 0.2, 0.3 },
+				costs = { 80, 220, 480 },
+			}),
+		} :: { Types.UpgradeDef }),
 	}),
 
 	-- Communal dispensers, one per potion. Everyone uses the same dispenser but
 	-- sees only their own stock in it. Offsets are from Config.Camps.HubCenter
 	-- (ground y = 0); each faces away from the hub centre. Spots agreed with the
-	-- hub map: radius 27 at 30, 150 and 270 degrees, between camp entrances.
+	-- hub map: radius 38 at 30, 150 and 270 degrees, in the lanes between camp
+	-- entrances (just outside the central hub's edge at 29).
 	Dispensers = table.freeze({
 		Placements = table.freeze({
-			table.freeze({ recipeId = "sunbloom_tonic", offset = Vector3.new(13.5, 0, 23.4) }),
-			table.freeze({ recipeId = "moonberry_brew", offset = Vector3.new(13.5, 0, -23.4) }),
-			table.freeze({ recipeId = "glowcap_elixir", offset = Vector3.new(-27, 0, 0) }),
+			table.freeze({ recipeId = "sunbloom_tonic", offset = Vector3.new(19, 0, 32.909) }),
+			table.freeze({ recipeId = "moonberry_brew", offset = Vector3.new(19, 0, -32.909) }),
+			table.freeze({ recipeId = "glowcap_elixir", offset = Vector3.new(-38, 0, 0) }),
 		}),
 		-- How close (studs, horizontal) a character must be to use one.
 		InteractRange = 8,
@@ -279,10 +428,98 @@ return table.freeze({
 	}),
 
 	Inventory = table.freeze({
-		-- Session-only practice stock per ingredient (no persistence yet).
-		StarterStock = 10,
-		-- Top stock back up to StarterStock whenever a recipe is chosen.
-		PracticeRestock = true,
+		-- Ingredients are real, saved stock in the player's cupboard. A brand-new
+		-- profile (and any profile saved before ingredients were saved) starts with
+		-- StarterStock: enough for a few first brews.
+		StarterStock = table.freeze({
+			sunbloom = 6,
+			moonberry = 3,
+			glowcap = 1,
+		} :: { [string]: number }),
+		-- Most of one ingredient the cupboard holds. Gathering, buying and order
+		-- rewards stop at this (a reward over the cap is lost and the player told).
+		CupboardCapacity = 20,
+		-- Safety net so nobody is ever stuck: when a player cannot brew any recipe
+		-- AND cannot afford the cheapest wholesaler ingredient, choosing a brew
+		-- gives them Grant for free, at most MaxPerDay times per economy day.
+		-- Gathering in town is always free as well.
+		Rescue = table.freeze({
+			Enabled = true,
+			Grant = table.freeze({ sunbloom = 1 } :: { [string]: number }),
+			MaxPerDay = 3,
+		}),
+	}),
+
+	-- Town gathering. Each GatheringPocket marker on the map gets NodesPerPocket
+	-- gather points (hold the interact button). Each point is on its own timer
+	-- PER PLAYER (nobody can empty a pocket for everyone else). Daily caps are
+	-- per "economy day" (Config.Day.LengthSeconds of real time, shared by all
+	-- servers) and saved, so rejoining does not reset them.
+	Gathering = table.freeze({
+		PocketTag = "GatheringPocket",
+		NodesPerPocket = 4,
+		-- Points sit on a ring this fraction of the pocket's radius from its centre.
+		RingFraction = 0.55,
+		-- Studs (horizontal) a player may be from a point to gather it.
+		InteractRange = 8,
+		HoldSeconds = 0.8,
+		-- Most ingredients one player can gather per economy day.
+		MaxPerDay = 40,
+		-- Gather attempts allowed per player (per second, burst).
+		Rate = 2,
+		Burst = 3,
+		-- What each pocket Kind (map attribute) gives. yields are weighted picks;
+		-- amount is { min, max } per gather; respawnSeconds is the per-player timer.
+		-- Reeds and Crystals give existing ingredients until their own exist.
+		Kinds = table.freeze({
+			Herbs = table.freeze({
+				label = "Herb patch",
+				color = Color3.fromRGB(110, 170, 80),
+				respawnSeconds = 45,
+				amount = { 1, 2 },
+				yields = { { id = "sunbloom", weight = 3 }, { id = "moonberry", weight = 1 } },
+			}),
+			Mushrooms = table.freeze({
+				label = "Mushroom ring",
+				color = Color3.fromRGB(103, 176, 219),
+				respawnSeconds = 120,
+				amount = { 1, 1 },
+				yields = { { id = "glowcap", weight = 1 } },
+			}),
+			Reeds = table.freeze({
+				label = "Berry reeds",
+				color = Color3.fromRGB(132, 81, 179),
+				respawnSeconds = 60,
+				amount = { 1, 2 },
+				yields = { { id = "moonberry", weight = 1 } },
+			}),
+			Crystals = table.freeze({
+				label = "Glow crystals",
+				color = Color3.fromRGB(170, 220, 240),
+				respawnSeconds = 150,
+				amount = { 1, 1 },
+				yields = { { id = "glowcap", weight = 1 }, { id = "moonberry", weight = 1 } },
+			}),
+		} :: { [string]: GatherKind }),
+	}),
+
+	-- The wholesaler: reliable common stock for gold at fixed prices. A stall on
+	-- the walk round the tower (degrees and radius from Config.Camps.HubCenter,
+	-- same angle convention as the customer crowd ring). No selling back, so gold
+	-- and ingredients never cycle. dailyLimit = most one player can buy per
+	-- economy day (saved), so the rarer stock stays rare.
+	Wholesaler = table.freeze({
+		AngleDegrees = 210,
+		Radius = 38,
+		InteractRange = 10,
+		-- Buy taps allowed per player (per second, burst).
+		Rate = 4,
+		Burst = 6,
+		Items = table.freeze({
+			table.freeze({ id = "sunbloom", price = 4, dailyLimit = 30 }),
+			table.freeze({ id = "moonberry", price = 8, dailyLimit = 20 }),
+			table.freeze({ id = "glowcap", price = 20, dailyLimit = 3 }),
+		}),
 	}),
 
 	Selling = table.freeze({
@@ -292,11 +529,11 @@ return table.freeze({
 		-- spots in the hub are created instead (world positions, studs; move freely).
 		SpotTag = "CustomerSpot",
 		FallbackSpots = {
-			Vector3.new(13, 0, 22.5),
-			Vector3.new(26, 0, 0),
-			Vector3.new(13, 0, -22.5),
-			Vector3.new(-13, 0, -22.5),
-			Vector3.new(-26, 0, 0),
+			Vector3.new(38, 0, 0),
+			Vector3.new(-19, 0, -32.909),
+			Vector3.new(-19, 0, 32.909),
+			Vector3.new(0, 0, 152),
+			Vector3.new(0, 0, -152),
 		},
 		-- Spawning. One new customer every SpawnEverySeconds (random in range)
 		-- while fewer than MaxCustomers wait. A spot rests SpotCooldownSeconds after
@@ -325,9 +562,24 @@ return table.freeze({
 		-- it just never earns an ingredient reward.
 		QualityBase = 25,
 		QualityBonusAtMax = 1,
+		-- Shuffle: one tap moves the satchel's front potion to the back. It is a
+		-- short fumble: no selling or shuffling again for this many seconds, and
+		-- it resets the combo. Planning the satchel order saves the time.
+		ShuffleSeconds = 1.5,
+		-- Combo for clean selling: each sale within WindowSeconds of the last,
+		-- with no shuffle between, adds a point (NewEffectPoints when its effect
+		-- differs from the last sale's). Gold bonus = (points - 1) x StepBonus,
+		-- up to MaxBonus. The bonus still respects MaxGoldPerSale.
+		Combo = table.freeze({
+			WindowSeconds = 20,
+			StepBonus = 0.05,
+			MaxBonus = 0.25,
+			NewEffectPoints = 2,
+		}),
 		-- Hard ceiling on gold from one sale, whatever the factors say.
 		MaxGoldPerSale = 150,
-		-- Ingredient rewards: at most this many per player per in-game day, so
+		-- Ingredient rewards: at most this many per player per economy day (saved,
+		-- see Config.Gathering), and never past the cupboard cap, so
 		-- selling can never mint ingredients faster than brewing uses them. Each
 		-- type's ingredientChance must stay below 1 / (doses per brew) or the server
 		-- warns on start (SaleRules.ingredientLoopRatio).
@@ -359,7 +611,7 @@ return table.freeze({
 				priceMultiplier = 1.4,
 				qualityWishes = { 35, 60 },
 				ingredientChance = 0.15,
-				ingredientIds = { "moonberry", "glowcap" },
+				ingredientIds = { "moonberry", "emberroot" },
 				color = Color3.fromRGB(120, 140, 125),
 				hat = Color3.fromRGB(86, 150, 92),
 			},
@@ -372,11 +624,73 @@ return table.freeze({
 				priceMultiplier = 2.2,
 				qualityWishes = { 60, 90 },
 				ingredientChance = 0.25,
-				ingredientIds = { "glowcap" },
+				ingredientIds = { "emberroot" },
 				color = Color3.fromRGB(140, 128, 150),
 				hat = Color3.fromRGB(230, 190, 80),
 			},
 		}),
+	}),
+
+	-- Town deliveries: the slow pace. Landmarks post bulk orders on a board in
+	-- the hub; take up to MaxActive, load the satchel, walk them out. Hand-in
+	-- takes every matching potion at once, in any order; partial deliveries pay.
+	-- Landmarks are the map's CustomerSpot markers grouped by their "Landmark"
+	-- attribute (Studio town) or SpotId (greybox), outside HubRadius.
+	Deliveries = table.freeze({
+		-- The board, offset from Camps.HubCenter (330 degrees, between camp
+		-- entrances, like the dispensers at 30/150/270).
+		BoardOffset = Vector3.new(-13.5, 0, 23.4),
+		BoardRange = 10, -- studs to use the board
+		HubRadius = 170, -- landmarks closer than this to the hub are not used
+		DeliverRange = 26, -- studs from a landmark's centre to hand in
+		OffersShown = 3, -- orders on the board per player
+		-- Who places orders (each order names a person and where they are).
+		People = {
+			"Mabel",
+			"Old Tom",
+			"Wren",
+			"Hattie",
+			"Bram",
+			"Pip",
+			"Odessa",
+			"Fenwick",
+			"Juniper",
+			"Captain Rook",
+			"Marigold",
+			"Tobias",
+		},
+		MaxActive = 3,
+		Doses = { 3, 6 }, -- doses per order (min, max), split across effects
+		-- Pay per dose: the potion's base price x quality, like a sale at the hub
+		-- but with no combo. On top:
+		ExtraStopBonus = 0.15, -- each further landmark in one trip: +15% at that stop
+		DistanceGoldPerStud = 0.03, -- straight line from the last stop (hub first)
+		CompletionBonus = 0.25, -- of the order's paid gold, when it is finished
+		MixedEffectBonus = 0.15, -- extra completion bonus per extra effect in it
+		IngredientChance = 0.5, -- on completing an order
+		IngredientIds = { "moonberry", "emberroot" },
+		MaxIngredientRewardsPerDay = 3,
+	}),
+
+	-- VIPs: appear at a landmark in the outer town for a few minutes, wanting
+	-- one high-quality potion. Everyone hears about it; the first to serve them
+	-- wins the big reward, anyone else who makes it in time gets a thank-you.
+	Vip = table.freeze({
+		SpawnEverySeconds = { 150, 300 }, -- wait between VIPs (random)
+		FirstSpawnSeconds = 60,
+		LifetimeSeconds = 180,
+		MinQuality = 90, -- 3 stars
+		PriceMultiplier = 3,
+		MaxGold = 300,
+		RareIngredientChance = 0.6,
+		IngredientIds = { "emberroot", "frostmint" },
+		ThankYouGold = 5, -- for each other player who arrives in time
+		LingerSeconds = 10, -- after being served, still there for thank-yous
+		-- Landmark choice is weighted towards players out on deliveries: each
+		-- such player within NearRadius adds NearWeight to that landmark.
+		NearRadius = 320,
+		NearWeight = 4,
+		ServeRange = 10,
 	}),
 
 	-- Movement buttons (bottom right, next to the interact button).

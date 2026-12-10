@@ -21,12 +21,14 @@ export type CustomerType = {
 	hat: Color3?,
 }
 
--- What a customer asks for.
-export type Request = { recipeId: string, minQuality: number }
+-- What a customer asks for: an effect (Brewing/Effects). Any tier of it sells,
+-- at that potion's own price.
+export type Request = { effect: string, minQuality: number }
 
 -- Prices and limits from Config.Selling that the pure rules need.
 export type PriceRules = {
 	BasePrice: { [string]: number },
+	RecipeEffect: { [string]: string }, -- recipeId -> effect id
 	QualityBase: number,
 	QualityBonusAtMax: number,
 	MaxGoldPerSale: number,

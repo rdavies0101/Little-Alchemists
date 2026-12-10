@@ -1,0 +1,46 @@
+name: Upload hub model
+
+# One-off: uploads art/central-hub/LA_CentralHub.glb to Roblox as a Model asset
+# and shows the new asset id. Put that id in Config.Map.CentralHub.ModelAssetId
+# and the game loads the real hub mesh instead of the greybox stand-in.
+# Needs the ROBLOX_API_KEY secret to have the Assets API permissions
+# (asset:read, asset:write). Steps: docs/central-hub.md
+on:
+  workflow_dispatch:
+    inputs:
+      creator_user_id:
+        description: "Your Roblox user id (the experience owner)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Upload model
+        id: upload
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+          CREATOR_USER_ID: ${{ inputs.creator_user_id }}
+        run: >
+          scripts/upload-model.sh art/central-hub/LA_CentralHub.glb
+          "LA_CentralHub" "Little Alchemists central hub tower"
+
+      - name: Summary
+        env:
+          ASSET_ID: ${{ steps.upload.outputs.asset_id }}
+          MODERATION: ${{ steps.upload.outputs.moderation }}
+        run: |
+          {
+            echo "### Hub model uploaded: asset id ${ASSET_ID}"
+            echo ""
+            echo "Moderation: ${MODERATION}"
+            echo ""
+            echo "Set \`ModelAssetId = ${ASSET_ID}\` in Config.Map.CentralHub."
+          } >> "$GITHUB_STEP_SUMMARY"

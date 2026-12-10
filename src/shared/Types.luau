@@ -20,7 +20,95 @@ export type PlayerProfile = {
 		brewed: number, -- doses collected from the cauldron, all time
 		bestQuality: { [string]: number }, -- recipeId -> best quality brewed
 	},
+	-- Cupboard ingredients: ingredientId -> count (0..Config.Inventory.CupboardCapacity).
+	ingredients: { [string]: number },
+	-- Per-economy-day counters (reset when the day number changes).
+	economy: EconomyDay,
+	-- upgradeId -> level bought with gold (Config.Upgrades). Missing = level 0.
+	upgrades: { [string]: number },
 }
+
+-- Upgrades (Config.Upgrades, shared/Upgrades/UpgradeRules) -----------------
+
+-- How several upgrades feeding one effect combine.
+export type EffectSpec = { base: number, combine: string } -- "add" | "multiply"
+
+export type UpgradeRequirement = { id: string, level: number }
+
+export type UpgradeDef = {
+	id: string,
+	name: string,
+	blurb: string, -- one line for the upgrade menu
+	-- Only "gameplay" (bought with gold) exists. Cosmetics are meant to be a
+	-- separate catalog with no effect, so paid items never change play.
+	category: string,
+	effect: string, -- key in Config.Upgrades.Effects
+	values: { number }, -- effect at level 0, 1, 2, ... (one more than costs)
+	costs: { number }, -- gold for level 1, 2, ... (max level = #costs)
+	requires: { UpgradeRequirement }?, -- hook for skill trees / guild unlocks
+}
+
+-- Server -> owning client: one row of the upgrade menu.
+export type UpgradeView = {
+	id: string,
+	name: string,
+	blurb: string,
+	level: number,
+	maxLevel: number,
+	cost: number?, -- gold for the next level, nil at max
+	now: string, -- what the current level gives
+	nextText: string?, -- what the next level gives
+	locked: string?, -- unmet requirement, if any
+}
+
+export type UpgradeSnapshot = {
+	ready: boolean, -- saved data has loaded
+	open: boolean, -- show the menu (the player used the station)
+	coins: number,
+	upgrades: { UpgradeView },
+	message: string?, -- feedback for the last purchase attempt
+}
+
+-- Daily limits, saved so rejoining does not reset them. day = economy day
+-- number (os.time() / Config.Day.LengthSeconds, shared by all servers).
+export type EconomyDay = {
+	day: number,
+	gathered: number, -- ingredients gathered in town
+	rewards: number, -- ingredient rewards from customers
+	rescues: number, -- free safety-net grants
+	bought: { [string]: number }, -- ingredientId -> bought from the wholesaler
+}
+
+-- Economy remote (server -> owning client). The payload kind is the first arg.
+export type IngredientStockView = {
+	id: string,
+	name: string,
+	color: Color3,
+	count: number,
+}
+
+export type EconomyStock = {
+	ready: boolean,
+	capacity: number,
+	ingredients: { IngredientStockView },
+	gatheredToday: number,
+	gatherPerDay: number,
+}
+
+export type ShopItemView = {
+	id: string,
+	name: string,
+	color: Color3,
+	price: number,
+	boughtToday: number,
+	dailyLimit: number,
+}
+
+export type ShopView = {
+	items: { ShopItemView },
+}
+
+export type EconomyTone = "good" | "bad" | "info"
 
 -- Server -> owning client: the player's own potions only.
 export type PotionStockView = {
@@ -44,7 +132,10 @@ export type PotionSnapshot = {
 
 -- Brewing catalog ---------------------------------------------------------
 
-export type PrepKind = "chop" | "grind"
+-- chop = rhythm lane, grind = crushing along a pattern, infuse = steeping jar.
+export type PrepKind = "chop" | "grind" | "infuse"
+-- Grades from the prep activities (see shared/Brewing/PrepRules).
+export type PrepGrade = "perfect" | "great" | "good" | "miss" | "weak" | "bitter"
 -- How a step must be stirred. Only "circle" exists today; patterns such as
 -- "figure8" can be added later as new gesture recognisers (see StirMethods).
 export type StirPattern = "circle" | "figure8"
@@ -63,12 +154,17 @@ export type RecipeStep = {
 	heat: Range,
 	stir: Range, -- target stirring speed, turns per second
 	stirPattern: StirPattern?, -- nil = "circle"
+	chopPattern: string?, -- rhythm for "chop" steps (PrepRules), nil = "steady"
+	crushPattern: string?, -- path for "grind" steps (PrepRules), nil = "spiral"
 	duration: number, -- seconds fully in range to finish the step
 }
 
 export type Recipe = {
 	id: string,
 	name: string,
+	effect: string, -- Brewing/Effects id; customers ask for this
+	tier: number, -- 1-3; higher tiers sell for more
+	color: Color3?, -- finished bottle colour (a shade of the effect's colour)
 	batch: number, -- doses produced
 	parSeconds: number, -- finish time that earns full quality
 	steps: { RecipeStep },
@@ -87,6 +183,7 @@ export type BrewTuning = {
 	SandCoolPerSecond: number,
 	MaxSandCharge: number,
 	OverheatLookahead: number,
+	PrepQualityWeight: number,
 }
 
 -- Fuel (logs) -------------------------------------------------------------
@@ -118,6 +215,10 @@ export type BrewState = {
 	complete: boolean,
 	totalTime: number, -- seconds since the recipe was chosen
 	sand: number, -- cooling still to be applied from shovelled sand
+	prepScores: { number }, -- 0-1 score of each prepared ingredient added
+	-- Upgrade effects fixed when the recipe is chosen (nil = none):
+	progressRate: number?, -- multiplies brewing and prep progress
+	stirLeeway: number?, -- widens the stir speed band by this fraction each side
 }
 
 export type Mode = "arena" | "stir" | "prep"
@@ -169,6 +270,7 @@ export type BrewResult = {
 	stars: number,
 	seconds: number,
 	parSeconds: number,
+	prepGrade: PrepGrade?, -- overall prep grade (nil = no prep steps)
 }
 
 export type BrewSnapshot = {
@@ -188,8 +290,19 @@ export type BrewSnapshot = {
 	totalDoses: number, -- all-time doses brewed (saved)
 	lastResult: BrewResult?,
 	nextStation: string?, -- station key to highlight for new players
-	chopStart: number, -- server time the chop timing bar started
-	chopLockUntil: number, -- server time chopping unlocks after a mistimed tap
+	-- Chopping rhythm lane: notes reach the blade at chopStart + note times of
+	-- chopPattern (PrepRules.chopNoteTimes); chopResults has one grade per note
+	-- ("" = not played yet).
+	chopStart: number, -- server time
+	chopPattern: string,
+	chopResults: { string },
+	crushPattern: string, -- path drawn in the mortar while crushing
+	-- Steeping jar: what is in it and since when (server time). The gauge is
+	-- (now - infuseStart) / Config.Prep.InfuseSeconds.
+	infusing: string?, -- ingredient name, nil = jar empty
+	infuseStart: number,
+	infuseColor: Color3?,
+	prepGrade: PrepGrade?, -- grade of the ingredient in hand / last finished prep
 	confirmLeave: boolean, -- asking whether to leave the camp and abandon the brew
 }
 
@@ -205,7 +318,7 @@ export type BrewVerb =
 	| "back"
 	| "chop"
 	| "stir"
-	| "grind"
+	| "crush"
 	| "leaveCamp"
 	| "stayCamp"
 

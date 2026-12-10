@@ -47,11 +47,25 @@ local ICONS: { [string]: string } = {
 	Brew_cupboard = "🌿",
 	Brew_chop = "🔪",
 	Brew_grind = "🥣",
+	Brew_infuse = "🫙",
 	Brew_bin = "🗑️",
 	Brew_exit = "🚪",
 	Take = "🧴",
+	Dispenser = "🧴",
 	PutBack = "↩️",
 	Sell = "💰",
+	Deliver = "📦",
+	DeliveryBoard = "📋",
+	LandmarkBoard = "📋",
+	VipServe = "👑",
+	Gather = "🌿",
+	Wholesaler = "🛒",
+	Upgrades = "⚒️",
+}
+-- Prompts that only ever appear on the small pill above the main button, so
+-- tapping the main button repeatedly keeps doing the main action (Take).
+local SECONDARY_ONLY: { [string]: boolean } = {
+	PutBack = true,
 }
 local JUMP_ICON = "⤴️"
 local DEFAULT_ICON = "✋"
@@ -243,7 +257,8 @@ local function beginHold(prompt: ProximityPrompt)
 	end
 end
 
--- Nearest shown prompt, and another shown on the same object (e.g. Put back).
+-- Nearest shown main prompt, and another shown on the same object (e.g. Put
+-- back), which only ever goes on the small pill.
 local function choosePrompts()
 	local here = rootPosition()
 	local best: ProximityPrompt? = nil
@@ -251,6 +266,9 @@ local function choosePrompts()
 	for prompt in shown do
 		if prompt.Parent == nil or not prompt.Enabled then
 			shown[prompt] = nil
+			continue
+		end
+		if SECONDARY_ONLY[prompt.Name] then
 			continue
 		end
 		local at = promptPosition(prompt)
