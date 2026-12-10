@@ -51,6 +51,7 @@ local ICONS: { [string]: string } = {
 	Brew_bin = "🗑️",
 	Brew_exit = "🚪",
 	Take = "🧴",
+	Dispenser = "🧴",
 	PutBack = "↩️",
 	Sell = "💰",
 	Deliver = "📦",
