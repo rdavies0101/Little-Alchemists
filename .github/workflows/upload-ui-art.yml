@@ -16,21 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Find the experience owner
-        id: owner
-        env:
-          ROBLOX_UNIVERSE_ID: ${{ secrets.ROBLOX_UNIVERSE_ID }}
-        run: |
-          info=$(curl -sS "https://games.roblox.com/v1/games?universeIds=${ROBLOX_UNIVERSE_ID}")
-          echo "id=$(echo "$info" | jq -r '.data[0].creator.id')" >>"$GITHUB_OUTPUT"
-          echo "type=$(echo "$info" | jq -r '.data[0].creator.type | ascii_downcase')" >>"$GITHUB_OUTPUT"
-          echo "$info" | jq '.data[0].creator'
-
       - name: Upload images
         env:
           ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
-          ROBLOX_CREATOR_ID: ${{ steps.owner.outputs.id }}
-          ROBLOX_CREATOR_TYPE: ${{ steps.owner.outputs.type }}
+          # The experience owner (game.CreatorId in Studio). The public games API
+          # answers 0 for a private experience, so it is written here.
+          ROBLOX_CREATOR_ID: "11857620008"
+          ROBLOX_CREATOR_TYPE: user
         run: |
           scripts/upload-ui-art.sh art/ui > ui-art-ids.json
           cat ui-art-ids.json
