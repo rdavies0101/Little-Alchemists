@@ -1,0 +1,35 @@
+name: Upload UI art
+
+# Uploads art/ui/*.png to Roblox as images and prints their ids. Runs when
+# art/ui/upload-request.txt changes (edit it to ask for an upload), or by hand.
+# The API key needs Assets read + write on top of its place permissions.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - art/ui/upload-request.txt
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Upload images
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+          # The experience owner (game.CreatorId in Studio). The public games API
+          # answers 0 for a private experience, so it is written here.
+          ROBLOX_CREATOR_ID: "11857620008"
+          ROBLOX_CREATOR_TYPE: user
+        run: |
+          scripts/upload-ui-art.sh art/ui > ui-art-ids.json
+          cat ui-art-ids.json
+          { echo '```json'; cat ui-art-ids.json; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-art-ids
+          path: ui-art-ids.json
