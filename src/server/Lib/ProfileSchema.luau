@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Types = require(ReplicatedStorage.Shared.Types)
+local UpgradeRules = require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
 
 type Profile = Types.PlayerProfile
 
@@ -39,8 +40,12 @@ function ProfileSchema.default(): Profile
 		-- with the starter cupboard.
 		ingredients = starterIngredients(),
 		economy = { day = 0, gathered = 0, rewards = 0, rescues = 0, bought = {} },
+		upgrades = {},
 	}
 end
+
+-- Saved upgrade ids kept per profile, known or not (a removed upgrade may come back).
+local MAX_UPGRADE_ENTRIES = 64
 
 local function isWholeNumber(value: any): boolean
 	return typeof(value) == "number" and value == value and value == math.floor(value)
@@ -63,6 +68,26 @@ local function sanitize(raw: any): Profile
 	if isWholeNumber(raw.coins) and raw.coins >= 0 then
 		profile.coins = raw.coins
 	end
+	-- Upgrades first: the satchel's capacity below depends on them.
+	if typeof(raw.upgrades) == "table" then
+		local kept = 0
+		for id, level in raw.upgrades do
+			if
+				typeof(id) == "string"
+				and isWholeNumber(level)
+				and level > 0
+				and kept < MAX_UPGRADE_ENTRIES
+			then
+				local def = UpgradeRules.byId[id]
+				-- Known upgrades are clamped to today's max level; unknown are kept.
+				profile.upgrades[id] = if def
+					then math.min(level, UpgradeRules.maxLevel(def))
+					else math.min(level, 1000)
+				kept += 1
+			end
+		end
+	end
+	local satchelCapacity = UpgradeRules.satchelCapacity(profile.upgrades)
 	local potions = raw.potions
 	if typeof(potions) == "table" then
 		if typeof(potions.stock) == "table" then
@@ -87,7 +112,7 @@ local function sanitize(raw: any): Profile
 					then cleanQuality(item.quality)
 					else nil
 				if clean and typeof(item.recipeId) == "string" then
-					if #profile.potions.satchel < Config.Satchel.Capacity then
+					if #profile.potions.satchel < satchelCapacity then
 						table.insert(
 							profile.potions.satchel,
 							{ recipeId = item.recipeId, quality = clean }
@@ -205,6 +230,7 @@ function ProfileSchema.serialize(profile: Profile): any
 			rescues = profile.economy.rescues,
 			bought = table.clone(profile.economy.bought),
 		},
+		upgrades = table.clone(profile.upgrades),
 	}
 end
 

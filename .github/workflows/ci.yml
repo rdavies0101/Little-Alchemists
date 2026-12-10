@@ -24,3 +24,6 @@ jobs:
 
       - name: Build place
         run: rojo build default.project.json -o LittleAlchemists.rbxl
+
+      - name: Check the place merge script runs
+        run: lune run scripts/merge-into-place.luau LittleAlchemists.rbxl LittleAlchemists.rbxl Merged.rbxl
