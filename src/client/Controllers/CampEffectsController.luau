@@ -17,6 +17,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local UiArt = require(ReplicatedStorage.Shared.Ui.UiArt)
 
 type FlameInfo = { part: BasePart, cframe: CFrame, size: Vector3, transparency: number }
 
@@ -58,6 +59,8 @@ local DULL = Color3.fromRGB(70, 60, 70)
 local FLASH_TWEEN = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local SPARKLES = "rbxasset://textures/particles/sparkles_main.dds"
+-- Pack03 steam wisp once uploaded (UiArt), else Roblox's built-in smoke.
+local STEAM = (UiArt.get("Steam_Wisp_1") or { id = SMOKE }).id
 local ORB_COUNT = 9
 local BASE_COLOR = Color3.fromRGB(133, 86, 179)
 
@@ -165,7 +168,7 @@ local function track(model: Model)
 	})
 	bubbles.LightEmission = 0.25
 
-	local steam = newEmitter(anchor, SMOKE)
+	local steam = newEmitter(anchor, STEAM)
 	steam.Size = NumberSequence.new(0.8, 2.4)
 	steam.Lifetime = NumberRange.new(1.2, 2)
 	steam.Speed = NumberRange.new(2, 3.5)

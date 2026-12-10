@@ -12,6 +12,9 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.Config)
 local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
 
+local Feedback = require(script.Parent.Parent.Ui.Feedback)
+local Skin = require(script.Parent.Parent.Ui.Skin)
+
 local BAND_COLORS: { [string]: Color3 } = {
 	weak = Color3.fromRGB(120, 110, 116),
 	good = Color3.fromRGB(110, 170, 230),
@@ -44,6 +47,7 @@ local function build(parent: Instance, width: number): Gauge
 	stroke.Color = Color3.fromRGB(200, 155, 83)
 	stroke.Thickness = 2
 	stroke.Parent = root
+	Skin.backdrop(root, "Panel_Leather")
 
 	local title = Instance.new("TextLabel")
 	title.Position = UDim2.fromOffset(10, 3)
@@ -122,6 +126,7 @@ type Fields = {
 	world: Gauge,
 	start: number,
 	name: string,
+	lastGrade: string,
 	connection: RBXScriptConnection?,
 }
 export type InfuseGauge = typeof(setmetatable({} :: Fields, InfuseGauge))
@@ -160,6 +165,7 @@ function InfuseGauge.new(parent: Instance, scales: { UIScale }, playerGui: Playe
 		world = world,
 		start = 0,
 		name = "",
+		lastGrade = "",
 		connection = nil,
 	}, InfuseGauge)
 end
@@ -186,6 +192,11 @@ function InfuseGauge.set(
 )
 	local holder = self.holder
 	if not name then
+		if self.name ~= "" then
+			Feedback.play("steepCollect") -- pulled out of the jar
+		end
+		self.name = ""
+		self.lastGrade = ""
 		holder.Visible = false
 		self.billboard.Enabled = false
 		if self.connection then
@@ -199,6 +210,9 @@ function InfuseGauge.set(
 		self.billboard.Adornee = jar
 	end
 	self.billboard.Enabled = jar ~= nil
+	if self.name == "" then
+		Feedback.play("steepPour")
+	end
 	self.start = start
 	self.name = name
 	if not self.connection then
@@ -206,6 +220,12 @@ function InfuseGauge.set(
 			local fraction = (Workspace:GetServerTimeNow() - self.start) / Config.Prep.InfuseSeconds
 			draw(self.panel, self.name, fraction)
 			draw(self.world, self.name, fraction)
+			-- Ding as it reaches the best moment to pull it.
+			local grade = PrepRules.gradeInfuse(fraction)
+			if grade == "perfect" and self.lastGrade ~= "perfect" then
+				Feedback.play("steepReady")
+			end
+			self.lastGrade = grade
 		end)
 	end
 end

@@ -13,11 +13,15 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
+local UiArt = require(ReplicatedStorage.Shared.Ui.UiArt)
+
+local Feedback = require(script.Parent.Parent.Ui.Feedback)
+local Skin = require(script.Parent.Parent.Ui.Skin)
 
 local WIDTH, HEIGHT = 440, 96
 local TRACK_Y, TRACK_H = 30, 62
 local BLADE_X = 70
-local NOTE = 40
+local NOTE = 48 -- note size; big enough to follow on a phone
 local FAR_X = WIDTH - NOTE / 2 - 6
 
 local COLORS = {
@@ -45,7 +49,9 @@ type Fields = {
 	track: TextButton,
 	notes: { Frame },
 	popup: TextLabel,
+	popupArt: ImageLabel,
 	popupScale: UIScale,
+	combo: number,
 	counter: TextLabel,
 	ready: TextLabel,
 	start: number,
@@ -89,6 +95,7 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 	stroke.Thickness = 2
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Parent = track
+	Skin.backdrop(track, "Chop_Board")
 
 	-- The straight line the notes travel along.
 	local rail = Instance.new("Frame")
@@ -124,6 +131,13 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 	blade.ZIndex = 3
 	blade.Parent = track
 	round(blade, 2)
+	local bladeArt = Skin.icon(track, "Chop_Blade", UDim2.fromOffset(44, TRACK_H + 24))
+	if bladeArt then
+		bladeArt.AnchorPoint = Vector2.new(0.5, 0.5)
+		bladeArt.Position = UDim2.new(0, BLADE_X, 0.5, 0)
+		bladeArt.ZIndex = 3
+		blade.Visible = false
+	end
 
 	local popup = Instance.new("TextLabel")
 	popup.Name = "Grade"
@@ -141,6 +155,16 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 	popup.Parent = root
 	local popupScale = Instance.new("UIScale")
 	popupScale.Parent = popup
+	-- Lettered grade art (Grade_Perfect...) replaces the text once uploaded.
+	local popupArt = Instance.new("ImageLabel")
+	popupArt.Name = "Art"
+	popupArt.AnchorPoint = Vector2.new(0.5, 0.5)
+	popupArt.Position = UDim2.fromScale(0.5, 0.5)
+	popupArt.Size = UDim2.fromOffset(150, 46)
+	popupArt.BackgroundTransparency = 1
+	popupArt.ScaleType = Enum.ScaleType.Fit
+	popupArt.ImageTransparency = 1
+	popupArt.Parent = popup
 
 	local counter = Instance.new("TextLabel")
 	counter.Name = "Counter"
@@ -173,7 +197,9 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 		track = track,
 		notes = {},
 		popup = popup,
+		popupArt = popupArt,
 		popupScale = popupScale,
+		combo = 0,
 		counter = counter,
 		ready = ready,
 		start = 0,
@@ -205,8 +231,37 @@ function ChopLane._result(self: ChopLane, i: number): string
 	return self.localResults[i] or ""
 end
 
+local GRADE_ART: { [string]: string } = {
+	perfect = "Grade_Perfect",
+	great = "Grade_Great",
+	good = "Grade_Good",
+	miss = "Grade_Miss",
+}
+
 function ChopLane._flash(self: ChopLane, grade: string)
-	self.popup.Text = PrepRules.GRADE_LABEL[grade] or grade
+	-- Sound: each hit in a row pitches up a step, a miss resets it.
+	if grade == "miss" then
+		self.combo = 0
+		Feedback.play("chopMiss")
+	else
+		self.combo += 1
+		local pitch = 1 + 0.05 * math.min(self.combo - 1, 8)
+		Feedback.play(if grade == "perfect" then "chopPerfect" else "chopHit", pitch)
+	end
+
+	local art = UiArt.get(GRADE_ART[grade] or "")
+	if art then
+		self.popup.Text = ""
+		self.popupArt.Image = art.id
+		self.popupArt.ImageTransparency = 0
+		TweenService:Create(
+			self.popupArt,
+			TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.35),
+			{ ImageTransparency = 1 }
+		):Play()
+	else
+		self.popup.Text = PrepRules.GRADE_LABEL[grade] or grade
+	end
 	self.popup.TextColor3 = (COLORS :: any)[grade] or COLORS.white
 	self.popup.TextTransparency = 0
 	self.popup.TextStrokeTransparency = 0.2
@@ -231,6 +286,7 @@ function ChopLane.show(self: ChopLane, start: number, pattern: string, results: 
 		self.pattern = pattern
 		self.times = PrepRules.chopNoteTimes(pattern)
 		self.localResults = table.create(#self.times, "")
+		self.combo = 0
 		for _, note in self.notes do
 			note:Destroy()
 		end
@@ -250,6 +306,7 @@ function ChopLane.show(self: ChopLane, start: number, pattern: string, results: 
 			ring.Color = COLORS.gold
 			ring.Thickness = 3
 			ring.Parent = note
+			Skin.backdrop(note, "Chop_Note")
 			self.notes[i] = note
 		end
 	end
@@ -319,7 +376,13 @@ function ChopLane._draw(self: ChopLane)
 			local x = BLADE_X + (FAR_X - BLADE_X) * (ahead / laneSeconds)
 			note.Position = UDim2.new(0, x, 0.5, 0)
 			-- Notes brighten as they near the blade.
-			note.BackgroundTransparency = math.clamp(ahead / laneSeconds, 0, 0.6)
+			local fade = math.clamp(ahead / laneSeconds, 0, 0.6)
+			local art = Skin.of(note)
+			if art then
+				art.ImageTransparency = fade
+			else
+				note.BackgroundTransparency = fade
+			end
 		end
 	end
 	self.ready.Visible = #self.times > 0 and t < self.times[1] - laneSeconds * 0.6

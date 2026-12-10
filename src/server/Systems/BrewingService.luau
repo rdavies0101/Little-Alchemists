@@ -469,6 +469,8 @@ local function recipeView(brew: Types.BrewState): Types.RecipeView
 				elseif step.prep == "infuse" then "Steep & add"
 				else "Add",
 			color = ingredient.color,
+			ingredient = ingredient.id,
+			prep = step.prep,
 		})
 	end
 	local current = brew.recipe.steps[brew.stepIndex]
