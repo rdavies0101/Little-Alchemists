@@ -364,6 +364,20 @@ return table.freeze({
 		-- it just never earns an ingredient reward.
 		QualityBase = 25,
 		QualityBonusAtMax = 1,
+		-- Shuffle: one tap moves the satchel's front potion to the back. It is a
+		-- short fumble: no selling or shuffling again for this many seconds, and
+		-- it resets the combo. Planning the satchel order saves the time.
+		ShuffleSeconds = 1.5,
+		-- Combo for clean selling: each sale within WindowSeconds of the last,
+		-- with no shuffle between, adds a point (NewEffectPoints when its effect
+		-- differs from the last sale's). Gold bonus = (points - 1) x StepBonus,
+		-- up to MaxBonus. The bonus still respects MaxGoldPerSale.
+		Combo = table.freeze({
+			WindowSeconds = 20,
+			StepBonus = 0.05,
+			MaxBonus = 0.25,
+			NewEffectPoints = 2,
+		}),
 		-- Hard ceiling on gold from one sale, whatever the factors say.
 		MaxGoldPerSale = 150,
 		-- Ingredient rewards: at most this many per player per in-game day, so
@@ -398,7 +412,7 @@ return table.freeze({
 				priceMultiplier = 1.4,
 				qualityWishes = { 35, 60 },
 				ingredientChance = 0.15,
-				ingredientIds = { "moonberry", "glowcap" },
+				ingredientIds = { "moonberry", "emberroot" },
 				color = Color3.fromRGB(120, 140, 125),
 				hat = Color3.fromRGB(86, 150, 92),
 			},
@@ -411,7 +425,7 @@ return table.freeze({
 				priceMultiplier = 2.2,
 				qualityWishes = { 60, 90 },
 				ingredientChance = 0.25,
-				ingredientIds = { "glowcap" },
+				ingredientIds = { "emberroot" },
 				color = Color3.fromRGB(140, 128, 150),
 				hat = Color3.fromRGB(230, 190, 80),
 			},

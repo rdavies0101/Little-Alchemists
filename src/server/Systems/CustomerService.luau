@@ -3,6 +3,8 @@
 -- map spots, gives each a readable request, and decides every sale. Players
 -- sell through the ProximityPrompt on a customer; the server re-checks who,
 -- where and how often, then takes the FRONT potion of the satchel (FIFO).
+-- Customers ask for an effect; any tier of it sells at that potion's price.
+-- Selling in a row without shuffling the satchel builds a combo bonus.
 -- Any player can serve any customer; the first valid sale wins and the
 -- customer is marked served before anything else can happen.
 
@@ -11,8 +13,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
+local Effects = require(ReplicatedStorage.Shared.Brewing.Effects)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
@@ -53,8 +55,13 @@ local CustomerService = {}
 
 local SELL = Config.Selling
 local TYPES: { CustomerType } = SELL.Types :: any
+local recipeEffect: { [string]: string } = {}
+for _, recipe in Recipes.list do
+	recipeEffect[recipe.id] = recipe.effect
+end
 local PRICE_RULES: SellTypes.PriceRules = {
 	BasePrice = SELL.BasePrice,
+	RecipeEffect = recipeEffect,
 	QualityBase = SELL.QualityBase,
 	QualityBonusAtMax = SELL.QualityBonusAtMax,
 	MaxGoldPerSale = SELL.MaxGoldPerSale,
@@ -75,7 +82,11 @@ local nextId = 0
 local nextSpawnAt = 0
 local folder: Folder
 local stateRemote: RemoteEvent
-local recipeIds: { string } = {}
+local effectIds: { string } = {} -- effects with at least one sellable potion
+
+-- Combo per player: streak points, when the last sale was, its effect.
+type Combo = { points: number, lastAt: number, lastEffect: string }
+local combos: { [Player]: Combo } = {}
 
 -- Ingredient rewards given per player in the current in-game day.
 local ingredientDay: { [Player]: { day: number, count: number } } = {}
@@ -103,10 +114,37 @@ local function potionName(recipeId: string): string
 	return if recipe then recipe.name else "?"
 end
 
--- The finished potion's colour, the same one stock, satchel and brew use.
-local function potionColor(recipeId: string): Color3
-	local recipe = Recipes.byId[recipeId]
-	return if recipe then BrewRules.finishedColor(recipe) else GREY
+-- An effect's family colour (each tier's bottle is a shade of it).
+local function effectColor(effectId: string): Color3
+	local effect = Effects.byId[effectId]
+	return if effect then effect.color else GREY
+end
+
+-- Streak after a sale of `effect` now: +1 per sale inside the window, +NewEffect
+-- points when the effect differs from the last sale's.
+local function bumpCombo(player: Player, effect: string): Combo
+	local cfg = SELL.Combo
+	local now = os.clock()
+	local combo = combos[player]
+	if not combo or combo.points <= 0 or now - combo.lastAt > cfg.WindowSeconds then
+		combo = { points = 1, lastAt = now, lastEffect = effect }
+	else
+		combo.points += if effect ~= combo.lastEffect then cfg.NewEffectPoints else 1
+		combo.lastAt = now
+		combo.lastEffect = effect
+	end
+	combos[player] = combo
+	return combo
+end
+
+-- Points the next sale would be at (for its bonus), without changing anything.
+local function pendingPoints(player: Player, effect: string): number
+	local cfg = SELL.Combo
+	local combo = combos[player]
+	if not combo or combo.points <= 0 or os.clock() - combo.lastAt > cfg.WindowSeconds then
+		return 1
+	end
+	return combo.points + (if effect ~= combo.lastEffect then cfg.NewEffectPoints else 1)
 end
 
 local function sendState(player: Player)
@@ -299,14 +337,14 @@ local function buildBillboard(
 	swatch.Name = "Swatch"
 	swatch.Size = UDim2.fromOffset(22, 22)
 	swatch.Position = UDim2.fromOffset(8, 25)
-	swatch.BackgroundColor3 = potionColor(request.recipeId)
+	swatch.BackgroundColor3 = effectColor(request.effect)
 	swatch.BorderSizePixel = 0
 	swatch.Parent = card
 	local round = Instance.new("UICorner")
 	round.CornerRadius = UDim.new(1, 0)
 	round.Parent = swatch
 
-	local want = textLabel(card, "Want", potionName(request.recipeId), 24, 24)
+	local want = textLabel(card, "Want", `{Effects.name(request.effect)}  ·  any tier`, 24, 22)
 	want.Size = UDim2.new(1, -44, 0, 24)
 	want.Position = UDim2.fromOffset(36, 24)
 	want.TextXAlignment = Enum.TextXAlignment.Left
@@ -386,7 +424,7 @@ local function buildModel(
 	end
 	model.PrimaryPart = body
 	model:SetAttribute("CustomerType", customerType.id)
-	model:SetAttribute("RecipeId", request.recipeId)
+	model:SetAttribute("Effect", request.effect)
 	model:SetAttribute("MinQuality", request.minQuality)
 	model:SetAttribute("State", "waiting")
 	local speech = buildBillboard(head, customerType, request)
@@ -438,9 +476,9 @@ local function refusalText(
 	refusal: SellTypes.Refusal?
 ): string
 	if refusal == "wrongPotion" then
-		return `They want {potionName(customer.request.recipeId)}. Your next potion is {potionName(
+		return `They want {Effects.name(customer.request.effect)}. Your next potion is {potionName(
 			front.recipeId
-		)}.`
+		)}: shuffle your satchel.`
 	end
 	return "They won't take that potion."
 end
@@ -468,19 +506,26 @@ local function trySell(player: Player, customer: Customer)
 		toast(player, "Your potions are still loading.", "info")
 		return
 	end
+	if PotionService.isFumbling(player) then
+		toast(player, "Still sorting your satchel...", "info")
+		return
+	end
 	local front = PotionService.satchel(player)[1]
 	if not front then
 		toast(player, "Your satchel is empty. Fill it at a potion dispenser.", "info")
 		return
 	end
 
+	local effect = recipeEffect[front.recipeId] or ""
+	local points = pendingPoints(player, effect)
 	local outcome = SaleRules.evaluate(
 		customer.customerType,
 		customer.request,
 		front,
 		PRICE_RULES,
 		rng:NextNumber(),
-		rng:NextNumber()
+		rng:NextNumber(),
+		SaleRules.comboBonus(points, SELL.Combo.StepBonus, SELL.Combo.MaxBonus)
 	)
 	if not outcome.accepted then
 		toast(player, refusalText(customer, front, outcome.refusal), "bad")
@@ -498,11 +543,17 @@ local function trySell(player: Player, customer: Customer)
 		return
 	end
 
+	local combo = bumpCombo(player, effect)
 	local gold = outcome.gold
 	if not DataService.addCoins(player, gold) then
 		warn(`[Selling] could not add {gold} coins for {player.Name}`)
 	end
-	local reward = `{potionName(sold.recipeId)} {QualityStars.text(sold.quality)}  +{gold} coins`
+	local bonus = SaleRules.comboBonus(combo.points, SELL.Combo.StepBonus, SELL.Combo.MaxBonus)
+	local comboText = if bonus > 0
+		then `  ·  combo {combo.points} +{math.floor(bonus * 100 + 0.5)}%`
+		else ""
+	local reward =
+		`{potionName(sold.recipeId)} {QualityStars.text(sold.quality)}  +{gold} coins{comboText}`
 	local ingredientId = outcome.ingredientId
 	if ingredientId and Ingredients.byId[ingredientId] and ingredientAllowed(player) then
 		InventoryService.give(player, ingredientId, 1)
@@ -519,12 +570,12 @@ end
 
 local function spawnCustomer(now: number)
 	local spot = freeSpot(now)
-	if not spot or #recipeIds == 0 then
+	if not spot or #effectIds == 0 then
 		return
 	end
 	local customerType = SaleRules.pickType(TYPES, rng:NextNumber())
 	local request =
-		SaleRules.makeRequest(customerType, recipeIds, rng:NextNumber(), rng:NextNumber())
+		SaleRules.makeRequest(customerType, effectIds, rng:NextNumber(), rng:NextNumber())
 	nextId += 1
 	local id = nextId
 	local model, body, speech = buildModel(spot, customerType, request, id)
@@ -593,7 +644,9 @@ function CustomerService.init()
 	stateRemote = Network.get("SellState")
 	for _, recipe in Recipes.list do
 		if SELL.BasePrice[recipe.id] then
-			table.insert(recipeIds, recipe.id)
+			if not table.find(effectIds, recipe.effect) then
+				table.insert(effectIds, recipe.effect)
+			end
 		else
 			warn(`[Selling] no BasePrice for {recipe.id}; customers won't ask for it`)
 		end
@@ -607,6 +660,15 @@ function CustomerService.init()
 	end
 	Players.PlayerRemoving:Connect(function(player: Player)
 		ingredientDay[player] = nil
+		combos[player] = nil
+	end)
+	-- Shuffling the satchel breaks the combo.
+	PotionService.onShuffled(function(player: Player)
+		local combo = combos[player]
+		if combo and combo.points > 0 then
+			combo.points = 0
+			toast(player, "Shuffled: combo reset", "info")
+		end
 	end)
 end
 

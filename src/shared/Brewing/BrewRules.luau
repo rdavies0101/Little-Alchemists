@@ -135,20 +135,23 @@ local function mixAfter(recipe: Types.Recipe, count: number): Color3
 end
 
 -- Colour of a recipe's finished potion (bottles, dispensers, satchel).
+-- A recipe may set its own bottle colour (each tier a shade of its effect).
 function BrewRules.finishedColor(recipe: Types.Recipe): Color3
-	return mixAfter(recipe, #recipe.steps)
+	return recipe.color or mixAfter(recipe, #recipe.steps)
 end
 
 function BrewRules.potionColor(state: BrewState): Color3
 	local steps = state.recipe.steps
 	if state.complete then
-		return mixAfter(state.recipe, #steps)
+		return BrewRules.finishedColor(state.recipe)
 	end
 	local from = mixAfter(state.recipe, state.stepIndex - 1)
 	if not state.added then
 		return from
 	end
-	local to = mixAfter(state.recipe, state.stepIndex)
+	local to = if state.stepIndex >= #steps
+		then BrewRules.finishedColor(state.recipe)
+		else mixAfter(state.recipe, state.stepIndex)
 	local fraction = math.clamp(state.elapsed / steps[state.stepIndex].duration, 0, 1)
 	-- A small immediate tint when the ingredient goes in, then the slow shift.
 	return from:Lerp(to, 0.12 + 0.88 * fraction)

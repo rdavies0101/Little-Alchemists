@@ -38,6 +38,8 @@ local PotionService = {}
 
 local changedListeners: { (Player) -> () } = {}
 local stateRemote: RemoteEvent
+local shuffledListeners: { (Player) -> () } = {}
+local fumbleUntil: { [Player]: number } = {}
 local messages: { [Player]: string } = {}
 local pendingSend: { [Player]: boolean } = {}
 
@@ -241,6 +243,37 @@ function PotionService.putBack(player: Player, recipeId: string): (PotionItem?, 
 	return item, nil
 end
 
+-- Is the player mid-shuffle (no selling until it ends)?
+function PotionService.isFumbling(player: Player): boolean
+	return os.clock() < (fumbleUntil[player] or 0)
+end
+
+-- Called after a player shuffles their satchel (selling resets its combo).
+function PotionService.onShuffled(listener: (Player) -> ())
+	table.insert(shuffledListeners, listener)
+end
+
+-- Move the front potion to the back of the satchel (a short fumble).
+local function shuffle(player: Player)
+	local potions = potionsOf(player)
+	if not potions or PotionService.isFumbling(player) then
+		return
+	end
+	if #potions.satchel < 2 then
+		notify(player, "Nothing to shuffle")
+		return
+	end
+	local front = table.remove(potions.satchel, 1)
+	if front then
+		table.insert(potions.satchel, front)
+	end
+	fumbleUntil[player] = os.clock() + Config.Selling.ShuffleSeconds
+	changed(player, "Shuffling...")
+	for _, listener in shuffledListeners do
+		task.spawn(listener, player)
+	end
+end
+
 function PotionService.onChanged(listener: (Player) -> ())
 	table.insert(changedListeners, listener)
 end
@@ -250,6 +283,12 @@ end
 function PotionService.init()
 	stateRemote = Network.get("PotionState")
 	Network.get("PotionAction").OnServerEvent:Connect(function(player: Player, verb: unknown)
+		if verb == "shuffle" then
+			if RateLimiter.allow(player, "potionShuffle", 2, 2) then
+				shuffle(player)
+			end
+			return
+		end
 		if verb ~= "hello" or not RateLimiter.allow(player, "potionHello", 1, 3) then
 			return
 		end
@@ -283,6 +322,7 @@ function PotionService.start()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		messages[player] = nil
 		pendingSend[player] = nil
+		fumbleUntil[player] = nil
 	end)
 end
 

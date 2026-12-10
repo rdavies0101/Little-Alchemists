@@ -48,19 +48,36 @@ local function parFor(steps: { Types.RecipeStep }): number
 	)
 end
 
+-- Each recipe makes one effect at one tier (Brewing/Effects). Ids stay as they
+-- were so saved stock keeps working; names show the effect and tier.
 -- Heat windows tighten and drop down the list: the first recipe is forgiving
 -- (a big log sits comfortably inside it), later ones overshoot a big or split
 -- log left burning, so you manage kindling and split logs instead.
-local rawList: { { id: string, name: string, batch: number, steps: { Types.RecipeStep } } } = {
+type RawRecipe = {
+	id: string,
+	name: string,
+	effect: string,
+	tier: number,
+	color: Color3,
+	batch: number,
+	steps: { Types.RecipeStep },
+}
+local rawList: { RawRecipe } = {
 	{
 		id = "sunbloom_tonic",
-		name = "Sunbloom Tonic",
+		name = "Stamina I",
+		effect = "stamina",
+		tier = 1,
+		color = Color3.fromRGB(245, 205, 95),
 		batch = 3,
 		steps = { step("sunbloom", nil, { 42, 78 }, { 0.6, 1.6 }, 5) },
 	},
 	{
 		id = "moonberry_brew",
-		name = "Moonberry Brew",
+		name = "Stamina II",
+		effect = "stamina",
+		tier = 2,
+		color = Color3.fromRGB(235, 160, 50),
 		batch = 3,
 		steps = {
 			step("sunbloom", nil, { 40, 70 }, { 0.6, 1.6 }, 5),
@@ -69,25 +86,32 @@ local rawList: { { id: string, name: string, batch: number, steps: { Types.Recip
 	},
 	{
 		id = "glowcap_elixir",
-		name = "Glowcap Elixir",
+		name = "Stamina III",
+		effect = "stamina",
+		tier = 3,
+		color = Color3.fromRGB(214, 108, 38),
 		batch = 3,
 		steps = {
 			step("sunbloom", nil, { 38, 64 }, { 0.6, 1.6 }, 5),
 			step("moonberry", "chop", { 34, 58 }, { 0.8, 1.8 }, 6, nil, "swing"),
-			-- Figure of 8 is harder than circling, so the speed band is wider.
-			step("glowcap", "grind", { 30, 50 }, { 0.8, 1.8 }, 7, "figure8", "spiral"),
+			-- Crushed emberroot is a slow burn. Figure of 8 is harder than
+			-- circling, so the speed band is wider.
+			step("emberroot", "grind", { 30, 50 }, { 0.8, 1.8 }, 7, "figure8", "spiral"),
 		},
 	},
 	-- Practice brew for infusing: start the frostmint steeping while the
-	-- sunbloom brews, then pull it at the right moment.
+	-- moonberry brews, then pull it at the right moment. Not sold yet (no
+	-- dispenser or price).
 	{
 		id = "frostmint_cordial",
-		name = "Frostmint Cordial",
+		name = "Cooling I",
+		effect = "cooling",
+		tier = 1,
+		color = Color3.fromRGB(140, 220, 205),
 		batch = 3,
 		steps = {
-			step("sunbloom", nil, { 40, 68 }, { 0.6, 1.6 }, 6),
+			step("moonberry", "chop", { 40, 68 }, { 0.6, 1.6 }, 6, nil, "steady"),
 			step("frostmint", "infuse", { 36, 60 }, { 0.7, 1.7 }, 5),
-			step("glowcap", "grind", { 34, 56 }, { 0.7, 1.7 }, 5, nil, "zigzag"),
 		},
 	},
 }
@@ -97,6 +121,9 @@ for _, raw in rawList do
 	table.insert(list, {
 		id = raw.id,
 		name = raw.name,
+		effect = raw.effect,
+		tier = raw.tier,
+		color = raw.color,
 		batch = raw.batch,
 		parSeconds = parFor(raw.steps),
 		steps = raw.steps,

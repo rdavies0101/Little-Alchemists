@@ -18,6 +18,13 @@ local list: { Types.Ingredient } = {
 		color = Color3.fromRGB(132, 81, 179),
 	},
 	{ id = "glowcap", name = "Glowcap", category = "Fungi", color = Color3.fromRGB(103, 176, 219) },
+	-- Dual-use root (design note): chopped gives Warmth, crushed gives Stamina.
+	{
+		id = "emberroot",
+		name = "Emberroot",
+		category = "Herbs",
+		color = Color3.fromRGB(196, 112, 62),
+	},
 	-- Steeped in the infusing jar (set and collect).
 	{
 		id = "frostmint",

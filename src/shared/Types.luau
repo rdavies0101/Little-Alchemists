@@ -74,6 +74,9 @@ export type RecipeStep = {
 export type Recipe = {
 	id: string,
 	name: string,
+	effect: string, -- Brewing/Effects id; customers ask for this
+	tier: number, -- 1-3; higher tiers sell for more
+	color: Color3?, -- finished bottle colour (a shade of the effect's colour)
 	batch: number, -- doses produced
 	parSeconds: number, -- finish time that earns full quality
 	steps: { RecipeStep },

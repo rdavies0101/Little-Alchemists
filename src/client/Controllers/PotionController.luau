@@ -9,6 +9,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Effects = require(ReplicatedStorage.Shared.Brewing.Effects)
+local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Types = require(ReplicatedStorage.Shared.Types)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
@@ -72,7 +74,7 @@ local function buildHud()
 	strip.Name = "Satchel"
 	strip.AnchorPoint = Vector2.new(0, 0.5)
 	strip.Position = UDim2.new(0, 6, 0.5, 0)
-	strip.Size = UDim2.fromOffset(64, 40 + 34 * Config.Satchel.Capacity)
+	strip.Size = UDim2.fromOffset(64, 40 + 34 * Config.Satchel.Capacity + 46)
 	strip.BackgroundColor3 = COLORS.panel
 	strip.BackgroundTransparency = 0.25
 	strip.Parent = gui
@@ -117,8 +119,39 @@ local function buildHud()
 		q.TextStrokeTransparency = 0.3
 		q.Text = ""
 		q.Parent = slot
+		-- Tier numeral beside the bottle (the colour shade also shows it).
+		local tier = Instance.new("TextLabel")
+		tier.Name = "Tier"
+		tier.AnchorPoint = Vector2.new(0, 0.5)
+		tier.Position = UDim2.new(1, 1, 0.5, 0)
+		tier.Size = UDim2.fromOffset(17, 16)
+		tier.BackgroundTransparency = 1
+		tier.Font = Enum.Font.FredokaOne
+		tier.TextSize = 11
+		tier.TextColor3 = COLORS.gold
+		tier.Text = ""
+		tier.Parent = slot
 		table.insert(slots, slot)
 	end
+
+	-- Shuffle: move the front potion to the back (a short fumble that resets
+	-- the selling combo). Planning the order you load saves the time.
+	local shuffle = Instance.new("TextButton")
+	shuffle.Name = "Shuffle"
+	shuffle.AnchorPoint = Vector2.new(0.5, 1)
+	shuffle.Position = UDim2.new(0.5, 0, 1, -6)
+	shuffle.Size = UDim2.fromOffset(56, 36)
+	shuffle.BackgroundColor3 = COLORS.slot
+	shuffle.Font = Enum.Font.FredokaOne
+	shuffle.TextSize = 13
+	shuffle.TextColor3 = COLORS.cream
+	shuffle.Text = "Shuffle"
+	shuffle.AutoButtonColor = true
+	shuffle.Parent = strip
+	corner(shuffle, 10)
+	shuffle.Activated:Connect(function()
+		Net.waitFor("PotionAction"):FireServer("shuffle")
+	end)
 
 	toast = Instance.new("TextLabel")
 	toast.Name = "Toast"
@@ -193,12 +226,16 @@ local function render(snap: Types.PotionSnapshot)
 	for i, slot in slots do
 		local item = snap.satchel[i]
 		local q = slot:FindFirstChild("Quality") :: TextLabel
+		local tier = slot:FindFirstChild("Tier") :: TextLabel
+		local recipe = item and Recipes.byId[item.recipeId]
 		if item then
 			slot.BackgroundColor3 = colorFor(snap, item.recipeId)
 			q.Text = stars(item.quality)
+			tier.Text = if recipe then Effects.tierName(recipe.tier) else ""
 		else
 			slot.BackgroundColor3 = COLORS.slot
 			q.Text = ""
+			tier.Text = ""
 		end
 	end
 	for _, view in views do
