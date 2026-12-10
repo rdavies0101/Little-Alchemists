@@ -23,7 +23,9 @@ return table.freeze({
 		-- Hub centre and the distance from it to each camp's narrow (hub) end.
 		-- The central hub is 58 across (radius 29), so 48 leaves a ~19 stud walk
 		-- between its outer edge and the camp entrances.
-		HubCenter = Vector3.new(0, 0, 0),
+		-- Centre of the town plaza in the Studio town (plaza top is y 18.12; the
+		-- camps stand a hair above it so their floors don't flicker against it).
+		HubCenter = Vector3.new(0, 18.15, -20),
 		InnerRadius = 48,
 		-- Claim a camp automatically when a player joins (the only claim path for now).
 		AutoClaimOnJoin = true,
@@ -66,9 +68,17 @@ return table.freeze({
 	}),
 
 	-- Greybox town and hub, built by server/Systems/MapService from these numbers
-	-- and the layout in shared/Map/TownLayout.luau. Studs; hub centre is (0, 0, 0),
+	-- and the layout in shared/Map/TownLayout.luau. Studs; in the greybox town the hub centre is (0, 0, 0),
 	-- north is -Z, slot 1 sits at +Z (south) and slots go round clockwise.
 	Map = table.freeze({
+		-- Rob's hand-built Studio town: a Workspace folder with this name. When it
+		-- exists MapService builds only the camp-slot outlines and dispenser pads
+		-- round Camps.HubCenter and leaves the ground, roads, houses and the central
+		-- hub to the place. Without it (a bare Rojo place) the old greybox town is
+		-- built instead, for quick tests.
+		StudioTown = table.freeze({
+			FolderName = "LA_Town_V14",
+		}),
 		-- Floor heights of the three town tiers (tops of the walkable slabs).
 		-- The hub is on the middle tier, so camp code keeps working at y = 0.
 		Levels = table.freeze({

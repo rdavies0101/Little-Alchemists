@@ -46,3 +46,15 @@ Don't run the pack's `SetupHub_CommandBar.lua`; the server does the same setup
 
 The loader scales the model so the Foundation is 58 across, so it doesn't
 matter whether the importer used metres or studs.
+
+## The Studio town
+
+The place now holds a hand-built town (Workspace `LA_Town_V14`, with its own
+`LA_CentralHub`). When that folder exists the server skips the generated
+greybox town and only adds camp-slot outlines and dispenser pads round
+`Config.Camps.HubCenter` (0, 18.15, -20), the plaza centre. A Rojo-built place
+has no such town, so **publishing a build to the test place would replace it**:
+the Publish workflow now only publishes when the repository variable
+`PUBLISH_TEST_PLACE` is `true` (Settings > Secrets and variables > Actions >
+Variables). Until the town lives in a place file the build can use, sync code
+into the open place with Rojo in Studio instead.

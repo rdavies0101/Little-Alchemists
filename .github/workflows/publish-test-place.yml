@@ -24,6 +24,7 @@ jobs:
       ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
       ROBLOX_UNIVERSE_ID: ${{ secrets.ROBLOX_UNIVERSE_ID }}
       ROBLOX_PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID }}
+      PUBLISH_TEST_PLACE: ${{ vars.PUBLISH_TEST_PLACE }}
     steps:
       - uses: actions/checkout@v4
 
@@ -52,7 +53,10 @@ jobs:
       - name: Check secrets are set
         id: secrets
         run: |
-          if [ -z "$ROBLOX_API_KEY" ] || [ -z "$ROBLOX_UNIVERSE_ID" ] || [ -z "$ROBLOX_PLACE_ID" ]; then
+          if [ "$PUBLISH_TEST_PLACE" != "true" ]; then
+            echo "::warning::Publishing is off. This build has no Studio town, so it would replace the hand-built town in the test place. Set the repository variable PUBLISH_TEST_PLACE to true to publish anyway."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$ROBLOX_API_KEY" ] || [ -z "$ROBLOX_UNIVERSE_ID" ] || [ -z "$ROBLOX_PLACE_ID" ]; then
             echo "::warning::Roblox secrets are not set yet, so the place was built but not published. See docs/test-place-publishing.md"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else

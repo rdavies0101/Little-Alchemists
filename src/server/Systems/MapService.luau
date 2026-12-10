@@ -352,69 +352,71 @@ local function cutPit(layer: Part, center: Vector3, radius: number)
 	layer:Destroy()
 end
 
-local function buildHub(parent: Folder)
+local function buildHub(parent: Folder, external: boolean)
 	local hub = folder(parent, "Hub")
 	local camps = Config.Camps
 	local h = MAP.Hub
 	local center = camps.HubCenter
 	local y0 = center.Y
-	local pit = MAP.CentralHub.PitCutRadius
-	-- Layered discs: outer ring walk, plaza, walk round the central hub. Each
-	-- has the hub's sunken pit cut out of its middle.
-	local layers = {
-		disc(
-			hub,
-			"OuterWalk",
-			center,
-			h.PlazaRadius,
-			2,
-			y0 - 0.1,
-			STONE,
-			{ material = Enum.Material.Cobblestone }
-		),
-		disc(
-			hub,
-			"Plaza",
-			center,
-			h.OuterWalkInnerRadius,
-			0.5,
-			y0 - 0.08,
-			PLAZA,
-			{ material = Enum.Material.Sandstone }
-		),
-		disc(
-			hub,
-			"HubWalk",
-			center,
-			camps.InnerRadius,
-			0.5,
-			y0 - 0.06,
-			WALK,
-			{ material = Enum.Material.Sandstone }
-		),
-	}
-	for _, layer in layers do
-		cutPit(layer, center, pit)
-	end
-
-	-- Radial walks between neighbouring camps, from the hub walk to the outer ring.
 	local slotCount = camps.SlotCount
-	local spacing = 2 * math.pi / slotCount
-	for i = 1, slotCount do
-		local angle = CampLayout.slotAngle(i, slotCount) + spacing / 2
-		local dir = Vector2.new(math.sin(angle), math.cos(angle))
-		local a = Vector2.new(center.X, center.Z) + dir * (camps.InnerRadius - 2)
-		local b = Vector2.new(center.X, center.Z) + dir * (h.OuterWalkInnerRadius + 2)
-		strip(hub, `Lane{i}`, a, b, h.LaneWidth, y0 - 0.07, WALK)
-	end
+	if not external then
+		local pit = MAP.CentralHub.PitCutRadius
+		-- Layered discs: outer ring walk, plaza, walk round the central hub. Each
+		-- has the hub's sunken pit cut out of its middle.
+		local layers = {
+			disc(
+				hub,
+				"OuterWalk",
+				center,
+				h.PlazaRadius,
+				2,
+				y0 - 0.1,
+				STONE,
+				{ material = Enum.Material.Cobblestone }
+			),
+			disc(
+				hub,
+				"Plaza",
+				center,
+				h.OuterWalkInnerRadius,
+				0.5,
+				y0 - 0.08,
+				PLAZA,
+				{ material = Enum.Material.Sandstone }
+			),
+			disc(
+				hub,
+				"HubWalk",
+				center,
+				camps.InnerRadius,
+				0.5,
+				y0 - 0.06,
+				WALK,
+				{ material = Enum.Material.Sandstone }
+			),
+		}
+		for _, layer in layers do
+			cutPit(layer, center, pit)
+		end
 
-	-- The central hub tower: its walkway top sits just above the plaza.
-	local origin = CFrame.new(center.X, y0 - 0.1, center.Z)
-		* CFrame.Angles(0, math.rad(MAP.CentralHub.YawDegrees), 0)
-	local tower = CentralHub.build(hub, origin)
-	local labelAnchor = tower:FindFirstChild("BeaconAnchor", true)
-	if labelAnchor and labelAnchor:IsA("BasePart") then
-		label(labelAnchor, "Hub", 12, 400)
+		-- Radial walks between neighbouring camps, from the hub walk to the outer ring.
+		local spacing = 2 * math.pi / slotCount
+		for i = 1, slotCount do
+			local angle = CampLayout.slotAngle(i, slotCount) + spacing / 2
+			local dir = Vector2.new(math.sin(angle), math.cos(angle))
+			local a = Vector2.new(center.X, center.Z) + dir * (camps.InnerRadius - 2)
+			local b = Vector2.new(center.X, center.Z) + dir * (h.OuterWalkInnerRadius + 2)
+			strip(hub, `Lane{i}`, a, b, h.LaneWidth, y0 - 0.07, WALK)
+		end
+
+		-- The central hub tower: its walkway top sits just above the plaza.
+		local origin = CFrame.new(center.X, y0 - 0.1, center.Z)
+			* CFrame.Angles(0, math.rad(MAP.CentralHub.YawDegrees), 0)
+		local tower = CentralHub.build(hub, origin)
+		local labelAnchor = tower:FindFirstChild("BeaconAnchor", true)
+		if labelAnchor and labelAnchor:IsA("BasePart") then
+			label(labelAnchor, "Hub", 12, 400)
+		end
 	end
 
 	-- Faint outline and number for every camp slot, so free slots are visible.
@@ -646,11 +648,12 @@ local function buildTrees(parent: Folder)
 	end
 end
 
-local function buildMarkers(parent: Folder)
+local function buildMarkers(parent: Folder, hubOnly: boolean)
 	local markers = folder(parent, "Markers")
 
 	local customers = folder(markers, "CustomerSpots")
-	for _, spot in TownLayout.customerSpots do
+	local spotList: { TownLayout.Spot } = if hubOnly then {} else TownLayout.customerSpots
+	for _, spot in spotList do
 		local top = levelTop(spot.level) + ROAD_RISE
 		local p = part(
 			customers,
@@ -666,7 +669,8 @@ local function buildMarkers(parent: Folder)
 	end
 
 	local pockets = folder(markers, "GatheringPockets")
-	for _, pocket in TownLayout.gatheringPockets do
+	local pocketList: { TownLayout.Pocket } = if hubOnly then {} else TownLayout.gatheringPockets
+	for _, pocket in pocketList do
 		local top = levelTop(pocket.level) + ROAD_RISE
 		local p = disc(
 			pockets,
@@ -701,6 +705,16 @@ local function buildMarkers(parent: Folder)
 	end
 end
 
+-- The imported hub already in the Studio town: tag it and tell the client where
+-- its middle is, so HubAnimationController can animate its crystal parts.
+local function adoptStudioHub(hub: Model)
+	local center = Config.Camps.HubCenter
+	hub:SetAttribute("LAHub", true)
+	hub:SetAttribute("Center", center)
+	hub:SetAttribute("Look", "Studio")
+	CollectionService:AddTag(hub, "CentralHub")
+end
+
 function MapService.init()
 	local existing = Workspace:FindFirstChild("Map")
 	if existing then
@@ -708,14 +722,37 @@ function MapService.init()
 	end
 	root = Instance.new("Folder")
 	root.Name = "Map"
+
+	-- The real town is built by hand in Studio (Config.Map.StudioTown): its
+	-- ground, roads, houses, bridges and the central hub are already in the
+	-- place, so the generated greybox town stays out of the way. Only the
+	-- camp-slot outlines and dispenser pads are added, round Config.Camps.HubCenter.
+	local studio = MAP.StudioTown
+	local town = Workspace:FindFirstChild(studio.FolderName)
+	if town then
+		local hub = Workspace:FindFirstChild("LA_CentralHub")
+		if hub and hub:IsA("Model") then
+			adoptStudioHub(hub)
+		else
+			warn(
+				"[MapService] Studio town found but no LA_CentralHub model; building the greybox hub"
+			)
+		end
+		buildHub(root, hub ~= nil)
+		buildMarkers(root, true)
+		root.Parent = Workspace
+		return
+	end
+
+	-- No Studio town (a bare Rojo place): the old greybox town, for quick tests.
 	buildGround(root)
-	buildHub(root)
+	buildHub(root, false)
 	buildRoads(root)
 	buildStairs(root)
 	buildBridges(root)
 	buildLandmarks(root)
 	buildTrees(root)
-	buildMarkers(root)
+	buildMarkers(root, false)
 	root.Parent = Workspace
 end
 
