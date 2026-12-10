@@ -1,7 +1,8 @@
 name: Publish test place
 
-# Builds the place with Rojo and publishes it to the private Roblox test place
-# on every push to main (which includes every merged pull request).
+# Builds the repo's code with Rojo, merges it into the latest saved version of
+# the private Roblox test place (keeping the hand-built town, terrain and kits)
+# and publishes the result, on every push to main (every merged pull request).
 # Setup steps for the API key and secrets: docs/test-place-publishing.md
 on:
   push:
@@ -24,6 +25,7 @@ jobs:
       ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
       ROBLOX_UNIVERSE_ID: ${{ secrets.ROBLOX_UNIVERSE_ID }}
       ROBLOX_PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID }}
+      PUBLISH_TEST_PLACE: ${{ vars.PUBLISH_TEST_PLACE }}
     steps:
       - uses: actions/checkout@v4
 
@@ -52,17 +54,28 @@ jobs:
       - name: Check secrets are set
         id: secrets
         run: |
-          if [ -z "$ROBLOX_API_KEY" ] || [ -z "$ROBLOX_UNIVERSE_ID" ] || [ -z "$ROBLOX_PLACE_ID" ]; then
+          if [ "$PUBLISH_TEST_PLACE" = "false" ]; then
+            echo "::warning::Publishing is turned off by the repository variable PUBLISH_TEST_PLACE=false."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$ROBLOX_API_KEY" ] || [ -z "$ROBLOX_UNIVERSE_ID" ] || [ -z "$ROBLOX_PLACE_ID" ]; then
             echo "::warning::Roblox secrets are not set yet, so the place was built but not published. See docs/test-place-publishing.md"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Download the saved place
+        if: steps.secrets.outputs.ready == 'true'
+        run: scripts/download-place.sh SavedPlace.rbxl
+
+      - name: Merge the code into the saved place
+        if: steps.secrets.outputs.ready == 'true'
+        run: lune run scripts/merge-into-place.luau SavedPlace.rbxl LittleAlchemists.rbxl Merged.rbxl
+
       - name: Publish to Roblox
         id: publish
         if: steps.secrets.outputs.ready == 'true'
-        run: scripts/publish-place.sh LittleAlchemists.rbxl Published
+        run: scripts/publish-place.sh Merged.rbxl Published
 
       - name: Summary
         if: steps.publish.outcome == 'success'
