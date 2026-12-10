@@ -6,11 +6,11 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.Config)
 local CodexPages = require(ReplicatedStorage.Shared.Codex.CodexPages)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 local DataService = require(script.Parent.DataService)
 local Network = require(script.Parent.Network)
+local PotionService = require(script.Parent.PotionService)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
 local CodexService = {}
@@ -20,12 +20,12 @@ local BURST = 3
 
 local function snapshot(player: Player): CodexPages.Snapshot
 	local snap = CodexPages.emptySnapshot()
-	snap.capacity = Config.Satchel.Capacity
 	local profile = DataService.get(player)
 	if not profile then
 		return snap
 	end
 	snap.ready = true
+	snap.capacity = PotionService.capacity(player)
 	snap.coins = profile.coins
 	snap.brewed = profile.stats.brewed
 	snap.satchel = #profile.potions.satchel
