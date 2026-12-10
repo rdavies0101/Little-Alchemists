@@ -14,6 +14,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Effects = require(ReplicatedStorage.Shared.Brewing.Effects)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 local DeliveryTypes = require(ReplicatedStorage.Shared.Delivery.DeliveryTypes)
+local ScreenScale = require(script.Parent.Parent.Ui.ScreenScale)
 
 type Order = DeliveryTypes.Order
 type DeliveryView = DeliveryTypes.DeliveryView
@@ -32,8 +33,6 @@ local COLORS = {
 	bad = Color3.fromRGB(235, 96, 80),
 	vip = Color3.fromRGB(255, 220, 120),
 }
-local DESIGN_SHORT_SIDE = 400
-local MIN_SCALE, MAX_SCALE = 0.85, 1.6
 local TOAST_SECONDS = 3.5
 local BANNER_SECONDS = 5
 local FADE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -437,13 +436,7 @@ end
 
 function DeliveryController.start()
 	build()
-	local camera = Workspace.CurrentCamera
-	local function rescale()
-		local size = camera.ViewportSize
-		scale.Scale = math.clamp(math.min(size.X, size.Y) / DESIGN_SHORT_SIDE, MIN_SCALE, MAX_SCALE)
-	end
-	rescale()
-	camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	ScreenScale.bind({ scale })
 
 	action = Net.waitFor("DeliveryAction")
 	Net.waitFor("DeliveryState").OnClientEvent:Connect(onState)

@@ -4,7 +4,6 @@
 -- server snapshots only; every button just calls back into the controller.
 
 local TweenService = game:GetService("TweenService")
-local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -12,6 +11,11 @@ local Fuels = require(ReplicatedStorage.Shared.Brewing.Fuels)
 local Types = require(ReplicatedStorage.Shared.Types)
 local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
+local UiArt = require(ReplicatedStorage.Shared.Ui.UiArt)
+
+local Feedback = require(script.Parent.Parent.Ui.Feedback)
+local ScreenScale = require(script.Parent.Parent.Ui.ScreenScale)
+local Skin = require(script.Parent.Parent.Ui.Skin)
 
 local ChopLane = require(script.Parent.ChopLane)
 local InfuseGauge = require(script.Parent.InfuseGauge)
@@ -28,6 +32,8 @@ export type Callbacks = {
 	onCycleView: () -> (),
 	onLeave: () -> (),
 	onStay: () -> (),
+	onToggleSound: () -> (),
+	onToggleVibration: () -> (),
 }
 
 -- needs: ingredientId -> count the recipe takes from the cupboard.
@@ -50,8 +56,6 @@ local COLORS = {
 
 local TITLE_FONT = Enum.Font.FredokaOne
 local BODY_FONT = Enum.Font.GothamMedium
-local DESIGN_SHORT_SIDE = 400 -- phone landscape height the layout is drawn for
-local MIN_SCALE, MAX_SCALE = 0.85, 1.6
 local POP = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local SETTLE = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local FADE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -112,13 +116,19 @@ local function label(
 	return l
 end
 
+-- primary: the purple main-action art; silent: no click sound (rhythm taps
+-- make their own).
+type ButtonStyle = { primary: boolean?, silent: boolean? }
+
 local function button(
 	parent: Instance,
 	name: string,
 	text: string,
 	size: UDim2,
-	onActivated: () -> ()
+	onActivated: () -> (),
+	style: ButtonStyle?
 ): TextButton
+	local primary = style ~= nil and style.primary == true
 	local b = Instance.new("TextButton")
 	b.Name = name
 	b.Text = text
@@ -142,8 +152,19 @@ local function button(
 	b.MouseLeave:Connect(function()
 		TweenService:Create(scale, SETTLE, { Scale = 1 }):Play()
 	end)
-	b.Activated:Connect(onActivated)
+	b.Activated:Connect(function()
+		if b.Active then
+			if not (style and style.silent) then
+				Feedback.play("UIButton")
+			end
+			onActivated()
+		end
+	end)
 	b.Parent = parent
+	Skin.button(b, if primary then "Primary" else "Secondary")
+	if primary and Skin.isSkinned(b) then
+		b.TextColor3 = COLORS.cream -- light text on the purple primary art
+	end
 	return b
 end
 
@@ -190,15 +211,31 @@ type Meter = {
 }
 
 local METER_W = 176
+local TOGGLE_H = 48 -- full thumb-size touch target
+local TOGGLES_W = 112 + 64 + 64 + 8
 local TRACK_W = 156
 
-local function meter(parent: Instance, title: string, accent: Color3, order: number): Meter
+local function meter(
+	parent: Instance,
+	title: string,
+	accent: Color3,
+	order: number,
+	iconKey: string
+): Meter
 	local f = frame(parent, title, UDim2.fromOffset(METER_W, 58), COLORS.plum, 0.08)
 	f.LayoutOrder = order
 	corner(f, 12)
 	stroke(f, COLORS.gold, 1.5)
+	Skin.backdrop(f, "Panel_Leather")
 	local t = label(f, "Title", title, UDim2.fromOffset(100, 24), 17, accent, true)
 	t.Position = UDim2.fromOffset(10, 4)
+	-- Flame / swirl icon ahead of the title once uploaded.
+	local icon = Skin.icon(f, iconKey, UDim2.fromOffset(22, 22))
+	if icon then
+		icon.Position = UDim2.fromOffset(8, 5)
+		t.Position = UDim2.fromOffset(34, 4)
+		t.Text = string.split(title, " ")[1] -- "Stir speed" -> "Stir", room for status
+	end
 	t.TextXAlignment = Enum.TextXAlignment.Left
 	local status = label(f, "Status", "", UDim2.fromOffset(84, 24), 14, COLORS.white, true)
 	status.Position = UDim2.fromOffset(METER_W - 94, 4)
@@ -206,10 +243,12 @@ local function meter(parent: Instance, title: string, accent: Color3, order: num
 	local track = frame(f, "Track", UDim2.fromOffset(TRACK_W, 16), COLORS.plumDark)
 	track.Position = UDim2.fromOffset(10, 32)
 	corner(track, 6)
+	Skin.backdrop(track, "LA_Gauge_Track")
 	local zone = frame(track, "Target", UDim2.fromOffset(10, 16), COLORS.green, 0.55)
 	local zoneStroke = stroke(zone, COLORS.green, 2)
 	local fill = frame(track, "Fill", UDim2.fromOffset(0, 16), accent, 0.15)
 	corner(fill, 6)
+	Skin.tintedFill(fill)
 	local marker = frame(track, "Marker", UDim2.fromOffset(4, 26), COLORS.white)
 	marker.AnchorPoint = Vector2.new(0.5, 0.5)
 	marker.Position = UDim2.fromOffset(0, 8)
@@ -257,24 +296,47 @@ end
 
 -- Recipe cards --------------------------------------------------------------------
 
-type Card = { frame: Frame, swatch: Frame, name: TextLabel, action: TextLabel, outline: UIStroke }
+type Card = {
+	frame: Frame,
+	swatch: Frame,
+	icon: ImageLabel?,
+	iconFor: string,
+	name: TextLabel,
+	action: TextLabel,
+	outline: UIStroke,
+}
+
+local CARD_W, CARD_H = 112, 44
 
 local function card(parent: Instance, order: number): Card
-	local f = frame(parent, `Card{order}`, UDim2.fromOffset(108, 38), COLORS.cream, 0)
+	local f = frame(parent, `Card{order}`, UDim2.fromOffset(CARD_W, CARD_H), COLORS.cream, 0)
 	f.LayoutOrder = order
 	corner(f, 8)
 	local outline = stroke(f, COLORS.gold, 2)
-	local swatch = frame(f, "Swatch", UDim2.fromOffset(22, 22), COLORS.purple, 0)
+	Skin.backdrop(f, "Card_Default")
+	local swatch = frame(f, "Swatch", UDim2.fromOffset(28, 28), COLORS.purple, 0)
 	swatch.Position = UDim2.fromOffset(6, 8)
-	corner(swatch, 11)
-	local name = label(f, "Name", "", UDim2.fromOffset(74, 18), 14, COLORS.ink, true)
-	name.Position = UDim2.fromOffset(31, 2)
+	corner(swatch, 14)
+	local name = label(f, "Name", "", UDim2.fromOffset(74, 20), 15, COLORS.ink, true)
+	name.Position = UDim2.fromOffset(36, 3)
 	name.TextXAlignment = Enum.TextXAlignment.Left
 	name.TextScaled = true
-	local action = label(f, "Action", "", UDim2.fromOffset(74, 14), 11, COLORS.ink, false)
-	action.Position = UDim2.fromOffset(31, 21)
+	local nameLimit = Instance.new("UITextSizeConstraint")
+	nameLimit.MaxTextSize = 15
+	nameLimit.MinTextSize = 12
+	nameLimit.Parent = name
+	local action = label(f, "Action", "", UDim2.fromOffset(74, 18), 13, COLORS.ink, false)
+	action.Position = UDim2.fromOffset(36, 23)
 	action.TextXAlignment = Enum.TextXAlignment.Left
-	return { frame = f, swatch = swatch, name = name, action = action, outline = outline }
+	return {
+		frame = f,
+		swatch = swatch,
+		icon = nil,
+		iconFor = "",
+		name = name,
+		action = action,
+		outline = outline,
+	}
 end
 
 -- Bottom-centre tray of big tiles (cupboard, woodpile).
@@ -297,12 +359,20 @@ local function tray(
 	panel.BackgroundColor3 = COLORS.plum
 	corner(panel, 14)
 	stroke(panel, COLORS.gold, 2)
+	Skin.backdrop(panel, "Panel_Leather")
 	local titleLabel =
 		label(panel, "Title", title, UDim2.fromOffset(300, 30), 20, COLORS.cream, true)
 	titleLabel.Position = UDim2.fromOffset(14, 6)
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 	local close = button(panel, "Close", "X", UDim2.fromOffset(52, 44), onClose)
 	close.Position = UDim2.fromOffset(440 - 60, 6)
+	local glyph = Skin.icon(close, "Glyph_Close", UDim2.fromOffset(26, 26))
+	if glyph then
+		glyph.AnchorPoint = Vector2.new(0.5, 0.5)
+		glyph.Position = UDim2.fromScale(0.5, 0.5)
+		glyph.ImageColor3 = COLORS.ink
+		close.Text = ""
+	end
 	local tiles = Instance.new("ScrollingFrame")
 	tiles.Name = "Tiles"
 	tiles.Size = UDim2.fromOffset(420, 120)
@@ -320,6 +390,8 @@ local function tray(
 end
 
 -- HUD -------------------------------------------------------------------------------
+
+local TOP_W = CARD_W * 3 + 12
 
 local BrewHUD = {}
 BrewHUD.__index = BrewHUD
@@ -343,6 +415,8 @@ type HudFields = {
 	backButton: TextButton,
 	stirToggle: TextButton,
 	viewToggle: TextButton,
+	soundToggle: TextButton,
+	buzzToggle: TextButton,
 	stirRange: Types.Range,
 	carryLabel: TextLabel,
 	carryGroup: Frame,
@@ -366,6 +440,11 @@ type HudFields = {
 	lastStockKey: string,
 	lastProgress: number,
 	lastRecipeId: string,
+	lastCupboardOpen: boolean,
+	lastResultKey: string,
+	lastActiveStep: number,
+	renderedOnce: boolean,
+	unbindScale: () -> (),
 }
 
 export type BrewHUD = typeof(setmetatable({} :: HudFields, BrewHUD))
@@ -395,27 +474,29 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		"Recipe",
 		Vector2.new(0.5, 0),
 		UDim2.new(0.5, 0, 0, 2),
-		UDim2.fromOffset(336, 86)
+		UDim2.fromOffset(TOP_W, 94)
 	)
 	table.insert(scales, topScale)
-	local title = label(top, "Title", "", UDim2.fromOffset(336, 16), 14, COLORS.white, true)
+	local title = label(top, "Title", "", UDim2.fromOffset(TOP_W, 16), 14, COLORS.white, true)
 	title.TextStrokeTransparency = 0.4
-	local cardsRow = frame(top, "Cards", UDim2.fromOffset(336, 38))
+	local cardsRow = frame(top, "Cards", UDim2.fromOffset(TOP_W, CARD_H))
 	cardsRow.Position = UDim2.fromOffset(0, 16)
 	listLayout(cardsRow, Enum.FillDirection.Horizontal, 6)
 	local cards: { Card } = {}
 	for i = 1, 3 do
 		cards[i] = card(cardsRow, i)
 	end
-	local progress = frame(top, "Progress", UDim2.fromOffset(324, 10), COLORS.plumDark, 0.1)
-	progress.Position = UDim2.fromOffset(6, 58)
+	local progress = frame(top, "Progress", UDim2.fromOffset(TOP_W - 12, 10), COLORS.plumDark, 0.1)
+	progress.Position = UDim2.fromOffset(6, 66)
 	corner(progress, 5)
 	stroke(progress, COLORS.gold, 1.5)
+	Skin.backdrop(progress, "LA_Progress_Track")
 	local progressFill = frame(progress, "Fill", UDim2.fromScale(0, 1), COLORS.purple, 0)
 	corner(progressFill, 5)
+	Skin.tintedFill(progressFill)
 	local progressTicks = frame(progress, "Ticks", UDim2.fromScale(1, 1))
-	local hint = label(top, "Hint", "", UDim2.fromOffset(336, 18), 15, COLORS.white, true)
-	hint.Position = UDim2.fromOffset(0, 69)
+	local hint = label(top, "Hint", "", UDim2.fromOffset(TOP_W, 18), 15, COLORS.white, true)
+	hint.Position = UDim2.fromOffset(0, 77)
 	hint.TextStrokeTransparency = 0.3
 
 	-- Top-right, under the stir style button: heat and stir meters.
@@ -423,14 +504,14 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		gui,
 		"Meters",
 		Vector2.new(1, 0),
-		UDim2.new(1, -6, 0, 42),
+		UDim2.new(1, -6, 0, TOGGLE_H + 8),
 		UDim2.fromOffset(METER_W, 124)
 	)
 	table.insert(scales, metersScale)
 	listLayout(meters, Enum.FillDirection.Vertical, 6).VerticalAlignment =
 		Enum.VerticalAlignment.Top
-	local heat = meter(meters, "Heat", COLORS.heat, 1)
-	local stir = meter(meters, "Stir speed", COLORS.stir, 2)
+	local heat = meter(meters, "Heat", COLORS.heat, 1, "LA_Gauge_Heat")
+	local stir = meter(meters, "Stir speed", COLORS.stir, 2, "LA_Gauge_Stir")
 
 	-- Bottom-right: big thumb-zone actions.
 	local actions, actionsScale = group(
@@ -448,7 +529,14 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	backButton.LayoutOrder = 2
 	-- Chop fires on press (InputBegan), not on release: rhythm taps must land
 	-- when the finger lands.
-	local chopButton = button(actions, "Chop", "Chop!", UDim2.fromOffset(200, 96), function() end)
+	local chopButton = button(
+		actions,
+		"Chop",
+		"Chop!",
+		UDim2.fromOffset(200, 96),
+		function() end,
+		{ primary = true, silent = true }
+	)
 	chopButton.TextSize = 32
 	chopButton.InputBegan:Connect(function(input: InputObject)
 		if
@@ -460,25 +548,54 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	end)
 	chopButton.LayoutOrder = 3
 
-	-- Top-right: small stir style and camera view toggles, away from the thumb zone.
-	local toggleGroup, toggleScale =
-		group(gui, "Toggles", Vector2.new(1, 0), UDim2.new(1, -6, 0, 2), UDim2.fromOffset(104, 34))
+	-- Top-right: a row of small settings toggles (stir style, sound, vibration),
+	-- away from the thumb zone but still a full 48 px touch target.
+	local toggleGroup, toggleScale = group(
+		gui,
+		"Toggles",
+		Vector2.new(1, 0),
+		UDim2.new(1, -6, 0, 2),
+		UDim2.fromOffset(TOGGLES_W, TOGGLE_H)
+	)
 	table.insert(scales, toggleScale)
-	listLayout(toggleGroup, Enum.FillDirection.Vertical, 4).VerticalAlignment =
-		Enum.VerticalAlignment.Top
+	listLayout(toggleGroup, Enum.FillDirection.Horizontal, 4).HorizontalAlignment =
+		Enum.HorizontalAlignment.Right
 	local stirToggle = button(
 		toggleGroup,
 		"StirStyle",
 		"Stir: Circle",
-		UDim2.fromOffset(104, 34),
+		UDim2.fromOffset(112, TOGGLE_H),
 		callbacks.onCycleStir
 	)
-	stirToggle.TextSize = 13
+	stirToggle.TextSize = 15
 	stirToggle.LayoutOrder = 1
-	local viewToggle =
-		button(toggleGroup, "View", "View: Free", UDim2.fromOffset(104, 34), callbacks.onCycleView)
-	viewToggle.TextSize = 13
-	viewToggle.LayoutOrder = 2
+	local soundToggle = button(
+		toggleGroup,
+		"Sound",
+		"Sound",
+		UDim2.fromOffset(64, TOGGLE_H),
+		callbacks.onToggleSound
+	)
+	soundToggle.TextSize = 15
+	soundToggle.LayoutOrder = 2
+	local buzzToggle = button(
+		toggleGroup,
+		"Vibration",
+		"Buzz",
+		UDim2.fromOffset(64, TOGGLE_H),
+		callbacks.onToggleVibration
+	)
+	buzzToggle.TextSize = 15
+	buzzToggle.LayoutOrder = 3
+	local viewToggle = button(
+		toggleGroup,
+		"View",
+		"View: Free",
+		UDim2.fromOffset(104, TOGGLE_H),
+		callbacks.onCycleView
+	)
+	viewToggle.TextSize = 15
+	viewToggle.LayoutOrder = 4
 	-- The normal camera is the chosen view; the cycle button stays in the code
 	-- (callbacks.onCycleView) but is hidden.
 	viewToggle.Visible = false
@@ -501,6 +618,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	confirm.BackgroundColor3 = COLORS.plum
 	corner(confirm, 16)
 	stroke(confirm, COLORS.gold, 2)
+	Skin.backdrop(confirm, "Panel_Leather")
 	local confirmText = label(
 		confirm,
 		"Text",
@@ -512,7 +630,14 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	)
 	confirmText.Position = UDim2.fromOffset(20, 12)
 	confirmText.TextWrapped = true
-	local stayButton = button(confirm, "Stay", "Stay", UDim2.fromOffset(160, 60), callbacks.onStay)
+	local stayButton = button(
+		confirm,
+		"Stay",
+		"Stay",
+		UDim2.fromOffset(160, 60),
+		callbacks.onStay,
+		{ primary = true }
+	)
 	stayButton.Position = UDim2.fromOffset(20, 96)
 	local leaveButton =
 		button(confirm, "Leave", "Leave & abandon", UDim2.fromOffset(170, 60), callbacks.onLeave)
@@ -541,23 +666,29 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 			callbacks.onPickLog(fuel.id)
 		end)
 		tile.LayoutOrder = i
-		-- A log icon sized by the log (kindling small, big log large).
-		local art = frame(
-			tile,
-			"Art",
-			UDim2.fromOffset(34 + 26 * fuel.scale, 14 + 12 * fuel.scale),
-			fuel.color,
-			0
-		)
-		art.AnchorPoint = Vector2.new(0.5, 0.5)
-		art.Position = UDim2.new(0.5, 0, 0, 30)
-		corner(art, 7)
-		stroke(art, COLORS.ink, 1.5)
+		local logIcon = Skin.icon(tile, UiArt.fuel(fuel.id) or "", UDim2.fromOffset(56, 56))
+		if logIcon then
+			logIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+			logIcon.Position = UDim2.new(0.5, 0, 0, 32)
+		else
+			-- A log shape sized by the log (kindling small, big log large).
+			local art = frame(
+				tile,
+				"Art",
+				UDim2.fromOffset(34 + 26 * fuel.scale, 14 + 12 * fuel.scale),
+				fuel.color,
+				0
+			)
+			art.AnchorPoint = Vector2.new(0.5, 0.5)
+			art.Position = UDim2.new(0.5, 0, 0, 30)
+			corner(art, 7)
+			stroke(art, COLORS.ink, 1.5)
+		end
 		local nameLabel =
 			label(tile, "Name", fuel.name, UDim2.fromOffset(104, 22), 16, COLORS.ink, true)
 		nameLabel.Position = UDim2.fromOffset(4, 62)
 		local blurb =
-			label(tile, "Blurb", fuel.blurb, UDim2.fromOffset(104, 20), 12, COLORS.ink, false)
+			label(tile, "Blurb", fuel.blurb, UDim2.fromOffset(104, 20), 13, COLORS.ink, false)
 		blurb.Position = UDim2.fromOffset(4, 86)
 	end
 
@@ -574,6 +705,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	recipePanel.BackgroundColor3 = COLORS.plum
 	corner(recipePanel, 16)
 	stroke(recipePanel, COLORS.gold, 2)
+	Skin.backdrop(recipePanel, "Panel_Leather")
 	local pTitle = label(
 		recipePanel,
 		"Title",
@@ -623,6 +755,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	prepBillboard.BackgroundColor3 = COLORS.plum
 	corner(prepBillboard, 14)
 	stroke(prepBillboard, COLORS.gold, 2)
+	Skin.backdrop(prepBillboard, "Panel_Leather")
 	local prepLabel =
 		label(prepBillboard, "Label", "", UDim2.fromOffset(300, 26), 22, COLORS.white, true)
 	prepLabel.Position = UDim2.fromOffset(0, 3)
@@ -631,8 +764,10 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 	prepTrack.Position = UDim2.fromOffset(12, 32)
 	corner(prepTrack, 11)
 	stroke(prepTrack, COLORS.gold, 1.5)
+	Skin.backdrop(prepTrack, "LA_Progress_Track")
 	local prepFill = frame(prepTrack, "Fill", UDim2.fromScale(0, 1), COLORS.green, 0)
 	corner(prepFill, 11)
+	Skin.tintedFill(prepFill)
 
 	gui.Parent = playerGui
 	topGui.Parent = playerGui
@@ -656,6 +791,8 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		backButton = backButton,
 		stirToggle = stirToggle,
 		viewToggle = viewToggle,
+		soundToggle = soundToggle,
+		buzzToggle = buzzToggle,
 		stirRange = { 0, 0 },
 		carryLabel = carryLabel,
 		carryGroup = carryGroup,
@@ -679,41 +816,16 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks, recipes: { Reci
 		lastStockKey = "",
 		lastProgress = 0,
 		lastRecipeId = "",
+		lastCupboardOpen = false,
+		lastResultKey = "",
+		lastActiveStep = 0,
+		renderedOnce = false,
+		unbindScale = function() end,
 	}, BrewHUD)
 
-	self:_watchViewport()
+	self.unbindScale = ScreenScale.bind(scales)
+	self:setFeedbackLabels(Feedback.soundEnabled(), Feedback.vibrationEnabled())
 	return self
-end
-
--- Scale every group from the screen's short side so touch targets stay large on
--- phones without becoming huge on desktop.
-function BrewHUD._watchViewport(self: BrewHUD)
-	local function apply()
-		local camera = Workspace.CurrentCamera
-		if not camera then
-			return
-		end
-		local size = camera.ViewportSize
-		local s = math.clamp(math.min(size.X, size.Y) / DESIGN_SHORT_SIDE, MIN_SCALE, MAX_SCALE)
-		for _, scale in self.scales do
-			scale.Scale = s
-		end
-	end
-	local function bindCamera()
-		local camera = Workspace.CurrentCamera
-		if camera then
-			table.insert(
-				self.connections,
-				camera:GetPropertyChangedSignal("ViewportSize"):Connect(apply)
-			)
-		end
-		apply()
-	end
-	table.insert(
-		self.connections,
-		Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
-	)
-	bindCamera()
 end
 
 -- A chop tap at synced server time `now`: instant local grade on the lane.
@@ -737,6 +849,16 @@ end
 
 function BrewHUD.setViewLabel(self: BrewHUD, text: string)
 	self.viewToggle.Text = `View: {text}`
+end
+
+-- Sound / Buzz toggles: struck-through text when off, so it isn't colour-only.
+function BrewHUD.setFeedbackLabels(self: BrewHUD, sound: boolean, vibration: boolean)
+	self.soundToggle.Text = if sound then "Sound" else "<s>Sound</s>"
+	self.soundToggle.RichText = true
+	self.soundToggle.TextTransparency = if sound then 0 else 0.35
+	self.buzzToggle.Text = if vibration then "Buzz" else "<s>Buzz</s>"
+	self.buzzToggle.RichText = true
+	self.buzzToggle.TextTransparency = if vibration then 0 else 0.35
 end
 
 -- Client-predicted stir value, redrawn every frame while stirring so the meter
@@ -770,7 +892,33 @@ function BrewHUD._renderCards(self: BrewHUD, recipe: Types.RecipeView)
 			c.name.Text = step.name
 			c.action.Text = if done then "Done" elseif active then step.action else "Locked"
 			c.swatch.BackgroundColor3 = step.color
-			c.frame.BackgroundTransparency = if done or active then 0 else 0.45
+			if c.iconFor ~= step.ingredient then
+				if c.icon then
+					c.icon:Destroy()
+					c.icon = nil
+				end
+				c.iconFor = step.ingredient
+				local id = UiArt.ingredient(step.ingredient)
+				if id then
+					c.icon = Skin.icon(c.frame, id, UDim2.fromOffset(32, 32))
+					local icon = c.icon
+					if icon then
+						icon.Position = UDim2.fromOffset(4, 6)
+					end
+				end
+				c.swatch.Visible = c.icon == nil
+			end
+			local skinState = if done
+				then "LA_Card_Done"
+				elseif active then "Card_Selected"
+				else "Card_Default"
+			if not Skin.setState(c.frame, skinState) then
+				c.frame.BackgroundTransparency = if done or active then 0 else 0.45
+			end
+			local cardSkin = Skin.of(c.frame)
+			if cardSkin then
+				cardSkin.ImageTransparency = if done or active then 0 else 0.4
+			end
 			c.outline.Color = if done
 				then COLORS.green
 				elseif active then COLORS.gold
@@ -816,13 +964,23 @@ function BrewHUD._renderStock(self: BrewHUD, stock: { Types.StockView })
 			end
 		end)
 		tile.LayoutOrder = i
-		tile.AutoButtonColor = s.count > 0
-		tile.BackgroundTransparency = if s.count > 0 then 0 else 0.5
-		local art = frame(tile, "Art", UDim2.fromOffset(52, 52), s.color, 0)
-		art.AnchorPoint = Vector2.new(0.5, 0)
-		art.Position = UDim2.new(0.5, 0, 0, 8)
-		corner(art, 26)
-		stroke(art, COLORS.ink, 1.5)
+		Skin.setEnabled(tile, s.count > 0)
+		if not Skin.isSkinned(tile) then
+			tile.BackgroundTransparency = if s.count > 0 then 0 else 0.5
+		end
+		local iconId = UiArt.ingredient(s.id)
+		local icon = if iconId then Skin.icon(tile, iconId, UDim2.fromOffset(56, 56)) else nil
+		if icon then
+			icon.AnchorPoint = Vector2.new(0.5, 0)
+			icon.Position = UDim2.new(0.5, 0, 0, 4)
+			icon.ImageTransparency = if s.count > 0 then 0 else 0.5
+		else
+			local art = frame(tile, "Art", UDim2.fromOffset(52, 52), s.color, 0)
+			art.AnchorPoint = Vector2.new(0.5, 0)
+			art.Position = UDim2.new(0.5, 0, 0, 8)
+			corner(art, 26)
+			stroke(art, COLORS.ink, 1.5)
+		end
 		local nameLabel =
 			label(tile, "Name", s.name, UDim2.fromOffset(104, 22), 16, COLORS.ink, true)
 		nameLabel.Position = UDim2.fromOffset(4, 62)
@@ -868,6 +1026,17 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 		end
 	end
 	local result = snap.lastResult
+	local resultKey = if result
+		then `{result.name}:{result.doses}:{result.quality}:{result.seconds}`
+		else ""
+	-- A new result (not the one already showing when the HUD first drew).
+	if resultKey ~= self.lastResultKey then
+		if resultKey ~= "" and self.renderedOnce then
+			Feedback.play("PotionReveal")
+		end
+		self.lastResultKey = resultKey
+	end
+	self.renderedOnce = true
 	self.resultLabel.Text = if result
 		then `Brewed {result.name} ×{result.doses}  ·  {QualityStars.text(result.quality)}  ·  {result.seconds}s (par {result.parSeconds}s){if result.prepGrade
 			then `  ·  prep {PrepRules.GRADE_LABEL[result.prepGrade]}`
@@ -884,6 +1053,11 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	self.hint.Text = snap.hint
 	if recipe and (brewing or snap.potionReady) then
 		self:_renderCards(recipe)
+		-- An ingredient went in: plop.
+		if recipe.id == self.lastRecipeId and recipe.activeStep > self.lastActiveStep then
+			Feedback.play("IngredientPlop")
+		end
+		self.lastActiveStep = recipe.activeStep
 	end
 	if recipe and brewing then
 		updateMeter(self.heat, recipe.heat, recipe.heatRange, 100, HEAT_LABELS, not recipe.lit)
@@ -913,6 +1087,10 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	end
 
 	-- Trays.
+	if cupboardOpen ~= self.lastCupboardOpen then
+		Feedback.play(if cupboardOpen then "PanelOpen" else "PanelClose")
+		self.lastCupboardOpen = cupboardOpen
+	end
 	self.cupboard.Visible = cupboardOpen
 	if cupboardOpen then
 		self:_renderStock(snap.stock)
@@ -967,6 +1145,7 @@ function BrewHUD.destroy(self: BrewHUD)
 	for _, connection in self.connections do
 		connection:Disconnect()
 	end
+	self.unbindScale()
 	self.chopLane:destroy()
 	self.infuseGauge:destroy()
 	self.gui:Destroy()

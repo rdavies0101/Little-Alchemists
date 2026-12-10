@@ -15,6 +15,9 @@ local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
 
+local Feedback = require(script.Parent.Parent.Ui.Feedback)
+local Skin = require(script.Parent.Parent.Ui.Skin)
+
 export type Report = { d: number, a: number }
 
 local COLORS = {
@@ -27,6 +30,9 @@ local COLORS = {
 	white = Color3.fromRGB(255, 248, 232),
 }
 local DOT_SPACING = 8
+-- Dots overlap into a thick ribbon so the path is easy to see on a phone.
+local DOT, DOT_DONE = 12, 15
+local PESTLE = 56
 local REPORT_INTERVAL = 0.15
 
 local CrushPad = {}
@@ -114,6 +120,7 @@ function CrushPad.start(
 	edge.Color = COLORS.bowlEdge
 	edge.Thickness = 4
 	edge.Parent = root
+	Skin.backdrop(root, "LA_Crush_Mortar")
 
 	local dots: { { frame: Frame, s: number } } = {}
 	local count = math.max(2, math.floor(total / DOT_SPACING))
@@ -123,7 +130,7 @@ function CrushPad.start(
 		local dot = Instance.new("Frame")
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		dot.Position = UDim2.fromOffset(p.X, p.Y)
-		dot.Size = UDim2.fromOffset(7, 7)
+		dot.Size = UDim2.fromOffset(DOT, DOT)
 		dot.BackgroundColor3 = COLORS.todo
 		dot.BackgroundTransparency = 0.25
 		dot.BorderSizePixel = 0
@@ -131,6 +138,7 @@ function CrushPad.start(
 		local c = Instance.new("UICorner")
 		c.CornerRadius = UDim.new(0.5, 0)
 		c.Parent = dot
+		Skin.tintedFill(dot, "LA_Crush_RibbonDot")
 		table.insert(dots, { frame = dot, s = s })
 	end
 	-- Finish flag at the end of the line.
@@ -144,11 +152,14 @@ function CrushPad.start(
 	local finishCorner = Instance.new("UICorner")
 	finishCorner.CornerRadius = UDim.new(0.5, 0)
 	finishCorner.Parent = finish
+	if Skin.backdrop(finish, "LA_Crush_FinishMarker") then
+		finish.Size = UDim2.fromOffset(26, 26)
+	end
 
 	local pestle = Instance.new("Frame")
 	pestle.Name = "Pestle"
 	pestle.AnchorPoint = Vector2.new(0.5, 0.5)
-	pestle.Size = UDim2.fromOffset(42, 42)
+	pestle.Size = UDim2.fromOffset(PESTLE, PESTLE)
 	pestle.BackgroundColor3 = COLORS.pestle
 	pestle.BackgroundTransparency = 0.1
 	pestle.BorderSizePixel = 0
@@ -161,6 +172,7 @@ function CrushPad.start(
 	pestleRing.Color = COLORS.bowlEdge
 	pestleRing.Thickness = 3
 	pestleRing.Parent = pestle
+	local pestleArt = Skin.backdrop(pestle, "LA_Crush_Pestle")
 
 	local caption = Instance.new("TextLabel")
 	caption.AnchorPoint = Vector2.new(0.5, 0)
@@ -280,6 +292,9 @@ function CrushPad.start(
 
 	local lastReport = 0
 	local done = false
+	local grind = Feedback.loop("CrushLoop")
+	local wasOff = false
+	local lastS = 0
 	table.insert(
 		connections,
 		RunService.RenderStepped:Connect(function(dt: number)
@@ -290,11 +305,29 @@ function CrushPad.start(
 				then Vector2.new(math.sin(wobble) * 4, 0)
 				else Vector2.zero
 			pestle.Position = UDim2.fromOffset(at.X + shake.X, at.Y)
-			pestle.BackgroundColor3 = if offLine and held() then COLORS.off else COLORS.pestle
+			local slipping = offLine and held()
+			if pestleArt then
+				pestleArt.ImageColor3 = if slipping then COLORS.off else Color3.new(1, 1, 1)
+			else
+				pestle.BackgroundColor3 = if slipping then COLORS.off else COLORS.pestle
+			end
+			-- Grinding sound follows how fast the pestle moves along the line.
+			local speed = (s - lastS) / math.max(dt, 1e-3) / math.max(total, 1)
+			lastS = s
+			grind.set(
+				if held() and not done then math.clamp(speed * 2, 0, 1) else 0,
+				0.9 + speed * 0.3
+			)
+			if slipping and not wasOff then
+				Feedback.play("CrushOffPath")
+			end
+			wasOff = slipping
 			for _, dot in dots do
 				local covered = dot.s <= s + 0.5
 				dot.frame.BackgroundColor3 = if covered then COLORS.done else COLORS.todo
-				dot.frame.Size = if covered then UDim2.fromOffset(9, 9) else UDim2.fromOffset(7, 7)
+				dot.frame.Size = if covered
+					then UDim2.fromOffset(DOT_DONE, DOT_DONE)
+					else UDim2.fromOffset(DOT, DOT)
 			end
 			if totalD > 0.02 then
 				local grade = PrepRules.scoreGrade(totalW / totalD)
@@ -308,6 +341,8 @@ function CrushPad.start(
 			if s >= total - 1 then
 				done = true
 				flush(true)
+				grind.set(0, 1)
+				Feedback.play("CrushFinish")
 				return
 			end
 			local now = os.clock()
@@ -322,6 +357,7 @@ function CrushPad.start(
 		for _, connection in connections do
 			connection:Disconnect()
 		end
+		grind.stop()
 		root:Destroy()
 	end
 end

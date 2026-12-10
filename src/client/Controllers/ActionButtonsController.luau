@@ -20,6 +20,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local ScreenScale = require(script.Parent.Parent.Ui.ScreenScale)
 
 local player = Players.LocalPlayer
 
@@ -34,8 +35,6 @@ local COLORS = {
 	green = Color3.fromRGB(143, 196, 94),
 	white = Color3.fromRGB(255, 248, 232),
 }
-local DESIGN_SHORT_SIDE = 400
-local MIN_SCALE, MAX_SCALE = 0.85, 1.6
 local PRESS = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local SETTLE = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
@@ -390,19 +389,7 @@ function ActionButtonsController.start()
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 
-	local function rescale()
-		local camera = Workspace.CurrentCamera
-		if camera then
-			local size = camera.ViewportSize
-			scale.Scale =
-				math.clamp(math.min(size.X, size.Y) / DESIGN_SHORT_SIDE, MIN_SCALE, MAX_SCALE)
-		end
-	end
-	rescale()
-	local camera = Workspace.CurrentCamera
-	if camera then
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-	end
+	ScreenScale.bind({ scale })
 
 	-- Buttons.
 	main.button.InputBegan:Connect(function(input: InputObject)

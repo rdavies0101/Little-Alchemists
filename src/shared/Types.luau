@@ -230,6 +230,8 @@ export type StepView = {
 	name: string,
 	action: string,
 	color: Color3,
+	ingredient: string, -- ingredient id (for its icon)
+	prep: PrepKind?, -- nil = added whole
 }
 
 export type RecipeView = {

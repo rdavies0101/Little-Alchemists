@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local Net = require(ReplicatedStorage.Shared.Net)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local SellTypes = require(ReplicatedStorage.Shared.Selling.SellTypes)
+local ScreenScale = require(script.Parent.Parent.Ui.ScreenScale)
 
 local player = Players.LocalPlayer
 
@@ -27,8 +28,6 @@ local COLORS = {
 	info = Color3.fromRGB(251, 231, 192),
 	patienceLow = Color3.fromRGB(235, 96, 80),
 }
-local DESIGN_SHORT_SIDE = 400
-local MIN_SCALE, MAX_SCALE = 0.85, 1.6
 local TOAST_SECONDS = 3
 local FADE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
@@ -232,21 +231,7 @@ end
 
 function SellingController.start()
 	local gui, pillScale, toastScale = makeGui()
-	local function rescale()
-		local camera = Workspace.CurrentCamera
-		if not camera then
-			return
-		end
-		local size = camera.ViewportSize
-		local s = math.clamp(math.min(size.X, size.Y) / DESIGN_SHORT_SIDE, MIN_SCALE, MAX_SCALE)
-		pillScale.Scale = s
-		toastScale.Scale = s
-	end
-	rescale()
-	local camera = Workspace.CurrentCamera
-	if camera then
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-	end
+	ScreenScale.bind({ pillScale, toastScale })
 	gui.Enabled = true
 
 	Net.waitFor("SellState").OnClientEvent:Connect(onState)

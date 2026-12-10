@@ -21,6 +21,7 @@ local CameraRig = require(script.Parent.Parent.Brewing.CameraRig)
 local CrushPad = require(script.Parent.Parent.Brewing.CrushPad)
 local DebugState = require(script.Parent.Parent.Brewing.DebugState)
 local StirMethods = require(script.Parent.Parent.Brewing.StirMethods)
+local Feedback = require(script.Parent.Parent.Ui.Feedback)
 local CampEffectsController = require(script.Parent.CampEffectsController)
 
 local player = Players.LocalPlayer
@@ -376,6 +377,13 @@ function BrewingController.start()
 		onStay = function()
 			fire("stayCamp")
 		end,
+		onToggleSound = function()
+			Feedback.setSound(not Feedback.soundEnabled())
+		end,
+		onToggleVibration = function()
+			Feedback.setVibration(not Feedback.vibrationEnabled())
+			Feedback.haptic("tick") -- feel it when switching on
+		end,
 		onCycleView = function()
 			viewIndex = viewIndex % #Config.Camera.Views + 1
 			local view = Config.Camera.Views[viewIndex]
@@ -394,6 +402,9 @@ function BrewingController.start()
 			syncGesture(last)
 		end,
 	}, choices)
+	Feedback.changed:Connect(function()
+		hud:setFeedbackLabels(Feedback.soundEnabled(), Feedback.vibrationEnabled())
+	end)
 	local method = StirMethods.get(currentMethodId())
 	hud:setStirMethodLabel(if method then method.label else currentMethodId())
 	hud:setViewLabel(CameraRig.view())
