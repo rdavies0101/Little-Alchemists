@@ -309,7 +309,7 @@ end
 local function returnCarry(session: Session)
 	local carry = session.carry
 	if carry and carry.kind == "ingredient" and carry.ingredientId then
-		InventoryService.give(session.player, carry.ingredientId, 1)
+		InventoryService.refund(session.player, carry.ingredientId)
 	end
 	session.carry = nil
 	clearCarryVisual(session)
@@ -942,8 +942,35 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		if not recipe or (brew and (not brew.complete or session.potionReady)) then
 			return
 		end
-		InventoryService.practiceRestock(player)
 		returnCarry(session)
+		-- Ingredients are real stock now: the whole recipe must be in the
+		-- cupboard before starting (only this brew takes from it, so it cannot
+		-- run short halfway). The safety net helps a player who is stuck.
+		local missing = InventoryService.missingFor(player, recipe)
+		local rescued = #missing > 0 and InventoryService.tryRescue(player)
+		if rescued then
+			missing = InventoryService.missingFor(player, recipe)
+			InventoryService.toast(
+				player,
+				"The guild left a few starter ingredients in your cupboard. Gather more in town!",
+				"good"
+			)
+		end
+		if #missing > 0 then
+			local names: { string } = {}
+			for _, id in missing do
+				table.insert(names, ingredientName(id))
+			end
+			if not rescued then
+				InventoryService.toast(
+					player,
+					`Not enough {table.concat(names, " and ")}. Gather in town or visit the wholesaler.`,
+					"bad"
+				)
+			end
+			say(session, `Need {table.concat(names, " and ")}`)
+			return
+		end
 		local newBrew = BrewRules.new(recipe, TUNING)
 		-- Upgrade effects are fixed for the whole brew when it starts.
 		newBrew.progressRate = UpgradeService.getEffect(player, "brewSpeed")
@@ -1231,6 +1258,13 @@ function BrewingService.init()
 	Network.get("BrewAction").OnServerEvent:Connect(onAction)
 	CampService.onClaimed(onCampClaimed)
 	CampService.onReleased(onCampReleased)
+	-- Cupboard counts change from gathering, the wholesaler and rewards too.
+	InventoryService.onChanged(function(player: Player)
+		local session = sessions[player]
+		if session then
+			session.dirty = true
+		end
+	end)
 end
 
 function BrewingService.start()

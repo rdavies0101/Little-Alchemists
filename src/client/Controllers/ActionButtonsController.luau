@@ -52,6 +52,8 @@ local ICONS: { [string]: string } = {
 	Take = "🧴",
 	PutBack = "↩️",
 	Sell = "💰",
+	Gather = "🌿",
+	Wholesaler = "🛒",
 	Upgrades = "⚒️",
 }
 -- Prompts that only ever appear on the small pill above the main button, so

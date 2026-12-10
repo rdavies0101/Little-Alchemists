@@ -5,6 +5,15 @@
 
 local Types = require(script.Parent.Types)
 
+-- One kind of town gathering pocket (see Gathering.Kinds).
+export type GatherKind = {
+	label: string,
+	color: Color3,
+	respawnSeconds: number,
+	amount: { number },
+	yields: { { id: string, weight: number } },
+}
+
 return table.freeze({
 	AUTOSAVE_INTERVAL = 60,
 
@@ -253,6 +262,13 @@ return table.freeze({
 			Enabled = true,
 			Qualities = { 45, 70, 95 }, -- 3 doses: low, middle and high quality
 		}),
+		-- Free ingredients: tops every ingredient up to TopUpTo when data loads.
+		-- OFF by default so the real ingredient economy gets tested; turn on to
+		-- practise brewing without gathering.
+		FreeIngredients = table.freeze({
+			Enabled = false,
+			TopUpTo = 10,
+		}),
 		-- A crowd of customers around the hub: up to MaxCustomers at once, only
 		-- at spots within HubRadius of the hub centre, with extra spots added on
 		-- the hub's outer walk (OuterRingCount evenly spaced at OuterRingRadius)
@@ -266,7 +282,8 @@ return table.freeze({
 			OuterRingRadius = 152,
 			OuterRingCount = 12,
 			InnerRingRadius = 38,
-			InnerRingAngles = { 210, 330 }, -- 90 is the upgrade station
+			-- 90 is the upgrade station, 210 the wholesaler.
+			InnerRingAngles = { 330 },
 		}),
 	}),
 
@@ -372,10 +389,98 @@ return table.freeze({
 	}),
 
 	Inventory = table.freeze({
-		-- Session-only practice stock per ingredient (no persistence yet).
-		StarterStock = 10,
-		-- Top stock back up to StarterStock whenever a recipe is chosen.
-		PracticeRestock = true,
+		-- Ingredients are real, saved stock in the player's cupboard. A brand-new
+		-- profile (and any profile saved before ingredients were saved) starts with
+		-- StarterStock: enough for a few first brews.
+		StarterStock = table.freeze({
+			sunbloom = 6,
+			moonberry = 3,
+			glowcap = 1,
+		} :: { [string]: number }),
+		-- Most of one ingredient the cupboard holds. Gathering, buying and order
+		-- rewards stop at this (a reward over the cap is lost and the player told).
+		CupboardCapacity = 20,
+		-- Safety net so nobody is ever stuck: when a player cannot brew any recipe
+		-- AND cannot afford the cheapest wholesaler ingredient, choosing a brew
+		-- gives them Grant for free, at most MaxPerDay times per economy day.
+		-- Gathering in town is always free as well.
+		Rescue = table.freeze({
+			Enabled = true,
+			Grant = table.freeze({ sunbloom = 1 } :: { [string]: number }),
+			MaxPerDay = 3,
+		}),
+	}),
+
+	-- Town gathering. Each GatheringPocket marker on the map gets NodesPerPocket
+	-- gather points (hold the interact button). Each point is on its own timer
+	-- PER PLAYER (nobody can empty a pocket for everyone else). Daily caps are
+	-- per "economy day" (Config.Day.LengthSeconds of real time, shared by all
+	-- servers) and saved, so rejoining does not reset them.
+	Gathering = table.freeze({
+		PocketTag = "GatheringPocket",
+		NodesPerPocket = 4,
+		-- Points sit on a ring this fraction of the pocket's radius from its centre.
+		RingFraction = 0.55,
+		-- Studs (horizontal) a player may be from a point to gather it.
+		InteractRange = 8,
+		HoldSeconds = 0.8,
+		-- Most ingredients one player can gather per economy day.
+		MaxPerDay = 40,
+		-- Gather attempts allowed per player (per second, burst).
+		Rate = 2,
+		Burst = 3,
+		-- What each pocket Kind (map attribute) gives. yields are weighted picks;
+		-- amount is { min, max } per gather; respawnSeconds is the per-player timer.
+		-- Reeds and Crystals give existing ingredients until their own exist.
+		Kinds = table.freeze({
+			Herbs = table.freeze({
+				label = "Herb patch",
+				color = Color3.fromRGB(110, 170, 80),
+				respawnSeconds = 45,
+				amount = { 1, 2 },
+				yields = { { id = "sunbloom", weight = 3 }, { id = "moonberry", weight = 1 } },
+			}),
+			Mushrooms = table.freeze({
+				label = "Mushroom ring",
+				color = Color3.fromRGB(103, 176, 219),
+				respawnSeconds = 120,
+				amount = { 1, 1 },
+				yields = { { id = "glowcap", weight = 1 } },
+			}),
+			Reeds = table.freeze({
+				label = "Berry reeds",
+				color = Color3.fromRGB(132, 81, 179),
+				respawnSeconds = 60,
+				amount = { 1, 2 },
+				yields = { { id = "moonberry", weight = 1 } },
+			}),
+			Crystals = table.freeze({
+				label = "Glow crystals",
+				color = Color3.fromRGB(170, 220, 240),
+				respawnSeconds = 150,
+				amount = { 1, 1 },
+				yields = { { id = "glowcap", weight = 1 }, { id = "moonberry", weight = 1 } },
+			}),
+		} :: { [string]: GatherKind }),
+	}),
+
+	-- The wholesaler: reliable common stock for gold at fixed prices. A stall on
+	-- the walk round the tower (degrees and radius from Config.Camps.HubCenter,
+	-- same angle convention as the customer crowd ring). No selling back, so gold
+	-- and ingredients never cycle. dailyLimit = most one player can buy per
+	-- economy day (saved), so the rarer stock stays rare.
+	Wholesaler = table.freeze({
+		AngleDegrees = 210,
+		Radius = 38,
+		InteractRange = 10,
+		-- Buy taps allowed per player (per second, burst).
+		Rate = 4,
+		Burst = 6,
+		Items = table.freeze({
+			table.freeze({ id = "sunbloom", price = 4, dailyLimit = 30 }),
+			table.freeze({ id = "moonberry", price = 8, dailyLimit = 20 }),
+			table.freeze({ id = "glowcap", price = 20, dailyLimit = 3 }),
+		}),
 	}),
 
 	Selling = table.freeze({
@@ -420,7 +525,8 @@ return table.freeze({
 		QualityBonusAtMax = 1,
 		-- Hard ceiling on gold from one sale, whatever the factors say.
 		MaxGoldPerSale = 150,
-		-- Ingredient rewards: at most this many per player per in-game day, so
+		-- Ingredient rewards: at most this many per player per economy day (saved,
+		-- see Config.Gathering), and never past the cupboard cap, so
 		-- selling can never mint ingredients faster than brewing uses them. Each
 		-- type's ingredientChance must stay below 1 / (doses per brew) or the server
 		-- warns on start (SaleRules.ingredientLoopRatio).

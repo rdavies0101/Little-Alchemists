@@ -10,6 +10,8 @@ export type RemoteName =
 	| "PotionAction"
 	| "SellState"
 	| "MoveAction"
+	| "EconomyState"
+	| "EconomyAction"
 	| "UpgradeAction"
 	| "UpgradeState"
 
@@ -24,6 +26,8 @@ local names: { RemoteName } = {
 	"PotionAction",
 	"SellState",
 	"MoveAction",
+	"EconomyState",
+	"EconomyAction",
 	"UpgradeAction",
 	"UpgradeState",
 }

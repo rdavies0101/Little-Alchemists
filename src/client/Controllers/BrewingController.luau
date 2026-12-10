@@ -311,7 +311,14 @@ function BrewingController.start()
 
 	local choices: { BrewHUD.RecipeChoice } = {}
 	for _, recipe in Recipes.list do
-		table.insert(choices, { id = recipe.id, name = recipe.name, steps = #recipe.steps })
+		local needs: { [string]: number } = {}
+		for _, step in recipe.steps do
+			needs[step.ingredientId] = (needs[step.ingredientId] or 0) + 1
+		end
+		table.insert(
+			choices,
+			{ id = recipe.id, name = recipe.name, steps = #recipe.steps, needs = needs }
+		)
 	end
 
 	local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
