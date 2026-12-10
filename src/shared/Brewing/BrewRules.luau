@@ -19,6 +19,17 @@ local function inRange(value: number, range: Types.Range): boolean
 end
 BrewRules.inRange = inRange
 
+-- The step's stir speed band, widened by the brew's stirLeeway (Steady Hand
+-- upgrade) as a fraction at both edges. Everything that judges or shows the
+-- band uses this so the gauge and the rules always agree.
+function BrewRules.stirRange(state: BrewState, step: Types.RecipeStep): Types.Range
+	local leeway = state.stirLeeway or 0
+	if leeway <= 0 then
+		return step.stir
+	end
+	return { step.stir[1] * (1 - leeway), step.stir[2] * (1 + leeway) }
+end
+
 function BrewRules.new(recipe: Types.Recipe, tuning: BrewTuning): BrewState
 	return {
 		recipe = recipe,
@@ -229,12 +240,14 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 		return "none"
 	end
 	local heatOk = inRange(state.heat, step.heat)
-	local speedOk = inRange(state.stirSpeed, step.stir)
+	local speedOk = inRange(state.stirSpeed, BrewRules.stirRange(state, step))
+	-- Swift Spoon upgrade: progress builds faster (finish time, and so quality).
+	local rate = state.progressRate or 1
 	if heatOk and speedOk then
-		state.elapsed += dt
+		state.elapsed += dt * rate
 	else
 		if speedOk then
-			state.elapsed += dt * tuning.PartialProgressRate
+			state.elapsed += dt * rate * tuning.PartialProgressRate
 		end
 	end
 
@@ -288,11 +301,12 @@ function BrewRules.warning(state: BrewState, tuning: BrewTuning): Types.Warning
 	if not step or not state.added then
 		return ""
 	end
+	local stir = BrewRules.stirRange(state, step)
 	if state.stirSpeed < tuning.StirIdleSpeed then
 		return "still"
-	elseif state.stirSpeed < step.stir[1] then
+	elseif state.stirSpeed < stir[1] then
 		return "slow"
-	elseif state.stirSpeed > step.stir[2] then
+	elseif state.stirSpeed > stir[2] then
 		return "fast"
 	elseif state.heat < step.heat[1] then
 		return "cold"

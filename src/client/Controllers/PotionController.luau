@@ -39,6 +39,8 @@ local last: Types.PotionSnapshot? = nil
 local views: { [Model]: DispenserView } = {}
 local gui: ScreenGui
 local slots: { Frame } = {}
+local slotCount = 0
+local strip: Frame
 local countLabel: TextLabel
 local toast: TextLabel
 local toastToken = 0
@@ -62,6 +64,66 @@ local function corner(parent: Instance, radius: number)
 	c.Parent = parent
 end
 
+local function makeSlot(i: number): Frame
+	local slot = Instance.new("Frame")
+	slot.Name = `Slot{i}`
+	slot.Size = UDim2.fromOffset(28, 28)
+	slot.AnchorPoint = Vector2.new(0.5, 0)
+	slot.BackgroundColor3 = COLORS.slot
+	slot.Parent = strip
+	corner(slot, 14)
+	local q = Instance.new("TextLabel")
+	q.Name = "Quality"
+	q.Size = UDim2.fromScale(1, 1)
+	q.BackgroundTransparency = 1
+	q.Font = Enum.Font.GothamBold
+	q.TextSize = 11
+	q.TextColor3 = COLORS.cream
+	q.TextStrokeTransparency = 0.3
+	q.Text = ""
+	q.Parent = slot
+	-- Tier numeral beside the bottle (the colour shade also shows it).
+	local tier = Instance.new("TextLabel")
+	tier.Name = "Tier"
+	tier.AnchorPoint = Vector2.new(0, 0.5)
+	tier.Position = UDim2.new(1, 1, 0.5, 0)
+	tier.Size = UDim2.fromOffset(17, 16)
+	tier.BackgroundTransparency = 1
+	tier.Font = Enum.Font.FredokaOne
+	tier.TextSize = 11
+	tier.TextColor3 = COLORS.gold
+	tier.Text = ""
+	tier.Parent = slot
+	return slot
+end
+
+-- One column up to SINGLE_COLUMN_MAX slots, then two, so a bigger satchel
+-- still fits a landscape phone's height.
+local SINGLE_COLUMN_MAX = 7
+local function layoutSlots(capacity: number)
+	if capacity == slotCount then
+		return
+	end
+	slotCount = capacity
+	while #slots < capacity do
+		table.insert(slots, makeSlot(#slots + 1))
+	end
+	while #slots > capacity do
+		local slot = table.remove(slots) :: Frame
+		slot:Destroy()
+	end
+	local columns = if capacity > SINGLE_COLUMN_MAX then 2 else 1
+	local rows = math.ceil(capacity / columns)
+	local width = if columns == 2 then 84 else 64
+	strip.Size = UDim2.fromOffset(width, 40 + 34 * rows + 46)
+	for i, slot in slots do
+		local column = (i - 1) % columns
+		local row = (i - 1) // columns
+		local x = if columns == 2 then (if column == 0 then 0.3 else 0.7) else 0.5
+		slot.Position = UDim2.new(x, 0, 0, 38 + 34 * row)
+	end
+end
+
 local function buildHud()
 	gui = Instance.new("ScreenGui")
 	gui.Name = "PotionHUD"
@@ -70,11 +132,11 @@ local function buildHud()
 	gui.DisplayOrder = 9
 
 	-- Left middle: clear of the mobile joystick (bottom left) and jump (bottom right).
-	local strip = Instance.new("Frame")
+	-- Sized by layoutSlots() to the satchel's capacity (it grows with upgrades).
+	strip = Instance.new("Frame")
 	strip.Name = "Satchel"
 	strip.AnchorPoint = Vector2.new(0, 0.5)
 	strip.Position = UDim2.new(0, 6, 0.5, 0)
-	strip.Size = UDim2.fromOffset(64, 40 + 34 * Config.Satchel.Capacity + 46)
 	strip.BackgroundColor3 = COLORS.panel
 	strip.BackgroundTransparency = 0.25
 	strip.Parent = gui
@@ -100,39 +162,7 @@ local function buildHud()
 	countLabel.Text = ""
 	countLabel.Parent = strip
 
-	for i = 1, Config.Satchel.Capacity do
-		local slot = Instance.new("Frame")
-		slot.Name = `Slot{i}`
-		slot.Size = UDim2.fromOffset(28, 28)
-		slot.AnchorPoint = Vector2.new(0.5, 0)
-		slot.Position = UDim2.new(0.5, 0, 0, 38 + 34 * (i - 1))
-		slot.BackgroundColor3 = COLORS.slot
-		slot.Parent = strip
-		corner(slot, 14)
-		local q = Instance.new("TextLabel")
-		q.Name = "Quality"
-		q.Size = UDim2.fromScale(1, 1)
-		q.BackgroundTransparency = 1
-		q.Font = Enum.Font.GothamBold
-		q.TextSize = 11
-		q.TextColor3 = COLORS.cream
-		q.TextStrokeTransparency = 0.3
-		q.Text = ""
-		q.Parent = slot
-		-- Tier numeral beside the bottle (the colour shade also shows it).
-		local tier = Instance.new("TextLabel")
-		tier.Name = "Tier"
-		tier.AnchorPoint = Vector2.new(0, 0.5)
-		tier.Position = UDim2.new(1, 1, 0.5, 0)
-		tier.Size = UDim2.fromOffset(17, 16)
-		tier.BackgroundTransparency = 1
-		tier.Font = Enum.Font.FredokaOne
-		tier.TextSize = 11
-		tier.TextColor3 = COLORS.gold
-		tier.Text = ""
-		tier.Parent = slot
-		table.insert(slots, slot)
-	end
+	layoutSlots(Config.Satchel.Capacity)
 
 	-- Shuffle: move the front potion to the back (a short fumble that resets
 	-- the selling combo). Planning the order you load saves the time.
@@ -460,6 +490,7 @@ local function refreshDispenser(view: DispenserView, snap: Types.PotionSnapshot?
 end
 
 local function render(snap: Types.PotionSnapshot)
+	layoutSlots(snap.capacity)
 	local full = #snap.satchel >= snap.capacity
 	countLabel.Text = `{#snap.satchel}/{snap.capacity}`
 	countLabel.TextColor3 = if full then Color3.fromRGB(255, 140, 120) else COLORS.gold

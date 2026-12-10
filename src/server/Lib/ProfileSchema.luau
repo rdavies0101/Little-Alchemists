@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Types = require(ReplicatedStorage.Shared.Types)
+local UpgradeRules = require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
 
 type Profile = Types.PlayerProfile
 
@@ -21,14 +22,30 @@ local MIGRATIONS: { [number]: (any) -> any } = {
 	end,
 }
 
+local function starterIngredients(): { [string]: number }
+	local stock: { [string]: number } = {}
+	for id, n in Config.Inventory.StarterStock do
+		stock[id] = math.clamp(math.floor(n), 0, Config.Inventory.CupboardCapacity)
+	end
+	return stock
+end
+
 function ProfileSchema.default(): Profile
 	return {
 		version = ProfileSchema.VERSION,
 		coins = 0,
 		potions = { stock = {}, satchel = {} },
 		stats = { brewed = 0, bestQuality = {} },
+		-- New players (and profiles saved before ingredients were saved) start
+		-- with the starter cupboard.
+		ingredients = starterIngredients(),
+		economy = { day = 0, gathered = 0, rewards = 0, rescues = 0, bought = {} },
+		upgrades = {},
 	}
 end
+
+-- Saved upgrade ids kept per profile, known or not (a removed upgrade may come back).
+local MAX_UPGRADE_ENTRIES = 64
 
 local function isWholeNumber(value: any): boolean
 	return typeof(value) == "number" and value == value and value == math.floor(value)
@@ -51,6 +68,26 @@ local function sanitize(raw: any): Profile
 	if isWholeNumber(raw.coins) and raw.coins >= 0 then
 		profile.coins = raw.coins
 	end
+	-- Upgrades first: the satchel's capacity below depends on them.
+	if typeof(raw.upgrades) == "table" then
+		local kept = 0
+		for id, level in raw.upgrades do
+			if
+				typeof(id) == "string"
+				and isWholeNumber(level)
+				and level > 0
+				and kept < MAX_UPGRADE_ENTRIES
+			then
+				local def = UpgradeRules.byId[id]
+				-- Known upgrades are clamped to today's max level; unknown are kept.
+				profile.upgrades[id] = if def
+					then math.min(level, UpgradeRules.maxLevel(def))
+					else math.min(level, 1000)
+				kept += 1
+			end
+		end
+	end
+	local satchelCapacity = UpgradeRules.satchelCapacity(profile.upgrades)
 	local potions = raw.potions
 	if typeof(potions) == "table" then
 		if typeof(potions.stock) == "table" then
@@ -75,7 +112,7 @@ local function sanitize(raw: any): Profile
 					then cleanQuality(item.quality)
 					else nil
 				if clean and typeof(item.recipeId) == "string" then
-					if #profile.potions.satchel < Config.Satchel.Capacity then
+					if #profile.potions.satchel < satchelCapacity then
 						table.insert(
 							profile.potions.satchel,
 							{ recipeId = item.recipeId, quality = clean }
@@ -103,6 +140,38 @@ local function sanitize(raw: any): Profile
 				end
 			end
 		end
+	end
+	-- Ingredients: a saved table replaces the starter stock entirely (an empty
+	-- cupboard stays empty). Unknown ids are kept, like potions.
+	if typeof(raw.ingredients) == "table" then
+		local stock: { [string]: number } = {}
+		for id, n in raw.ingredients do
+			if typeof(id) == "string" and isWholeNumber(n) and n > 0 then
+				stock[id] = math.min(n, Config.Inventory.CupboardCapacity)
+			end
+		end
+		profile.ingredients = stock
+	end
+	local economy = raw.economy
+	if typeof(economy) == "table" and isWholeNumber(economy.day) then
+		local function counter(value: any): number
+			return if isWholeNumber(value) and value >= 0 then value else 0
+		end
+		local bought: { [string]: number } = {}
+		if typeof(economy.bought) == "table" then
+			for id, n in economy.bought do
+				if typeof(id) == "string" and isWholeNumber(n) and n > 0 then
+					bought[id] = n
+				end
+			end
+		end
+		profile.economy = {
+			day = economy.day,
+			gathered = counter(economy.gathered),
+			rewards = counter(economy.rewards),
+			rescues = counter(economy.rescues),
+			bought = bought,
+		}
 	end
 	return profile
 end
@@ -153,6 +222,15 @@ function ProfileSchema.serialize(profile: Profile): any
 			brewed = profile.stats.brewed,
 			bestQuality = table.clone(profile.stats.bestQuality),
 		},
+		ingredients = table.clone(profile.ingredients),
+		economy = {
+			day = profile.economy.day,
+			gathered = profile.economy.gathered,
+			rewards = profile.economy.rewards,
+			rescues = profile.economy.rescues,
+			bought = table.clone(profile.economy.bought),
+		},
+		upgrades = table.clone(profile.upgrades),
 	}
 end
 

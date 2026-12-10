@@ -1,7 +1,10 @@
 # Publishing to the test place
 
-Every push to `main` (so every merged pull request) builds the place with Rojo
-and publishes it to a private Roblox test place. You can then open it from the
+Every push to `main` (so every merged pull request) builds the code with Rojo,
+downloads the latest saved version of the private Roblox test place, swaps the
+repo's folders into it (`ReplicatedStorage.Shared`, `ServerScriptService.Server`,
+`ServerStorage.Assets`, `StarterPlayerScripts.Client`) and publishes it. The
+hand-built town, terrain, lighting and everything else in the place is kept. You can then open it from the
 Roblox app on your phone without opening Studio. The workflow is
 `.github/workflows/publish-test-place.yml`.
 
@@ -30,7 +33,10 @@ The experience must be owned by your own account, not a group.
 2. Name it `little-alchemists-ci`.
 3. Under **Access Permissions**, choose the API system **universe-places**
    (labelled Place Publishing), click **Add experience**, pick only the TEST
-   experience, and tick only the **Write** operation. Nothing else.
+   experience, and tick only the **Write** operation.
+   Then add the API system **legacy-asset** (Legacy Assets) and tick
+   **Manage**. CI uses it to download the saved place before merging the code
+   in.
 4. Under **Security**, add `0.0.0.0/0` to **Accepted IP Addresses**. GitHub's
    build machines change IP on every run, so a fixed list won't work. The key
    is still limited to writing that one test experience.
@@ -60,10 +66,10 @@ click **New repository secret** three times:
 
 ## Things to know
 
-- Each publish **replaces the whole test place** with what's in the repo.
-  Edits made directly in Studio on the test place are lost on the next merge,
-  so anything you build in Studio has to be exported into the repo
-  (for models, `assets/*.rbxmx`).
+- Each publish starts from the **last saved** version of the place, so save in
+  Studio (and close it) before merging. Unsaved Studio edits are lost. Only the
+  four repo folders above are replaced; edit code in the repo, not in Studio.
+- Set the repository variable `PUBLISH_TEST_PLACE` to `false` to stop publishing.
 - Servers already running keep the old version. Leave and rejoin to get the
   new one, or use **Shut Down All Servers** on the experience in Creator Hub.
 - The API refuses places containing unions/negates (`PartOperation`),
@@ -78,6 +84,7 @@ The failing step prints a hint. Most likely causes:
 
 - **400 "Server is busy"**: the test place is open in Studio (or Team Create).
   Close it and re-run the workflow from the Actions tab.
+- **Place download failed 401/403**: the key lacks **legacy-asset > Manage**.
 - **401**: wrong key, the key lacks **universe-places > Write** for this
   experience, or the IP list doesn't include `0.0.0.0/0`.
 - **403**: the experience isn't owned by the account that made the key.
