@@ -188,7 +188,7 @@ local function build()
 	pad.PaddingBottom = UDim.new(0, 5)
 	pad.Parent = tracker
 	trackerText = label(tracker, "", 13, COLORS.white)
-	trackerText.Size = UDim2.new(1, 0, 0, 0)
+	trackerText.Size = UDim2.fromScale(1, 0)
 	trackerText.AutomaticSize = Enum.AutomaticSize.Y
 	trackerText.TextXAlignment = Enum.TextXAlignment.Left
 	trackerText.RichText = true
