@@ -53,6 +53,9 @@ local ICONS: { [string]: string } = {
 	Take = "🧴",
 	PutBack = "↩️",
 	Sell = "💰",
+	Deliver = "📦",
+	DeliveryBoard = "📋",
+	VipServe = "👑",
 }
 local JUMP_ICON = "⤴️"
 local DEFAULT_ICON = "✋"

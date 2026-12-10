@@ -273,7 +273,7 @@ return table.freeze({
 			OuterRingRadius = 144,
 			OuterRingCount = 12,
 			InnerRingRadius = 31,
-			InnerRingAngles = { 90, 210, 330 },
+			InnerRingAngles = { 90, 210 }, -- 330 is the delivery board
 		}),
 	}),
 
@@ -430,6 +430,68 @@ return table.freeze({
 				hat = Color3.fromRGB(230, 190, 80),
 			},
 		}),
+	}),
+
+	-- Town deliveries: the slow pace. Landmarks post bulk orders on a board in
+	-- the hub; take up to MaxActive, load the satchel, walk them out. Hand-in
+	-- takes every matching potion at once, in any order; partial deliveries pay.
+	-- Landmarks are the map's CustomerSpot markers grouped by their "Landmark"
+	-- attribute (Studio town) or SpotId (greybox), outside HubRadius.
+	Deliveries = table.freeze({
+		-- The board, offset from Camps.HubCenter (330 degrees, between camp
+		-- entrances, like the dispensers at 30/150/270).
+		BoardOffset = Vector3.new(-13.5, 0, 23.4),
+		BoardRange = 10, -- studs to use the board
+		HubRadius = 170, -- landmarks closer than this to the hub are not used
+		DeliverRange = 26, -- studs from a landmark's centre to hand in
+		OffersShown = 3, -- orders on the board per player
+		-- Who places orders (each order names a person and where they are).
+		People = {
+			"Mabel",
+			"Old Tom",
+			"Wren",
+			"Hattie",
+			"Bram",
+			"Pip",
+			"Odessa",
+			"Fenwick",
+			"Juniper",
+			"Captain Rook",
+			"Marigold",
+			"Tobias",
+		},
+		MaxActive = 3,
+		Doses = { 3, 6 }, -- doses per order (min, max), split across effects
+		-- Pay per dose: the potion's base price x quality, like a sale at the hub
+		-- but with no combo. On top:
+		ExtraStopBonus = 0.15, -- each further landmark in one trip: +15% at that stop
+		DistanceGoldPerStud = 0.03, -- straight line from the last stop (hub first)
+		CompletionBonus = 0.25, -- of the order's paid gold, when it is finished
+		MixedEffectBonus = 0.15, -- extra completion bonus per extra effect in it
+		IngredientChance = 0.5, -- on completing an order
+		IngredientIds = { "moonberry", "emberroot" },
+		MaxIngredientRewardsPerDay = 3,
+	}),
+
+	-- VIPs: appear at a landmark in the outer town for a few minutes, wanting
+	-- one high-quality potion. Everyone hears about it; the first to serve them
+	-- wins the big reward, anyone else who makes it in time gets a thank-you.
+	Vip = table.freeze({
+		SpawnEverySeconds = { 150, 300 }, -- wait between VIPs (random)
+		FirstSpawnSeconds = 60,
+		LifetimeSeconds = 180,
+		MinQuality = 90, -- 3 stars
+		PriceMultiplier = 3,
+		MaxGold = 300,
+		RareIngredientChance = 0.6,
+		IngredientIds = { "emberroot", "frostmint" },
+		ThankYouGold = 5, -- for each other player who arrives in time
+		LingerSeconds = 10, -- after being served, still there for thank-yous
+		-- Landmark choice is weighted towards players out on deliveries: each
+		-- such player within NearRadius adds NearWeight to that landmark.
+		NearRadius = 320,
+		NearWeight = 4,
+		ServeRange = 10,
 	}),
 
 	-- Movement buttons (bottom right, next to the interact button).

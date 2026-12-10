@@ -205,6 +205,18 @@ function PotionService.takeFromSatchel(player: Player, recipeId: string?): Potio
 	return item
 end
 
+-- Remove and return the carried potion at a satchel position (1 = front), as
+-- listed by PotionService.satchel (deliveries pick the best dose for a VIP).
+function PotionService.takeSatchelAt(player: Player, index: number): PotionItem?
+	local potions = potionsOf(player)
+	if not potions or index < 1 or index > #potions.satchel then
+		return nil
+	end
+	local item = table.remove(potions.satchel, index)
+	changed(player)
+	return item
+end
+
 -- Stock -> satchel, one dose. Caller has checked the player is at the
 -- dispenser. Returns the item, or nil and a reason for the player.
 function PotionService.pickup(player: Player, recipeId: string): (PotionItem?, string?)
