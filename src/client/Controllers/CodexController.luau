@@ -550,7 +550,7 @@ local function drawTabs(bar: Frame, height: number)
 		local selected = i == chapterIndex
 		local b = make("TextButton", {
 			Name = chapter.id,
-			Size = UDim2.new(0, 0, 1, 0),
+			Size = UDim2.fromScale(0, 1),
 			AutomaticSize = Enum.AutomaticSize.X,
 			BackgroundColor3 = if selected then COLORS.leather else COLORS.paper,
 			Text = chapter.title,
