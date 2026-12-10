@@ -246,7 +246,7 @@ return table.freeze({
 	Potions = table.freeze({
 		-- Most doses of one potion a player can keep in stock. Collecting a batch
 		-- that would go over this is refused until some are taken out.
-		MaxStockPerRecipe = 60,
+		MaxStockPerRecipe = 15,
 	}),
 
 	-- TEST SETTINGS for playtesting the selling loop. Turn both off before any
@@ -279,7 +279,8 @@ return table.freeze({
 
 	Satchel = table.freeze({
 		-- Potions a player can carry at once (the pickup limit at dispensers).
-		Capacity = 6,
+		-- Starts small; the Bigger Satchel upgrade takes it up to 6.
+		Capacity = 3,
 	}),
 
 	-- Communal dispensers, one per potion. Everyone uses the same dispenser but

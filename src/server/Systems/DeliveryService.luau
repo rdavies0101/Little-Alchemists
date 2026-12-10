@@ -41,9 +41,9 @@ type Order = DeliveryTypes.Order
 type Landmark = { id: string, name: string, area: string, position: Vector3, marker: BasePart }
 
 type PlayerState = {
-	offers: { Order },
+	boards: { [string]: { day: number, offers: { Order } } }, -- by board id
+	openBoard: string, -- "hub" or a landmark id: the board last opened
 	active: { Order },
-	offerDay: number,
 	tripStops: number,
 	lastStop: Vector3?, -- where the trip's last hand-in was (nil = from the hub)
 	ingredientDay: number,
@@ -67,6 +67,7 @@ local CFG = Config.Deliveries
 local VIP = Config.Vip
 local SELL = Config.Selling
 local MAX_VERTICAL_REACH = 10
+local HUB_BOARD = "hub"
 
 local rng = Random.new()
 local landmarks: { Landmark } = {}
@@ -164,9 +165,9 @@ local function stateOf(player: Player): PlayerState
 	local state = states[player]
 	if not state then
 		state = {
-			offers = {},
+			boards = {},
+			openBoard = HUB_BOARD,
 			active = {},
-			offerDay = 0,
 			tripStops = 0,
 			lastStop = nil,
 			ingredientDay = 0,
@@ -197,25 +198,32 @@ local function newOrder(): Order?
 	return order
 end
 
--- New day: expired orders go, and the board is refilled.
-local function refresh(state: PlayerState)
+-- The orders a board offers this player: the hub board posts orders for any
+-- landmark, a landmark's board posts orders for the other landmarks (so trips
+-- can chain). Each board refreshes every in-game day; taken orders never
+-- expire (distance is the only limit).
+local function offersFor(state: PlayerState, boardId: string): { Order }
 	local day = today()
-	for i = #state.active, 1, -1 do
-		if state.active[i].day < day then
-			table.remove(state.active, i)
-		end
+	local board = state.boards[boardId]
+	local offers: { Order }
+	if board and board.day == day then
+		offers = board.offers
+	else
+		offers = {}
+		state.boards[boardId] = { day = day, offers = offers }
 	end
-	if state.offerDay ~= day then
-		state.offerDay = day
-		state.offers = {}
-	end
-	while #state.offers < CFG.OffersShown do
+	local tries = 0
+	while #offers < CFG.OffersShown and tries < 20 do
+		tries += 1
 		local order = newOrder()
 		if not order then
 			break
 		end
-		table.insert(state.offers, order)
+		if order.landmarkId ~= boardId then
+			table.insert(offers, order)
+		end
 	end
+	return offers
 end
 
 local function vipView(): DeliveryTypes.VipView?
@@ -234,12 +242,23 @@ local function vipView(): DeliveryTypes.VipView?
 	}
 end
 
-local function send(player: Player)
+-- Where a board stands, how close you must be, and what it is called.
+local function boardSpot(boardId: string): (Vector3?, number, string)
+	if boardId == HUB_BOARD then
+		return hubCenter() + CFG.BoardOffset, CFG.BoardRange + 4, "Hub delivery board"
+	end
+	local landmark = landmarksById[boardId]
+	if not landmark then
+		return nil, 0, ""
+	end
+	return landmark.position, CFG.DeliverRange + 4, `{landmark.name} notice board`
+end
+
+local function send(player: Player, open: boolean?)
 	if player.Parent ~= Players then
 		return
 	end
 	local state = stateOf(player)
-	refresh(state)
 	local views: { DeliveryTypes.LandmarkView } = {}
 	for _, landmark in landmarks do
 		table.insert(views, {
@@ -249,8 +268,11 @@ local function send(player: Player)
 			position = landmark.position,
 		})
 	end
+	local _, _, boardName = boardSpot(state.openBoard)
 	local view: DeliveryTypes.DeliveryView = {
-		offers = state.offers,
+		offers = offersFor(state, state.openBoard),
+		boardName = boardName,
+		open = open == true,
 		active = state.active,
 		maxActive = CFG.MaxActive,
 		landmarks = views,
@@ -264,6 +286,16 @@ local function sendAll()
 	for _, player in Players:GetPlayers() do
 		send(player)
 	end
+end
+
+-- A board's prompt was used: show this player that board's orders.
+local function openBoard(player: Player, boardId: string)
+	local at, range = boardSpot(boardId)
+	if not at or not within(player, at, range) then
+		return
+	end
+	stateOf(player).openBoard = boardId
+	send(player, true)
 end
 
 local function toast(player: Player, text: string)
@@ -389,6 +421,9 @@ local function buildBoard()
 	prompt.MaxActivationDistance = CFG.BoardRange
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = board
+	prompt.Triggered:Connect(function(who: Player)
+		openBoard(who, HUB_BOARD)
+	end)
 	model.Parent = folder
 end
 
@@ -402,7 +437,6 @@ local function handIn(player: Player, landmark: Landmark)
 		return
 	end
 	local state = stateOf(player)
-	refresh(state)
 	local orders: { Order } = {}
 	for _, order in state.active do
 		if order.landmarkId == landmark.id then
@@ -713,20 +747,21 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		return
 	end
 	local state = stateOf(player)
-	refresh(state)
 	if verb == "hello" then
 		send(player)
 	elseif verb == "take" then
 		if typeof(arg) ~= "number" or #state.active >= CFG.MaxActive then
 			return
 		end
-		if not within(player, hubCenter() + CFG.BoardOffset, CFG.BoardRange + 4) then
-			toast(player, "Take orders at the delivery board in the hub")
+		local at, range = boardSpot(state.openBoard)
+		if not at or not within(player, at, range) then
+			toast(player, "Take orders at a notice board")
 			return
 		end
-		for i, order in state.offers do
+		local offers = offersFor(state, state.openBoard)
+		for i, order in offers do
 			if order.id == arg then
-				table.remove(state.offers, i)
+				table.remove(offers, i)
 				table.insert(state.active, order)
 				toast(
 					player,
@@ -788,6 +823,18 @@ function DeliveryService.start()
 		prompt.Parent = landmark.marker
 		prompt.Triggered:Connect(function(who: Player)
 			handIn(who, landmark)
+		end)
+		-- Each landmark also posts orders for the others, so trips chain.
+		local notice = Instance.new("ProximityPrompt")
+		notice.Name = "LandmarkBoard"
+		notice.ObjectText = `{landmark.name} notice board`
+		notice.ActionText = "Orders"
+		notice.MaxActivationDistance = CFG.DeliverRange
+		notice.RequiresLineOfSight = false
+		notice.UIOffset = Vector2.new(0, 60)
+		notice.Parent = landmark.marker
+		notice.Triggered:Connect(function(who: Player)
+			openBoard(who, landmark.id)
 		end)
 	end
 	Players.PlayerAdded:Connect(function(player: Player)

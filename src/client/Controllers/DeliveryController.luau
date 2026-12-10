@@ -5,7 +5,6 @@
 -- every order, hand-in and payout.
 
 local Players = game:GetService("Players")
-local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
@@ -44,6 +43,8 @@ local gui: ScreenGui
 local scale: UIScale
 local panel: Frame
 local panelList: ScrollingFrame
+local panelTitle: TextLabel
+local openedAt: Vector3? = nil
 local tracker: Frame
 local trackerText: TextLabel
 local toastLabel: TextLabel
@@ -207,10 +208,11 @@ local function build()
 	stroke.Color = COLORS.gold
 	stroke.Thickness = 2
 	stroke.Parent = panel
-	local title = label(panel, "Delivery board", 20, COLORS.gold)
-	title.Position = UDim2.fromOffset(12, 6)
-	title.Size = UDim2.new(1, -60, 0, 30)
-	title.TextXAlignment = Enum.TextXAlignment.Left
+	panelTitle = label(panel, "Delivery board", 20, COLORS.gold)
+	panelTitle.Position = UDim2.fromOffset(12, 6)
+	panelTitle.Size = UDim2.new(1, -60, 0, 30)
+	panelTitle.TextXAlignment = Enum.TextXAlignment.Left
+	panelTitle.TextTruncate = Enum.TextTruncate.AtEnd
 	local close = button(panel, "✕", COLORS.info)
 	close.Position = UDim2.new(1, -40, 0, 8)
 	close.Size = UDim2.fromOffset(30, 28)
@@ -280,6 +282,7 @@ local function renderPanel()
 	if not current then
 		return
 	end
+	panelTitle.Text = current.boardName
 	local n = 0
 	heading(`Your orders ({#current.active}/{current.maxActive})`, n)
 	for _, order in current.active do
@@ -415,6 +418,11 @@ end
 local function onState(kind: unknown, a: unknown)
 	if kind == "state" and isView(a) then
 		view = a :: any
+		if (a :: any).open == true then
+			panel.Visible = true
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			openedAt = if root and root:IsA("BasePart") then root.Position else nil
+		end
 		renderTracker()
 		renderWorld()
 		if panel.Visible then
@@ -440,13 +448,6 @@ function DeliveryController.start()
 	action = Net.waitFor("DeliveryAction")
 	Net.waitFor("DeliveryState").OnClientEvent:Connect(onState)
 
-	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt)
-		if prompt.Name == "DeliveryBoard" then
-			panel.Visible = true
-			renderPanel()
-		end
-	end)
-
 	-- Landmark markers stream in; re-apply prompt filtering as they arrive.
 	task.spawn(function()
 		local folder = Workspace:WaitForChild("Deliveries", 60)
@@ -463,21 +464,15 @@ function DeliveryController.start()
 			task.wait(1)
 			tickVip()
 			-- Walking away from the board closes it.
-			if panel.Visible then
-				local character = player.Character
-				local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-				local board = deliveriesFolder()
-					and (deliveriesFolder() :: Instance):FindFirstChild("DeliveryBoard")
-				local boardPart = board and board:FindFirstChildWhichIsA("BasePart", true)
-				if
-					rootPart
-					and rootPart:IsA("BasePart")
-					and boardPart
-					and (rootPart.Position - boardPart.Position).Magnitude
-						> Config.Deliveries.BoardRange + 12
-				then
-					panel.Visible = false
-				end
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if
+				panel.Visible
+				and openedAt
+				and root
+				and root:IsA("BasePart")
+				and (root.Position - openedAt).Magnitude > 20
+			then
+				panel.Visible = false
 			end
 		end
 	end)

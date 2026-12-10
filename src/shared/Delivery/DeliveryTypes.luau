@@ -11,7 +11,7 @@ export type Order = {
 	person: string, -- who ordered it (named, so players learn the town)
 	area: string, -- the district it is in ("" when the map has none)
 	lines: { OrderLine },
-	day: number, -- in-game day it was posted; it expires when the day ends
+	day: number, -- in-game day it was posted (taken orders never expire)
 	paid: number, -- gold paid for it so far (completion bonus is based on this)
 }
 
@@ -29,7 +29,9 @@ export type VipView = {
 
 -- Server -> owning client.
 export type DeliveryView = {
-	offers: { Order },
+	offers: { Order }, -- the orders on the board last opened
+	boardName: string,
+	open: boolean, -- true when the player just opened a board
 	active: { Order },
 	maxActive: number,
 	landmarks: { LandmarkView },

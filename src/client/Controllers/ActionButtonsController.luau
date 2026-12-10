@@ -55,6 +55,7 @@ local ICONS: { [string]: string } = {
 	Sell = "💰",
 	Deliver = "📦",
 	DeliveryBoard = "📋",
+	LandmarkBoard = "📋",
 	VipServe = "👑",
 }
 local JUMP_ICON = "⤴️"
