@@ -33,7 +33,10 @@ for _, item in CFG.Items do
 end
 
 local stateRemote: RemoteEvent
-local stallPosition = Vector3.new(0, 0, 0)
+-- Counter positions and ranges of every stall (the wholesaler on the hub walk,
+-- and the stand-in shop beside the Grand Brew cauldron). Both sell the same
+-- items and share the saved daily limits.
+local stalls: { { position: Vector3, range: number } } = {}
 
 local function standPosition(): Vector3
 	local a = math.rad(CFG.AngleDegrees)
@@ -47,9 +50,14 @@ local function inReach(player: Player): boolean
 	if not root or not root:IsA("BasePart") then
 		return false
 	end
-	local offset = root.Position - stallPosition
-	local flat = Vector3.new(offset.X, 0, offset.Z).Magnitude
-	return flat <= CFG.InteractRange + RANGE_SLACK and math.abs(offset.Y) <= MAX_VERTICAL_REACH
+	for _, stall in stalls do
+		local offset = root.Position - stall.position
+		local flat = Vector3.new(offset.X, 0, offset.Z).Magnitude
+		if flat <= stall.range + RANGE_SLACK and math.abs(offset.Y) <= MAX_VERTICAL_REACH then
+			return true
+		end
+	end
+	return false
 end
 
 local function shopView(player: Player): Types.ShopView
@@ -149,13 +157,22 @@ end
 
 -- Grey-box stall: counter, two posts, an awning and a sign. The counter
 -- faces away from the tower so players stand on the outer walk.
-local function buildStall(): Model
+local function buildStall(
+	modelName: string,
+	title: string,
+	position: Vector3,
+	faceInward: boolean,
+	range: number
+): Model
 	local model = Instance.new("Model")
-	model.Name = "Wholesaler"
+	model.Name = modelName
 	local center = Config.Camps.HubCenter
-	local position = standPosition()
 	local outward = Vector3.new(position.X - center.X, 0, position.Z - center.Z)
 	local facing = if outward.Magnitude > 0.01 then outward.Unit else Vector3.new(0, 0, 1)
+	if faceInward then
+		-- The pit stall serves players standing between it and the cauldron.
+		facing = -facing
+	end
 	-- base looks along `facing` (its -Z axis points outward).
 	local base = CFrame.lookAt(position, position + facing)
 	local wood = Color3.fromRGB(122, 86, 56)
@@ -215,16 +232,16 @@ local function buildStall(): Model
 	text.TextScaled = true
 	text.TextColor3 = Color3.fromRGB(251, 231, 192)
 	text.TextStrokeTransparency = 0.3
-	text.Text = "Wholesaler"
+	text.Text = title
 	text.Parent = sign
 	sign.Parent = counter
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "Wholesaler"
 	prompt.ActionText = "Shop"
-	prompt.ObjectText = "Wholesaler"
+	prompt.ObjectText = title
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = CFG.InteractRange
+	prompt.MaxActivationDistance = range
 	prompt.RequiresLineOfSight = false
 	prompt.Style = Enum.ProximityPromptStyle.Custom
 	prompt.Parent = counter
@@ -235,7 +252,7 @@ local function buildStall(): Model
 	end)
 
 	model.PrimaryPart = counter
-	stallPosition = counter.Position
+	table.insert(stalls, { position = counter.Position, range = range })
 	model.Parent = Workspace
 	return model
 end
@@ -246,7 +263,10 @@ function WholesalerService.init()
 end
 
 function WholesalerService.start()
-	buildStall()
+	buildStall("Wholesaler", "Wholesaler", standPosition(), false, CFG.InteractRange)
+	local grand = CFG.GrandBrewShop
+	local hub = Config.Camps.HubCenter
+	buildStall("GrandBrewShop", "Ingredient Shop", hub + grand.Offset, true, grand.InteractRange)
 end
 
 return WholesalerService
