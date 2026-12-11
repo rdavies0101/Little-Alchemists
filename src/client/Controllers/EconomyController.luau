@@ -334,14 +334,21 @@ local function updateNodes()
 end
 
 local function shopDistance(): number
-	local stall = Workspace:FindFirstChild("Wholesaler")
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not stall or not stall:IsA("Model") or not root or not root:IsA("BasePart") then
+	if not root or not root:IsA("BasePart") then
 		return math.huge
 	end
-	local offset = root.Position - stall:GetPivot().Position
-	return Vector3.new(offset.X, 0, offset.Z).Magnitude
+	-- Nearest of the wholesaler and the Grand Brew stand-in shop.
+	local nearest = math.huge
+	for _, name in { "Wholesaler", "GrandBrewShop" } do
+		local stall = Workspace:FindFirstChild(name)
+		if stall and stall:IsA("Model") then
+			local offset = root.Position - stall:GetPivot().Position
+			nearest = math.min(nearest, Vector3.new(offset.X, 0, offset.Z).Magnitude)
+		end
+	end
+	return nearest
 end
 
 -- Remote payloads (validated shapes only) ------------------------------------
