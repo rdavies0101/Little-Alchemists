@@ -326,6 +326,73 @@ return table.freeze({
 		}),
 	}),
 
+	-- The Cafe: the fast, silly brewing loop. Eight stations ring a cafe-style
+	-- centre on a platform away from the town. Each player owns a station with
+	-- PotsPerPlayer pots and a counter. One ingredient per pot; when it has
+	-- brewed the player plays a timing minigame to enhance it, the potion goes
+	-- on the counter, and a customer sits down, gets the potion's silly effect
+	-- and pays when they leave. Every number is a playtest starting point.
+	Cafe = table.freeze({
+		Enabled = true,
+		-- Centre of the cafe floor (high above the town so nothing overlaps).
+		Origin = Vector3.new(0, 400, 900),
+		StationCount = 8,
+		RingRadius = 36, -- centre to each station
+		CentreRadius = 16, -- the cafe floor in the middle
+		PotsPerPlayer = 3,
+		-- Portal pad in the town (beside the hub spawn) and where "back" lands.
+		TownPortal = Vector3.new(16, 18.6, 132),
+		-- Enhance minigame: a marker sweeps 0 to 1 and back every SweepSeconds;
+		-- tap while it is inside the target zone (ZoneWidth, fraction of the bar).
+		SweepSeconds = 1.4,
+		ZoneWidth = 0.2,
+		MinQuality = 25,
+		-- Customer: sits StaySeconds, then pays
+		-- round(basePay x (PayFloor + PayRange x quality/100) x rarity multiplier).
+		StaySeconds = 24,
+		PayFloor = 0.6,
+		PayRange = 0.8,
+		-- Per ingredient: silly effect the customer gets, rarity (of the customer
+		-- it draws), brew time and base pay.
+		Ingredients = table.freeze({
+			sunbloom = table.freeze({
+				effect = "bighead",
+				rarity = "common",
+				brewSeconds = 12,
+				basePay = 12,
+			}),
+			moonberry = table.freeze({
+				effect = "glow",
+				rarity = "common",
+				brewSeconds = 15,
+				basePay = 16,
+			}),
+			emberroot = table.freeze({
+				effect = "fire",
+				rarity = "uncommon",
+				brewSeconds = 20,
+				basePay = 30,
+			}),
+			frostmint = table.freeze({
+				effect = "frost",
+				rarity = "uncommon",
+				brewSeconds = 20,
+				basePay = 30,
+			}),
+			glowcap = table.freeze({
+				effect = "spin",
+				rarity = "rare",
+				brewSeconds = 28,
+				basePay = 70,
+			}),
+		} :: { [string]: any }),
+		Rarities = table.freeze({
+			common = table.freeze({ name = "Villager", payMultiplier = 1 }),
+			uncommon = table.freeze({ name = "Traveller", payMultiplier = 1.5 }),
+			rare = table.freeze({ name = "Noble", payMultiplier = 2.5 }),
+		} :: { [string]: any }),
+	}),
+
 	Satchel = table.freeze({
 		-- Potions a player can carry at once (the pickup limit at dispensers).
 		-- Starts small; the Bigger Satchel upgrade (Config.Upgrades) takes it up to 6.
