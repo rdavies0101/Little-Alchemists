@@ -10,14 +10,32 @@
     "ServerScriptService": {
       "Server": {
         "$path": "src/server"
+      },
+      "CharacterScale": {
+        "$path": "src/serverscripts/CharacterScale.server.luau"
+      },
+      "GuildCloakService": {
+        "$path": "src/serverscripts/GuildCloakService.server.luau"
+      },
+      "TownResidentLooks": {
+        "$path": "src/serverscripts/TownResidentLooks.server.luau"
       }
     },
     "StarterPlayer": {
       "StarterPlayerScripts": {
         "Client": {
           "$path": "src/client"
+        },
+        "HubAnimation": {
+          "$path": "src/playerscripts/HubAnimation.client.luau"
+        },
+        "TownRoadWalking": {
+          "$path": "src/playerscripts/TownRoadWalking.client.luau"
         }
       }
+    },
+    "ServerStorage": {
+      "$path": "src/storage"
     }
   }
 }
