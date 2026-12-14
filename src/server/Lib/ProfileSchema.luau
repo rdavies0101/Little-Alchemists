@@ -87,6 +87,10 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
+	local robeColours: { [string]: Color3 } = Config.Robe.Colours
+	if typeof(raw.robeColour) == "string" and robeColours[raw.robeColour] then
+		profile.robeColour = raw.robeColour
+	end
 	local satchelCapacity = UpgradeRules.satchelCapacity(profile.upgrades)
 	local potions = raw.potions
 	if typeof(potions) == "table" then
@@ -231,6 +235,7 @@ function ProfileSchema.serialize(profile: Profile): any
 			bought = table.clone(profile.economy.bought),
 		},
 		upgrades = table.clone(profile.upgrades),
+		robeColour = profile.robeColour,
 	}
 end
 

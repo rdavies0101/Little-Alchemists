@@ -693,6 +693,20 @@ return table.freeze({
 		ServeRange = 10,
 	}),
 
+	-- Apprentice robe: the dye choices (order is the picker order). The saved
+	-- profile stores only the key, never a client-supplied asset or colour.
+	Robe = table.freeze({
+		Order = table.freeze({ "Ruby", "Tangerine", "Honey", "Jade", "Azure", "Violet" }),
+		Colours = table.freeze({
+			Ruby = Color3.fromHex("CF3451"),
+			Tangerine = Color3.fromHex("EF742B"),
+			Honey = Color3.fromHex("F4C733"),
+			Jade = Color3.fromHex("27A676"),
+			Azure = Color3.fromHex("3385D6"),
+			Violet = Color3.fromHex("8652CB"),
+		}),
+	}),
+
 	-- Movement buttons (bottom right, next to the interact button).
 	Movement = table.freeze({
 		-- Walking and sprinting speed (studs per second). Sprint is a toggle on

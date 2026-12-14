@@ -26,6 +26,8 @@ export type PlayerProfile = {
 	economy: EconomyDay,
 	-- upgradeId -> level bought with gold (Config.Upgrades). Missing = level 0.
 	upgrades: { [string]: number },
+	-- Chosen apprentice robe dye (Config.Robe.Colours key). Nil = not chosen yet.
+	robeColour: string?,
 }
 
 -- Upgrades (Config.Upgrades, shared/Upgrades/UpgradeRules) -----------------
