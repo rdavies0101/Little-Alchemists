@@ -64,7 +64,13 @@ local function wear(
 	part.Parent = model
 end
 
-local function buildProcedural(torso: BasePart, model: Model, origin: CFrame, scale: Vector3, colour: Color3)
+local function buildProcedural(
+	torso: BasePart,
+	model: Model,
+	origin: CFrame,
+	scale: Vector3,
+	colour: Color3
+)
 	local function patch(name: string, size: Vector3, at: Vector3, rotation: CFrame, dye: Color3)
 		local part = Instance.new("Part")
 		part.Name = name
@@ -76,18 +82,61 @@ local function buildProcedural(torso: BasePart, model: Model, origin: CFrame, sc
 		local rotation = CFrame.Angles(0, i * 0.17, i * 0.059) * CFrame.Angles(-0.21, 0, 0)
 		local at = Vector3.new(i * 0.385, -1.54, z)
 		local length = 3.04 - 0.05 * i * i
-		patch("Pleat", Vector3.new(0.54, length, 0.15), at, rotation, colour:Lerp(Color3.new(), 0.07 * (i % 2)))
-		patch("GoldHem", Vector3.new(0.55, 0.09, 0.16), at + rotation.UpVector * (-length * 0.5), rotation, GOLD)
+		patch(
+			"Pleat",
+			Vector3.new(0.54, length, 0.15),
+			at,
+			rotation,
+			colour:Lerp(Color3.new(), 0.07 * (i % 2))
+		)
+		patch(
+			"GoldHem",
+			Vector3.new(0.55, 0.09, 0.16),
+			at + rotation.UpVector * (-length * 0.5),
+			rotation,
+			GOLD
+		)
 	end
 	for _, side in { -1, 1 } do
-		patch("Mantle", Vector3.new(1.65, 0.38, 1.42), Vector3.new(side * 0.82, -0.18, 0), CFrame.Angles(0, 0, -side * 0.18), colour)
-		patch("Lapel", Vector3.new(0.22, 1.1, 0.16), Vector3.new(side * 0.39, -0.48, -0.58), CFrame.Angles(0, 0, -side * 0.75), GOLD)
+		patch(
+			"Mantle",
+			Vector3.new(1.65, 0.38, 1.42),
+			Vector3.new(side * 0.82, -0.18, 0),
+			CFrame.Angles(0, 0, -side * 0.18),
+			colour
+		)
+		patch(
+			"Lapel",
+			Vector3.new(0.22, 1.1, 0.16),
+			Vector3.new(side * 0.39, -0.48, -0.58),
+			CFrame.Angles(0, 0, -side * 0.75),
+			GOLD
+		)
 	end
-	patch("Clasp", Vector3.new(0.35, 0.35, 0.15), Vector3.new(0, -0.83, -0.64), CFrame.Angles(0, 0, 0.785), GOLD)
-	patch("Star", Vector3.new(0.52, 0.52, 0.13), Vector3.new(0, -1.45, 1.13), CFrame.Angles(-0.21, 0, 0.785), GOLD)
+	patch(
+		"Clasp",
+		Vector3.new(0.35, 0.35, 0.15),
+		Vector3.new(0, -0.83, -0.64),
+		CFrame.Angles(0, 0, 0.785),
+		GOLD
+	)
+	patch(
+		"Star",
+		Vector3.new(0.52, 0.52, 0.13),
+		Vector3.new(0, -1.45, 1.13),
+		CFrame.Angles(-0.21, 0, 0.785),
+		GOLD
+	)
 end
 
-local function buildFromMeshes(torso: BasePart, model: Model, origin: CFrame, scale: Vector3, colour: Color3, folder: Instance): boolean
+local function buildFromMeshes(
+	torso: BasePart,
+	model: Model,
+	origin: CFrame,
+	scale: Vector3,
+	colour: Color3,
+	folder: Instance
+): boolean
 	for _, name in { "ApprenticeCloth", "ApprenticePins" } do
 		local source = folder:FindFirstChild(name)
 		if not (source and source:IsA("MeshPart")) then
@@ -98,7 +147,17 @@ local function buildFromMeshes(torso: BasePart, model: Model, origin: CFrame, sc
 		if typeof(neck) ~= "Vector3" or typeof(yaw) ~= "number" then
 			return false
 		end
-		wear(torso, model, source:Clone(), origin, scale, source.Size, neck, CFrame.Angles(0, yaw, 0), if name == "ApprenticeCloth" then colour else Color3.new(1, 1, 1))
+		wear(
+			torso,
+			model,
+			source:Clone(),
+			origin,
+			scale,
+			source.Size,
+			neck,
+			CFrame.Angles(0, yaw, 0),
+			if name == "ApprenticeCloth" then colour else Color3.new(1, 1, 1)
+		)
 	end
 	return true
 end
@@ -115,7 +174,9 @@ local function equip(player: Player)
 		return
 	end
 	local neck = torso:FindFirstChild("NeckRigAttachment")
-	local neckPos = if neck and neck:IsA("Attachment") then neck.Position else Vector3.yAxis * torso.Size.Y / 2
+	local neckPos = if neck and neck:IsA("Attachment")
+		then neck.Position
+		else Vector3.yAxis * torso.Size.Y / 2
 	local origin = torso.CFrame * CFrame.new(neckPos)
 	local scale = torso.Size / (if torso.Name == "Torso" then R6_TORSO else R15_TORSO)
 
@@ -193,19 +254,20 @@ function RobeService.init()
 		end
 	end)
 
-	Network.get("MoveAction").OnServerEvent:Connect(function(player: Player, verb: unknown, name: unknown)
-		if verb ~= "robe" or typeof(name) ~= "string" or not COLOURS[name] then
-			return
-		end
-		if not RateLimiter.allow(player, "robe", 3, 5) then
-			return
-		end
-		local profile = DataService.get(player)
-		if profile then
-			profile.robeColour = name
-		end
-		setColour(player, name)
-	end)
+	Network.get("MoveAction").OnServerEvent
+		:Connect(function(player: Player, verb: unknown, name: unknown)
+			if verb ~= "robe" or typeof(name) ~= "string" or not COLOURS[name] then
+				return
+			end
+			if not RateLimiter.allow(player, "robe", 3, 5) then
+				return
+			end
+			local profile = DataService.get(player)
+			if profile then
+				profile.robeColour = name
+			end
+			setColour(player, name)
+		end)
 end
 
 return RobeService
