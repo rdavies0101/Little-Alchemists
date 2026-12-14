@@ -443,7 +443,7 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 	local sandMarker = buildSandPile(model, Config.Camps.SandOffset, Config.Camps.ArenaScale)
 	local exitMarker = buildExit(model, Config.Camps.ArenaScale)
 	local infuseMarker = buildInfuser(model, Config.Camps.InfuserOffset, Config.Camps.ArenaScale)
-	model:PivotTo(cframe)
+	model:PivotTo(cframe + Vector3.new(0, Config.Camps.GroundLift, 0))
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
 	model:SetAttribute("OwnerUserId", if owner then owner.UserId else 0)
