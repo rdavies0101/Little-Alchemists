@@ -26,6 +26,8 @@ export type PlayerProfile = {
 	economy: EconomyDay,
 	-- upgradeId -> level bought with gold (Config.Upgrades). Missing = level 0.
 	upgrades: { [string]: number },
+	-- True once the player has finished or skipped the intro tour.
+	introDone: boolean,
 }
 
 -- Upgrades (Config.Upgrades, shared/Upgrades/UpgradeRules) -----------------

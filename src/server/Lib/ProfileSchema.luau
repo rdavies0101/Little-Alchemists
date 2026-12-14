@@ -41,6 +41,7 @@ function ProfileSchema.default(): Profile
 		ingredients = starterIngredients(),
 		economy = { day = 0, gathered = 0, rewards = 0, rescues = 0, bought = {} },
 		upgrades = {},
+		introDone = false,
 	}
 end
 
@@ -87,6 +88,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
+	profile.introDone = raw.introDone == true
 	local satchelCapacity = UpgradeRules.satchelCapacity(profile.upgrades)
 	local potions = raw.potions
 	if typeof(potions) == "table" then
@@ -231,6 +233,7 @@ function ProfileSchema.serialize(profile: Profile): any
 			bought = table.clone(profile.economy.bought),
 		},
 		upgrades = table.clone(profile.upgrades),
+		introDone = profile.introDone,
 	}
 end
 
