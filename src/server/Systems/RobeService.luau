@@ -37,11 +37,14 @@ local random = Random.new()
 local choice = {}
 -- Size and neck-relative offset of the imported cloth pair (used when the mesh
 -- parts carry no NeckOffset / Yaw attributes).
--- The cloth pair hangs behind the neck (negative Z is the old wardrobe's value; checked on an R15 rig from the front and back).
+-- Checked on R15 rigs in Studio from the front, back and side: the cloth sits behind
+-- the neck with its drape down the back (Z +0.5, no turn), and the pins are the
+-- clasp at the front of the collar (Z -0.04). The old wardrobe's -0.31 put the
+-- collar out in front of the chest.
 local fitting = {
 	ApprenticeCloth = {
 		size = Vector3.new(3.96, 3.28892, 2.34127),
-		offset = Vector3.new(0, -1.35854, -0.31212),
+		offset = Vector3.new(0, -1.35854, 0.5),
 	},
 	ApprenticePins = {
 		size = Vector3.new(1.00714, 1.44105, 2.19606),
@@ -212,6 +215,12 @@ end
 return {
 	choose = choose,
 	init = function()
+		-- The older GuildCloakService (a Studio-side script) also dresses characters,
+		-- with the old offsets, and can overwrite this robe. Switch it off.
+		local old = game:GetService("ServerScriptService"):FindFirstChild("GuildCloakService")
+		if old and old:IsA("Script") then
+			old.Enabled = false
+		end
 		Players.PlayerAdded:Connect(join)
 		for _, p in Players:GetPlayers() do
 			join(p)

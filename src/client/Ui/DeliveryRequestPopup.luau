@@ -3,6 +3,7 @@
 -- Popup.Open(host, order, onAccept) shows a customer, the potion they want,
 -- the rewards and an accept button inside `host`. The server decides
 -- everything; accepting only tracks the request.
+local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Assets = require(script.Parent.DeliveryRequestAssets)
@@ -246,6 +247,27 @@ function Popup.Open(host, order, onAccept)
 			end
 		end
 	end)
+	-- Show the card once its pictures are in (at most two seconds), so it is
+	-- never seen half drawn.
+	local pictures = {}
+	for _, child in card:GetChildren() do
+		if child:IsA("ImageLabel") or child:IsA("ImageButton") then
+			table.insert(pictures, child)
+		end
+	end
+	card.Visible = false
+	local function reveal()
+		if card.Parent then
+			card.Visible = true
+		end
+	end
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync(pictures)
+		end)
+		reveal()
+	end)
+	task.delay(2, reveal)
 	return overlay
 end
 
