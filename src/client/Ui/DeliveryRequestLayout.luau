@@ -13,6 +13,7 @@ return {
 	potion = { 382, 239, 146, 148 },
 	potionName = { 354, 408, 203, 38 },
 	message = { 560, 232, 320, 150 },
+	rarity = { 48, 548, 282, 30 },
 	ingredient = { 560, 388, 320, 40 },
 	rewards = { 374, 451, 524, 79 },
 	rewardsLabel = { 554, 433, 214, 48 },

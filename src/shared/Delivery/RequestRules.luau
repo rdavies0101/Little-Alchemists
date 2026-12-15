@@ -5,12 +5,19 @@
 
 local RequestRules = {}
 
+-- A real town resident who can be the customer. `seed` is their look (the
+-- same seed the resident is mounted with), `tier` their rarity (1..3).
+export type Customer = { key: string, role: string, home: string, seed: number, tier: number }
+
 export type Request = {
 	effect: string,
 	tier: number, -- lowest potion tier accepted; also the customer's rarity (1..3)
 	count: number, -- doses wanted
 	minQuality: number, -- 0..100, every dose must be at least this good
-	seed: number, -- picks the customer's portrait (1..portraits)
+	seed: number, -- the customer's look (portrait key)
+	customer: string?, -- resident key, when the customer is a real resident
+	role: string?,
+	home: string?, -- where they live, as a hint for finding them
 	message: number, -- index into Config.Requests.Messages
 	gold: number,
 	xp: number,
@@ -100,6 +107,7 @@ end
 function RequestRules.make(
 	options: { { effect: string, tier: number, basePrice: number } },
 	portraits: number,
+	customers: { Customer },
 	messages: number,
 	doses: { number },
 	qualityOptions: { number },
@@ -114,11 +122,28 @@ function RequestRules.make(
 	if #options == 0 or portraits < 1 or messages < 1 then
 		return nil
 	end
-	local available: { [number]: boolean } = {}
+	local potionTiers: { [number]: boolean } = {}
 	for _, option in options do
-		available[math.clamp(option.tier, 1, 3)] = true
+		potionTiers[math.clamp(option.tier, 1, 3)] = true
 	end
-	local tier = RequestRules.pickTier(available, tierWeights, rolls[6] or 0)
+	-- Only tiers the player can brew AND that someone in the district can ask for.
+	local both: { [number]: boolean } = {}
+	local anyBoth = false
+	for _, customer in customers do
+		if potionTiers[customer.tier] then
+			both[customer.tier] = true
+			anyBoth = true
+		end
+	end
+	local tier =
+		RequestRules.pickTier(if anyBoth then both else potionTiers, tierWeights, rolls[6] or 0)
+	local pool: { Customer } = {}
+	for _, customer in customers do
+		if customer.tier == tier then
+			table.insert(pool, customer)
+		end
+	end
+	local who: Customer? = if #pool > 0 then pick(pool, rolls[4] or 0) else nil
 	local ofTier: { { effect: string, tier: number, basePrice: number } } = {}
 	for _, option in options do
 		if math.clamp(option.tier, 1, 3) == tier then
@@ -141,7 +166,12 @@ function RequestRules.make(
 		tier = tier,
 		count = count,
 		minQuality = pick(qualityOptions, rolls[3] or 0),
-		seed = RequestRules.portraitFor(tier, portraits, portraitSplit, rolls[4] or 0),
+		seed = if who
+			then who.seed
+			else RequestRules.portraitFor(tier, portraits, portraitSplit, rolls[4] or 0),
+		customer = if who then who.key else nil,
+		role = if who then who.role else nil,
+		home = if who then who.home else nil,
 		message = math.clamp(math.floor((rolls[5] or 0) * messages) + 1, 1, messages),
 		gold = gold,
 		xp = xp,
@@ -151,7 +181,7 @@ function RequestRules.make(
 end
 
 -- Clean a saved entry read from a profile. Returns nil when it is unusable.
-function RequestRules.cleanSaved(raw: any, portraits: number, messages: number): Saved?
+function RequestRules.cleanSaved(raw: any, _portraits: number, messages: number): Saved?
 	if typeof(raw) ~= "table" then
 		return nil
 	end
@@ -176,7 +206,12 @@ function RequestRules.cleanSaved(raw: any, portraits: number, messages: number):
 			tier = if typeof(r.tier) == "number" then math.clamp(math.floor(r.tier), 1, 3) else 1,
 			count = math.clamp(math.floor(r.count), 1, 20),
 			minQuality = math.clamp(math.floor(r.minQuality), 0, 100),
-			seed = math.clamp(math.floor(r.seed), 1, math.max(1, portraits)),
+			seed = math.clamp(math.floor(r.seed), 1, 2147483647),
+			customer = if typeof(r.customer) == "string" and #r.customer <= 96
+				then r.customer
+				else nil,
+			role = if typeof(r.role) == "string" and #r.role <= 32 then r.role else nil,
+			home = if typeof(r.home) == "string" and #r.home <= 48 then r.home else nil,
 			message = math.clamp(math.floor(r.message), 1, math.max(1, messages)),
 			gold = math.clamp(math.floor(r.gold), 0, 100000),
 			xp = math.clamp(math.floor(r.xp), 0, 100000),

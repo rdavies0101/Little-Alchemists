@@ -82,6 +82,14 @@ local function openRequest(id)
 		potionName = `{request.count} x {request.potionName}`,
 		potionColor = request.color,
 		message = `{request.message}\n({request.wish})`,
+		rarity = request.rarity,
+		rarityText = if request.customerRole
+			then `{request.rarityName} customer: {request.customerRole}{if request.customerHome
+						~= ""
+					and request.customerHome
+				then ` (lives at {request.customerHome})`
+				else ""}`
+			else `{request.rarityName} customer`,
 		ingredientText = if request.ingredientName and (request.ingredientCount or 0) > 0
 			then `Bonus: {request.ingredientCount} x {request.ingredientName}`
 			else nil,

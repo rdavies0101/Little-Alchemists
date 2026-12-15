@@ -12,6 +12,9 @@ local Popup = {}
 local active = setmetatable({}, { __mode = "k" })
 local INK = Color3.fromRGB(70, 31, 68)
 local CREAM = Color3.fromRGB(255, 239, 207)
+-- Customer rarity text colours: common, uncommon, rare.
+local RARITY_COLORS =
+	{ Color3.fromRGB(235, 225, 205), Color3.fromRGB(130, 220, 140), Color3.fromRGB(215, 140, 255) }
 local W, H = 960, 620
 
 local function place(obj, key)
@@ -180,7 +183,7 @@ function Popup.Open(host, order, onAccept)
 		Popup.Close(host)
 	end)
 	local portraits = ReplicatedStorage:FindFirstChild("RequestPortraits")
-	local portrait = portraits and portraits:FindFirstChild(tostring(order.seed))
+	local portrait = portraits and portraits:WaitForChild(tostring(order.seed), 2)
 	customerView(card, portrait)
 	image("location", Assets.Location_Plate_Blank, 2)
 	image("locationIcon", Assets.Icon_Location, 3, false, true)
@@ -189,6 +192,14 @@ function Popup.Open(host, order, onAccept)
 	flask(card, order.potionColor or Color3.fromRGB(190, 120, 220), card.ZIndex + 3)
 	label("potionName", order.potionName, 4, INK, 24, true)
 	label("message", order.message, 4, INK, 30, true)
+	local tint = RARITY_COLORS[order.rarity or 1] or RARITY_COLORS[1]
+	local tag = label("rarity", order.rarityText or "", 8, tint, 20, true)
+	tag.Font = Enum.Font.FredokaOne
+	tag.BackgroundTransparency = 0.25
+	tag.BackgroundColor3 = Color3.fromRGB(44, 33, 52)
+	local tagCorner = Instance.new("UICorner")
+	tagCorner.CornerRadius = UDim.new(0, 8)
+	tagCorner.Parent = tag
 	if order.ingredientText then
 		label("ingredient", order.ingredientText, 4, order.ingredientColor or INK, 26, true)
 	end

@@ -10,6 +10,7 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -49,6 +50,10 @@ type RequestView = {
 	seed: number,
 	gold: number,
 	xp: number,
+	rarity: number,
+	rarityName: string,
+	customerRole: string?,
+	customerHome: string?,
 	ingredientName: string?,
 	ingredientColor: Color3?,
 	ingredientCount: number,
@@ -194,10 +199,74 @@ local function rewardIngredient(profile: Types.PlayerProfile, tier: number): (st
 	return picked, rng:NextInteger(counts[1], counts[2])
 end
 
-local function makeRequest(profile: Types.PlayerProfile): RequestRules.Request?
+local customersByColour: { [string]: { { key: string, role: string, home: string, seed: number, pos: Vector3 } } } =
+	{}
+
+-- Town residents (Workspace.LA_TownResidents, mounted with a fixed look seed by
+-- TownResidentLooks) that can be customers, grouped by their colour district.
+local function collectResidents()
+	local root = Workspace:FindFirstChild("LA_TownResidents")
+	if not root or next(customersByColour) ~= nil then
+		return
+	end
+	local prefix = root:GetFullName() .. "."
+	for _, model in root:GetDescendants() do
+		local role = model:GetAttribute("ResidentRole")
+		local seed = model:GetAttribute("LookSeed")
+		local colour = model:GetAttribute("HomeDistrict")
+		local pos = model:GetAttribute("HomePosition")
+		if
+			model:IsA("Model")
+			and typeof(role) == "string"
+			and typeof(seed) == "number"
+			and typeof(colour) == "string"
+			and typeof(pos) == "Vector3"
+			and CFG.RoleTier[role]
+			and not model:GetAttribute("WalkStart")
+		then
+			local home = model:GetAttribute("HomeLocation")
+			local list = customersByColour[colour] or {}
+			customersByColour[colour] = list
+			table.insert(list, {
+				key = string.sub(model:GetFullName(), #prefix + 1),
+				role = role,
+				home = if typeof(home) == "string" then home else "",
+				seed = math.floor(seed),
+				pos = pos,
+			})
+		end
+	end
+end
+
+-- Residents nearest to a district, as customers.
+local function customersFor(district: District): { RequestRules.Customer }
+	collectResidents()
+	local pool = customersByColour[district.area] or {}
+	local sorted = table.clone(pool)
+	local flat = Vector3.new(district.centre.X, 0, district.centre.Z)
+	table.sort(sorted, function(a, b)
+		return (Vector3.new(a.pos.X, 0, a.pos.Z) - flat).Magnitude
+			< (Vector3.new(b.pos.X, 0, b.pos.Z) - flat).Magnitude
+	end)
+	local out: { RequestRules.Customer } = {}
+	for index = 1, math.min(#sorted, CFG.CustomersPerDistrict) do
+		local c = sorted[index]
+		table.insert(out, {
+			key = c.key,
+			role = c.role,
+			home = c.home,
+			seed = c.seed,
+			tier = CFG.RoleTier[c.role] or 1,
+		})
+	end
+	return out
+end
+
+local function makeRequest(profile: Types.PlayerProfile, district: District): RequestRules.Request?
 	return RequestRules.make(
 		ownedOptions(profile),
 		CFG.Portraits,
+		customersFor(district),
 		#CFG.Messages,
 		CFG.Doses,
 		CFG.QualityOptions,
@@ -228,7 +297,7 @@ local function fill(profile: Types.PlayerProfile): boolean
 	for _, district in districts do
 		local saved = savedOf(profile, district.id)
 		if not saved.request and now >= saved.readyAt then
-			local made = makeRequest(profile)
+			local made = makeRequest(profile, district)
 			if made then
 				saved.request = made
 				changed = true
@@ -238,10 +307,33 @@ local function fill(profile: Types.PlayerProfile): boolean
 	return changed
 end
 
+-- The customer's face for the request card: the same look the resident is
+-- mounted with in town, so the player can recognise them.
+local function ensurePortrait(request: RequestRules.Request)
+	if not request.customer then
+		return
+	end
+	local folder = ReplicatedStorage:FindFirstChild("RequestPortraits")
+	if not folder or folder:FindFirstChild(tostring(request.seed)) then
+		return
+	end
+	local holder = Instance.new("Model")
+	holder.Name = tostring(request.seed)
+	-- Same height rule as TownResidentLooks.
+	local height =
+		CustomerLooks.mount(holder, CFrame.new(), request.seed, 4.8 + (request.seed % 51) / 100)
+	if height then
+		holder.Parent = folder
+	else
+		holder:Destroy()
+	end
+end
+
 local function viewOf(profile: Types.PlayerProfile, request: RequestRules.Request?): RequestView?
 	if not request then
 		return nil
 	end
+	ensurePortrait(request)
 	local owned = Recipes.ownership(profile.learnedRecipes)
 	local colour = effectColour(owned, request.effect, request.tier)
 	local ingredient = if request.ingredient then Ingredients.byId[request.ingredient] else nil
@@ -255,6 +347,10 @@ local function viewOf(profile: Types.PlayerProfile, request: RequestRules.Reques
 		seed = request.seed,
 		gold = request.gold,
 		xp = request.xp,
+		rarity = request.tier,
+		rarityName = Effects.rarityName(request.tier),
+		customerRole = request.role,
+		customerHome = request.home,
 		ingredientName = if ingredient then ingredient.name else nil,
 		ingredientColor = if ingredient then ingredient.color else nil,
 		ingredientCount = if ingredient then request.ingredientCount else 0,

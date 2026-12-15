@@ -891,7 +891,25 @@ return table.freeze({
 		TierWeights = { 60, 30, 10 },
 		TierGold = { 1, 1.4, 2 },
 		-- Portraits 1..16 common, 17..21 uncommon, 22..24 rare.
-		PortraitSplit = { 16, 21 },
+		PortraitSplit = { 16, 21 }, -- only for requests with no real resident to use
+		-- Which town residents can be customers, by their role, and how rare they are.
+		-- Walking residents are left out so a customer can be found at home.
+		RoleTier = {
+			Townsperson = 1,
+			Villager = 1,
+			Farmer = 1,
+			Miner = 1,
+			Rabbit = 1,
+			Otter = 1,
+			Merchant = 2,
+			Hunter = 2,
+			Fox = 2,
+			Owl = 2,
+			Adventurer = 3,
+			Noble = 3,
+			Mage = 3,
+		},
+		CustomersPerDistrict = 18, -- nearest residents of the district's colour
 		RefillSeconds = 90, -- after a request is done, until the next one
 		DeliverRange = 34.67, -- studs from a delivery spot in that district
 		Messages = {
