@@ -965,7 +965,9 @@ return table.freeze({
 	-- district name opens its request.
 	Requests = table.freeze({
 		Enabled = true,
-		Portraits = 24, -- customer looks shared by every player's requests
+		Portraits = 24, -- made-up customer looks (seeds 1..24), built only when a card is opened
+		PortraitCacheMax = 3, -- portrait models kept per player (matches MaxActive; budget doc)
+		RareTier = 3, -- requests of this tier or above try a rare look first
 		Doses = { 1, 3 },
 		-- Minimum quality asked, picked at random, per tier: rarer customers are fussier.
 		QualityOptions = { { 0, 0, 40, 60 }, { 40, 60, 80 }, { 60, 80, 80 } },

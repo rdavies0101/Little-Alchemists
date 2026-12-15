@@ -77,6 +77,8 @@ local function openRequest(id)
 		return
 	end
 	local tracking = d.tracked
+	-- The server builds this customer's portrait only now, in our own PlayerGui.
+	action:FireServer("portrait", d.id)
 	Popup.Open(overlay, {
 		id = d.id,
 		districtName = d.name,
