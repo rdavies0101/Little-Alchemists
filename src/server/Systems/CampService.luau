@@ -483,7 +483,7 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 		CFrame.identity,
 		CampDressing.tierFor(if profile then profile.stats.brewed else 0)
 	)
-	model:PivotTo(cframe)
+	model:PivotTo(cframe + Vector3.new(0, Config.Camps.GroundLift, 0))
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
 	model:SetAttribute("OwnerUserId", if owner then owner.UserId else 0)

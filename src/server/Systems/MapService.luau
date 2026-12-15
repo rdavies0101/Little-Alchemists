@@ -437,7 +437,7 @@ local function buildHub(parent: Folder, external: boolean)
 					Vector2.new(a.X, a.Z),
 					Vector2.new(b.X, b.Z),
 					1,
-					y0 - 0.03,
+					y0 + 0.08,
 					color
 				)
 				if p then
@@ -696,7 +696,7 @@ local function buildMarkers(parent: Folder, hubOnly: boolean)
 			dispensers,
 			`DispenserPad_{i}`,
 			Vector3.new(7, 0.2, 7),
-			CFrame.new(position.X, center.Y - 0.02, position.Z),
+			CFrame.new(position.X, center.Y + 0.1, position.Z),
 			Color3.fromRGB(200, 186, 150),
 			{ collide = false, material = Enum.Material.Slate }
 		)

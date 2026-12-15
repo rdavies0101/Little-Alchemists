@@ -38,6 +38,9 @@ return table.freeze({
 		-- camps stand a hair above it so their floors don't flicker against it).
 		HubCenter = Vector3.new(0, 18.15, -20),
 		InnerRadius = 64,
+		-- Camp models are raised this much above the ring height so their floors never
+		-- share a plane with the plaza meshes (that shows as flicker / z-fighting).
+		GroundLift = 0.33,
 		-- Claim a camp automatically when a player joins (the only claim path for now).
 		AutoClaimOnJoin = true,
 		-- Uniform scale applied to the arena shell (floor, walls, deck, stairs).
