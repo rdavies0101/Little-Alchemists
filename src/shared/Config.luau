@@ -59,21 +59,17 @@ return table.freeze({
 			HalfWidthFar = 21,
 			Margin = 1.5,
 		}),
-		-- The cauldron stands in the middle of the camp and the other stations
-		-- ring it, each turned to face it. Positions are unscaled camp-local
-		-- (x across, z from the hub end to the back); YawDegrees turns a station
-		-- about its mount (0 faces the hub end, +/-90 face across the camp).
+		-- The cauldron stands in the middle of the camp with the other stations
+		-- around it. Positions are unscaled camp-local (x across, z from the hub
+		-- end to the back); YawDegrees turns a station about its mount (0 faces
+		-- the hub end). Keep everything inside the camp dressing's rails.
 		-- Stations not listed keep the template's mount point.
 		StationMounts = table.freeze({
-			Cauldron = table.freeze({ Mount = Vector3.new(0, 0, 17), YawDegrees = 0 }),
-			ChoppingStation = table.freeze({
-				Mount = Vector3.new(-10, 0, 23),
-				YawDegrees = -63,
-			}),
-			GrindingStation = table.freeze({
-				Mount = Vector3.new(10, 0, 23),
-				YawDegrees = 63,
-			}),
+			Cauldron = table.freeze({ Mount = Vector3.new(0, 0, 15), YawDegrees = 0 }),
+			-- Tables keep the authored facing (towards the hub end) so the prep
+			-- cameras and chopping/crushing views line up as designed.
+			ChoppingStation = table.freeze({ Mount = Vector3.new(8, 0, 21), YawDegrees = 0 }),
+			GrindingStation = table.freeze({ Mount = Vector3.new(-8, 0, 21), YawDegrees = 0 }),
 		}),
 		-- The fire switch sits at the foot of the cauldron, on the hub side, this
 		-- many studs (unscaled) beyond the cauldron's hearth mouth.
@@ -82,7 +78,7 @@ return table.freeze({
 		-- facing the cauldron. Mount is in unscaled template space (x, z);
 		-- Scale is relative to the template's cupboard.
 		Cupboard = table.freeze({
-			Mount = Vector3.new(0, 0, 28),
+			Mount = Vector3.new(0, 0, 26),
 			Scale = 2,
 			-- Template cupboard faces -x; this turns it to face the cauldron (-z).
 			RotationDegrees = -90,
@@ -93,11 +89,11 @@ return table.freeze({
 		LeaveGraceSeconds = 20,
 		-- The camp's bin (drop a wrongly held item), unscaled camp-local studs.
 		-- Walking to it is the cost of a mistake.
-		BinOffset = Vector3.new(10, 0, 9),
-		-- The steeping jar for infusing, front left of the cauldron.
-		InfuserOffset = Vector3.new(-9, 0, 11),
+		BinOffset = Vector3.new(8, 0, 9),
+		-- The steeping jar for infusing, to the right of the cauldron (the camp dressing nudges it 3 studs left).
+		InfuserOffset = Vector3.new(13, 0, 15),
 		-- Where an owner's character appears, in unscaled camp-local space.
-		SpawnOffset = Vector3.new(0, 3, 12),
+		SpawnOffset = Vector3.new(0, 3, 6),
 		-- Which way the owner faces on spawn: true = into the camp (away from the
 		-- hub, toward the back/cupboard), false = toward the hub and cauldron.
 		SpawnFacesOutward = true,
