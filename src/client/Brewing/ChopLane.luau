@@ -51,11 +51,11 @@ type Fields = {
 	popup: TextLabel,
 	popupArt: ImageLabel,
 	popupScale: UIScale,
-	combo: number,
 	counter: TextLabel,
 	ready: TextLabel,
 	start: number,
 	pattern: string,
+	timeScale: number,
 	times: { number },
 	server: { string },
 	localResults: { string },
@@ -134,7 +134,7 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 	blade.ZIndex = 3
 	blade.Parent = track
 	round(blade, 2)
-	local bladeArt = Skin.icon(track, "LA_Chop_Cleaver", UDim2.fromOffset(44, TRACK_H + 24))
+	local bladeArt: ImageLabel? = nil
 	if bladeArt then
 		bladeArt.AnchorPoint = Vector2.new(0.5, 0.5)
 		bladeArt.Position = UDim2.new(0, BLADE_X, 0.5, 0)
@@ -202,11 +202,11 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 		popup = popup,
 		popupArt = popupArt,
 		popupScale = popupScale,
-		combo = 0,
 		counter = counter,
 		ready = ready,
 		start = 0,
 		pattern = "",
+		timeScale = 1,
 		times = {},
 		server = {},
 		localResults = {},
@@ -241,15 +241,14 @@ local GRADE_ART: { [string]: string } = {
 	miss = "LA_Grade_Miss",
 }
 
-function ChopLane._flash(self: ChopLane, grade: string)
-	-- Sound: each hit in a row pitches up a step, a miss resets it.
+function ChopLane._flash(self: ChopLane, grade: string, noteIndex: number)
+	-- Accents and strike pitch stay tied to the phrase, even after a miss.
 	if grade == "miss" then
-		self.combo = 0
 		Feedback.play("ChopMiss")
 	else
-		self.combo += 1
-		local pitch = 1 + 0.05 * math.min(self.combo - 1, 8)
-		local hit = `ChopHit{(self.combo - 1) % 3 + 1}` -- rotate the three thunks
+		local accent = PrepRules.chopAccent(self.pattern, noteIndex)
+		local pitch = if accent then 1.04 else 0.92 + 0.035 * ((noteIndex - 1) % 3)
+		local hit = `ChopHit{(noteIndex - 1) % 3 + 1}` -- rotate the three thunks
 		Feedback.play(if grade == "perfect" then "ChopPerfect" else hit, pitch)
 	end
 
@@ -284,13 +283,13 @@ end
 
 -- Show (or keep showing) the lane for a chop that started at server time
 -- `start`. `results` is the server's grade per note ("" = not played yet).
-function ChopLane.show(self: ChopLane, start: number, pattern: string, results: { string })
-	if start ~= self.start or pattern ~= self.pattern then
+function ChopLane.show(self: ChopLane, start: number, pattern: string, results: { string }, timeScale: number)
+	if start ~= self.start or pattern ~= self.pattern or timeScale ~= self.timeScale then
 		self.start = start
 		self.pattern = pattern
-		self.times = PrepRules.chopNoteTimes(pattern)
+		self.timeScale = timeScale
+		self.times = PrepRules.chopNoteTimes(pattern, timeScale)
 		self.localResults = table.create(#self.times, "")
-		self.combo = 0
 		for _, note in self.notes do
 			note:Destroy()
 		end
@@ -307,8 +306,9 @@ function ChopLane.show(self: ChopLane, start: number, pattern: string, results: 
 			note.Parent = self.track
 			round(note, NOTE // 2)
 			local ring = Instance.new("UIStroke")
-			ring.Color = COLORS.gold
-			ring.Thickness = 3
+			local accent = PrepRules.chopAccent(pattern, i)
+			ring.Color = if accent then Color3.fromRGB(255, 218, 149) else COLORS.gold
+			ring.Thickness = if accent then 4 else 2
 			ring.Parent = note
 			Skin.backdrop(note, "LA_Chop_NoteRound")
 			self.notes[i] = note
@@ -318,7 +318,7 @@ function ChopLane.show(self: ChopLane, start: number, pattern: string, results: 
 	-- that slid past untapped).
 	for i, grade in results do
 		if grade ~= "" and (self.server[i] or "") == "" and self.localResults[i] == "" then
-			self:_flash(grade)
+			self:_flash(grade, i)
 		end
 	end
 	self.server = table.clone(results)
@@ -351,18 +351,20 @@ function ChopLane.tap(self: ChopLane, now: number)
 	for i = 1, #self.times do
 		pending[i] = self:_result(i)
 	end
-	local index = PrepRules.chopTarget(self.times, pending, t)
+	local index = PrepRules.chopTarget(self.times, pending, t, self.timeScale, self.pattern)
 	if not index then
 		return
 	end
-	local grade = PrepRules.gradeChop(t - self.times[index]) or "miss"
+	local grade = PrepRules.gradeChop(t - self.times[index], self.timeScale, self.pattern) or "miss"
 	self.localResults[index] = grade
-	self:_flash(grade)
+	self:_flash(grade, index)
+	return grade
 end
 
 function ChopLane._draw(self: ChopLane)
 	local t = Workspace:GetServerTimeNow() - self.start
-	local laneSeconds = Config.Prep.ChopLaneSeconds
+	local laneSeconds = PrepRules.chopTravelSeconds(self.pattern, self.timeScale)
+	local missWindow = PrepRules.chopMissSeconds(self.pattern, self.timeScale)
 	local played, good = 0, 0
 	for i, note in self.notes do
 		local result = self:_result(i)
@@ -373,7 +375,7 @@ function ChopLane._draw(self: ChopLane)
 				good += 1
 			end
 			note.Visible = false
-		elseif ahead > laneSeconds or ahead < -Config.Prep.ChopWindows.miss then
+		elseif ahead > laneSeconds or ahead < -missWindow then
 			note.Visible = false
 		else
 			note.Visible = true

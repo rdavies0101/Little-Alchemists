@@ -132,7 +132,7 @@ local function build()
 	gui.ResetOnSpawn = false
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
-	gui.DisplayOrder = 12
+	gui.DisplayOrder = 20
 
 	-- Everything scales together from a 400px short side.
 	local root = Instance.new("Frame")
@@ -201,7 +201,15 @@ local function build()
 	panel.Size = UDim2.fromOffset(340, 300)
 	panel.BackgroundColor3 = COLORS.plum
 	panel.Visible = false
-	panel.Parent = root
+	panel.Parent = gui
+ local boardScale=Instance.new("UIScale")
+ boardScale.Parent=panel
+ local function fitBoard()
+  local size=gui.AbsoluteSize
+  if size.X>30 and size.Y>30 then boardScale.Scale=math.min(1.18,(size.X-16)/340,(size.Y-12)/300) end
+ end
+ gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitBoard)
+ task.defer(fitBoard)
 	corner(panel, 14)
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = COLORS.gold
@@ -213,8 +221,8 @@ local function build()
 	panelTitle.TextXAlignment = Enum.TextXAlignment.Left
 	panelTitle.TextTruncate = Enum.TextTruncate.AtEnd
 	local close = button(panel, "✕", COLORS.info)
-	close.Position = UDim2.new(1, -40, 0, 8)
-	close.Size = UDim2.fromOffset(30, 28)
+	close.Position = UDim2.new(1, -48, 0, 1)
+	close.Size = UDim2.fromOffset(44, 40)
 	close.Activated:Connect(function()
 		panel.Visible = false
 	end)

@@ -77,6 +77,32 @@ function UpgradeRules.effect(levels: Levels?, effectId: string): number
 	return value
 end
 
+-- Level 1 starts with zero points. Existing paid ranks are always retained.
+function UpgradeRules.spent(levels: Levels?): number
+ local count=0
+ for _,def in defs do count+=UpgradeRules.level(levels,def.id) end
+ return count
+end
+
+function UpgradeRules.threshold(level:number): number
+ local n=level-1
+ return CFG.XP.First*n + CFG.XP.Step*n*(n-1)/2
+end
+
+function UpgradeRules.progress(xp:number, levels: Levels?)
+ local ranks=0
+ for _,d in defs do ranks+=#d.costs end
+ local level=1
+ while level<=ranks and xp>=UpgradeRules.threshold(level+1) do level+=1 end
+ local earned=level-1
+ local needed=if level>ranks then 0 else UpgradeRules.threshold(level+1)-UpgradeRules.threshold(level)
+ return level, math.max(0,earned-UpgradeRules.spent(levels)), xp-UpgradeRules.threshold(level), needed
+end
+
+function UpgradeRules.extraDose(quality:number,chance:number,roll:number,room:number,batch:number):number
+ return if quality==100 and roll<chance and room>batch then 1 else 0
+end
+
 -- Satchel slots for a profile's upgrade levels.
 function UpgradeRules.satchelCapacity(levels: Levels?): number
 	return Config.Satchel.Capacity + math.floor(UpgradeRules.effect(levels, "satchelBonus"))
@@ -139,7 +165,13 @@ function UpgradeRules.describe(def: UpgradeDef, level: number): string
 	elseif def.effect == "stirLeeway" then
 		return `+{math.floor(value * 100 + 0.5)}% wider stir zone`
 	end
-	return tostring(value)
+	if def.effect=="heatMargin" then return `+{value} heat each side` end
+ local suffix=({masterChance="bonus chance",saveChance="recovery",shuffleCut="shorter pause",saleBoost="sale gold",prepTempo="prep leeway"})[def.effect]
+ if suffix then
+  local v=if def.effect=="prepTempo" then value-1 else value
+  return `{math.round(v*100)}% {suffix}`
+ end
+ return tostring(value)
 end
 
 -- Checks the catalog is well formed. Returns a list of problems (empty = ok).

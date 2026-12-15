@@ -3,11 +3,10 @@
 --   * one big context button where the jump button used to be. It shows the
 --     nearest thing you can use (station, dispenser, customer...) and uses it;
 --     with nothing nearby it jumps.
---   * a small Jump button (always there), Sprint (toggle) and Blink (a short
---     teleport forward on a cooldown, decided by the server).
+--   * Jump during interactions, Sprint and a separate broom toggle.
 -- ProximityPrompts keep doing the work (the server validates every trigger);
 -- this only replaces their default pop-ups with the one button. Keyboard keys
--- still work: E / R for prompts, Space jump, Shift sprint, Q blink.
+-- still work: E / R for prompts, Space jump, Shift sprint, Q broom.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -18,6 +17,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local art:any=require(ReplicatedStorage.Shared.Ui.EnchantedImageIds)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local ScreenScale = require(script.Parent.Parent.Ui.ScreenScale)
@@ -79,8 +79,9 @@ type RoundButton = {
 local gui: ScreenGui
 local main: RoundButton
 local secondary: TextButton
+local extraJump: TextButton
 local sprintButton: RoundButton
-local blinkButton: RoundButton
+local broomButton: RoundButton
 local moveRemote: RemoteEvent
 
 local shown: { [ProximityPrompt]: boolean } = {}
@@ -89,11 +90,6 @@ local alternate: ProximityPrompt? = nil
 local holding: ProximityPrompt? = nil
 local sprinting = false
 local shiftHeld = false
-local blinkReadyAt = 0 -- server time
-local blinkPendingUntil = 0 -- os.clock(); stops double taps before the reply
-
--- Builders ---------------------------------------------------------------------
-
 local function round(
 	parent: Instance,
 	name: string,
@@ -157,6 +153,19 @@ local function round(
 	caption.Text = captionText
 	caption.Parent = b
 
+	local glyph=Instance.new("ImageLabel")
+	glyph.Name="ActionGlyph"
+	glyph.Size=icon.Size glyph.Position=icon.Position glyph.ScaleType=Enum.ScaleType.Fit
+	glyph.BackgroundTransparency=1 glyph.Parent=b
+	local function chooseImage()
+		local k=if name=="Broom" then "GlyphBroom" elseif icon.Text==ICONS.Brew_cauldron then "GlyphBrew" elseif icon.Text==DEFAULT_ICON then "GlyphInteract" else ""
+		local id=art[k]
+		glyph.Visible=id~=nil and id~=""
+		icon.Visible=not glyph.Visible
+		glyph.Image=id or ""
+	end
+	icon:GetPropertyChangedSignal("Text"):Connect(chooseImage)
+	chooseImage()
 	local scale = Instance.new("UIScale")
 	scale.Parent = b
 	b.MouseButton1Down:Connect(function()
@@ -195,18 +204,13 @@ local function applySpeed()
 	local h = humanoid()
 	if h then
 		local fast = sprinting or shiftHeld
-		h.WalkSpeed = if fast then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+		h.WalkSpeed = if player:GetAttribute("RidingBroom") then Config.Movement.BroomSpeed elseif fast then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
 	end
 	sprintButton.button.BackgroundColor3 = if sprinting then COLORS.green else COLORS.plum
 end
 
-local function blink()
-	local now = os.clock()
-	if Workspace:GetServerTimeNow() < blinkReadyAt or now < blinkPendingUntil then
-		return
-	end
-	blinkPendingUntil = now + 0.4
-	moveRemote:FireServer("blink")
+local function toggleRide()
+ moveRemote:FireServer("broom")
 end
 
 -- Prompts --------------------------------------------------------------------
@@ -300,38 +304,28 @@ local function render()
 		main.caption.Text = "Jump"
 		main.button.BackgroundColor3 = COLORS.plum
 	end
+	extraJump.Visible = prompt ~= nil
 	local other = alternate
 	secondary.Visible = other ~= nil
 	if other then
 		secondary.Text = `{iconFor(other)} {other.ActionText}`
 	end
 
-	-- Blink cooldown shading.
-	local left = blinkReadyAt - Workspace:GetServerTimeNow()
-	local cooldown = Config.Movement.Blink.Cooldown
-	blinkButton.fill.Size = UDim2.fromScale(1, math.clamp(left / cooldown, 0, 1))
-	blinkButton.caption.Text = if left > 0 then `{math.ceil(left)}s` else "Blink"
 end
 
 -- Hide Roblox's own touch jump button: our cluster replaces it.
 local function hideTouchJump()
-	if not UserInputService.TouchEnabled then
-		return
-	end
-	task.spawn(function()
-		local playerGui = player:WaitForChild("PlayerGui")
-		local touchGui = playerGui:WaitForChild("TouchGui", 30)
-		local frame = touchGui and touchGui:WaitForChild("TouchControlFrame", 10)
-		local button = frame and frame:WaitForChild("JumpButton", 10)
-		if button and button:IsA("GuiObject") then
-			button.Visible = false
-			button:GetPropertyChangedSignal("Visible"):Connect(function()
-				if button.Visible then
-					button.Visible = false
-				end
-			end)
+	local pg = player:WaitForChild("PlayerGui")
+	local function watch(o: Instance)
+		if o.Name ~= "JumpButton" or not o:IsA("GuiObject") or not o:FindFirstAncestor("TouchGui") then return end
+		local function update()
+			if o.Visible then o.Visible = false end
 		end
-	end)
+		o:GetPropertyChangedSignal("Visible"):Connect(update)
+		update()
+	end
+	pg.DescendantAdded:Connect(watch)
+	for _,o in pg:GetDescendants() do watch(o) end
 end
 
 function ActionButtonsController.start()
@@ -347,30 +341,60 @@ function ActionButtonsController.start()
 	-- Everything sits in one corner group so a single UIScale sizes it.
 	local cluster = Instance.new("Frame")
 	cluster.Name = "Cluster"
-	cluster.AnchorPoint = Vector2.new(1, 1)
+	cluster.AnchorPoint = Vector2.new(0, 1)
 	cluster.Position = UDim2.fromScale(1, 1)
-	cluster.Size = UDim2.fromOffset(260, 290)
+	cluster.Size = UDim2.fromOffset(216, 158)
 	cluster.BackgroundTransparency = 1
 	cluster.Parent = gui
 	local scale = Instance.new("UIScale")
 	scale.Parent = cluster
 
-	main = round(cluster, "Interact", 100, Vector2.new(-76, -72), "Jump")
+	main = round(cluster, "Interact", 86, Vector2.new(-49, -49), "Jump")
 	main.caption.TextColor3 = COLORS.white
-	local jumpButton = round(cluster, "Jump", 54, Vector2.new(-176, -44), "Jump")
+	local jumpButton = round(cluster, "Jump", 54, Vector2.new(-133, -34), "Jump")
+	extraJump = jumpButton.button
+	extraJump.Visible = false
 	jumpButton.icon.Text = JUMP_ICON
-	sprintButton = round(cluster, "Sprint", 58, Vector2.new(-170, -128), "Sprint")
+	sprintButton = round(cluster, "Sprint", 58, Vector2.new(-135, -102), "Sprint")
 	sprintButton.icon.Text = "👟"
-	blinkButton = round(cluster, "Blink", 58, Vector2.new(-92, -170), "Blink")
-	blinkButton.icon.Text = "✨"
-	blinkButton.fill.BackgroundColor3 = Color3.fromRGB(20, 14, 20)
-	blinkButton.fill.BackgroundTransparency = 0.35
+	broomButton = round(cluster,"Broom",58,Vector2.zero,"Broom")
+	broomButton.button.Position=UDim2.new(0,40,1,-130)
+	broomButton.icon.Text="🧹"
+	local function syncRide()
+		local mounted=player:GetAttribute("RidingBroom")
+		broomButton.caption.Text=if mounted then "Land" else "Broom"
+		broomButton.button.BackgroundColor3=if mounted then COLORS.green else COLORS.plum
+		sprintButton.button.Visible=not mounted
+		applySpeed()
+	end
+	player:GetAttributeChangedSignal("RidingBroom"):Connect(syncRide)
+	syncRide()
+	local motion=require(game.ReplicatedStorage.Shared.BroomRideMotion)
+	local states=setmetatable({}, {__mode="k"})
+	game:GetService("RunService").PreSimulation:Connect(function(dt)
+		for _,rider in game.Players:GetPlayers() do
+			if not rider:GetAttribute("RidingBroom") then continue end
+			local character=rider.Character
+			local broom=character and character:FindFirstChild("TravelBroom")
+			local root=broom and broom:FindFirstChild("BroomMountRoot")
+			local weld=root and root:FindFirstChild("Saddle")
+			if not weld or not weld:IsA("Weld") or not weld.Part0 then continue end
+			local body=weld.Part0
+			local speed=body.AssemblyLinearVelocity:Dot(body.CFrame.LookVector)
+			local state=states[weld] or motion.new({ReferenceSpeed=Config.Movement.BroomSpeed})
+			states[weld]=state
+			local tilt=motion.step(state,dt,body.CFrame,speed)
+			weld.C0=CFrame.new(0,-.93+.05*math.sin(os.clock()*3),0)*tilt
+			local trail=root and root:FindFirstChild("BroomCosmeticTrail")
+			if trail and trail:IsA("Trail") then trail.Enabled=speed>6 end
+		end
+	end)
 
 	secondary = Instance.new("TextButton")
 	secondary.Name = "Secondary"
 	secondary.AnchorPoint = Vector2.new(0.5, 0.5)
-	secondary.Position = UDim2.new(1, -110, 1, -230)
-	secondary.Size = UDim2.fromOffset(150, 40)
+	secondary.Position = UDim2.new(1, -89, 1, -167)
+	secondary.Size = UDim2.fromOffset(150, 54)
 	secondary.BackgroundColor3 = COLORS.cream
 	secondary.TextColor3 = COLORS.ink
 	secondary.Font = Enum.Font.FredokaOne
@@ -389,7 +413,23 @@ function ActionButtonsController.start()
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 
-	ScreenScale.bind({ scale })
+	local function fitActions()
+		local w,h=gui.AbsoluteSize.X,gui.AbsoluteSize.Y
+		local portrait=w<h
+		local compact=math.min(w,h)<500
+		local unit=math.clamp(math.min(w,h)/535,.8,1.05)
+  scale.Scale=unit
+  local pad=if UserInputService.TouchEnabled and not portrait then math.clamp(w*.135,68,115) else 8
+  cluster.Position=UDim2.new(0,pad,1,if portrait and UserInputService.TouchEnabled then -126 else -8)
+  broomButton.button.Position=UDim2.new(0,31,1,-33)
+  sprintButton.button.Position=UDim2.new(0,96,1,-33)
+  main.button.Position=UDim2.new(0,176,1,-46)
+  extraJump.Position=UDim2.new(0,96,1,-98)
+  secondary.Position=UDim2.new(0,88,1,-151)
+  if compact then secondary.TextSize=16 else secondary.TextSize=17 end
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitActions)
+	fitActions()
 
 	-- Buttons.
 	main.button.InputBegan:Connect(function(input: InputObject)
@@ -426,27 +466,20 @@ function ActionButtonsController.start()
 		sprinting = not sprinting
 		applySpeed()
 	end)
-	blinkButton.button.Activated:Connect(blink)
+	broomButton.button.Activated:Connect(toggleRide)
 
-	-- Keyboard: hold Shift to sprint, Q to blink.
+	-- Keyboard: hold Shift to sprint, Q to ride.
 	ContextActionService:BindAction("Sprint", function(_, state: Enum.UserInputState)
 		shiftHeld = state == Enum.UserInputState.Begin
 		applySpeed()
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3)
-	ContextActionService:BindAction("Blink", function(_, state: Enum.UserInputState)
+	ContextActionService:BindAction("Broom", function(_, state: Enum.UserInputState)
 		if state == Enum.UserInputState.Begin then
-			blink()
+			toggleRide()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.KeyCode.Q, Enum.KeyCode.ButtonY)
-
-	moveRemote.OnClientEvent:Connect(function(kind: unknown, at: unknown)
-		if kind == "blinkReady" and typeof(at) == "number" then
-			blinkReadyAt = at
-		end
-		blinkPendingUntil = 0
-	end)
 
 	-- Prompts use our button instead of their own pop-ups.
 	for _, descendant in Workspace:GetDescendants() do

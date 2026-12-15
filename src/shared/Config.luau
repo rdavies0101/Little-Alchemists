@@ -37,13 +37,16 @@ return table.freeze({
 		-- Centre of the town plaza in the Studio town (plaza top is y 18.12; the
 		-- camps stand a hair above it so their floors don't flicker against it).
 		HubCenter = Vector3.new(0, 18.15, -20),
-		InnerRadius = 48,
+		InnerRadius = 64,
 		-- Claim a camp automatically when a player joins (the only claim path for now).
 		AutoClaimOnJoin = true,
 		-- Uniform scale applied to the arena shell (floor, walls, deck, stairs).
 		-- Stations keep their size and move out to the scaled mount points.
 		-- 1.6 gives roughly the hub plan's ~60 wide x ~65 deep camp.
-		ArenaScale = 1.6,
+		ArenaScale = 2.1333,
+		-- Camp stations (cauldron, racks, tables, bin) were authored for the old
+		-- 0.75 player; they grow with the 1.0 player by this factor.
+		StationScale = 1.3333,
 		-- Camp wedge footprint in the UNSCALED template's local space (studs),
 		-- used to tell when a player is inside their camp. Multiplied by ArenaScale
 		-- (Margin is not), so it matches the scaled floor.
@@ -58,7 +61,7 @@ return table.freeze({
 		-- Scale is relative to the template's cupboard.
 		Cupboard = table.freeze({
 			Mount = Vector3.new(0, 0, 26),
-			Scale = 1.5,
+			Scale = 2,
 			-- Template cupboard faces -x; this turns it to face the cauldron (-z).
 			RotationDegrees = -90,
 		}),
@@ -106,10 +109,10 @@ return table.freeze({
 		-- and ~91 to the back of its raised rear platform), so the plaza is 320
 		-- across: the central hub, a ~19 stud walk, the camps, a 16 stud outer ring.
 		Hub = table.freeze({
-			PlazaRadius = 160,
-			OuterWalkInnerRadius = 144,
-			LaneWidth = 14, -- radial walks between neighbouring camps
-			MainRoadWidth = 16,
+			PlazaRadius = 213.33,
+			OuterWalkInnerRadius = 192,
+			LaneWidth = 18.67, -- radial walks between neighbouring camps
+			MainRoadWidth = 21.33,
 		}),
 		-- The central hub tower (art/central-hub): 58 studs across with a sunken
 		-- pit 30 across and 3 deep, six stairs down into the pit facing the camp
@@ -123,9 +126,9 @@ return table.freeze({
 			-- asset must belong to the experience's owner. A model named
 			-- LA_CentralHub in ServerStorage.Assets wins over the asset id.
 			ModelAssetId = 0,
-			Radius = 29, -- outer edge of the foundation
+			Radius = 38.67, -- outer edge of the foundation
 			-- Ground under the pit is cut away inside this radius (pit wall is 15.45).
-			PitCutRadius = 15.6,
+			PitCutRadius = 20.8,
 			-- Turn the whole hub about its centre (degrees). At 0 the six stairs and
 			-- arches face the six camp entrances and the pillars face the lanes.
 			YawDegrees = 0,
@@ -134,9 +137,9 @@ return table.freeze({
 		-- round the hub (radius 38, in the lanes between camp entrances, at 30,
 		-- 150 and 270 degrees). Dispensers themselves are placed by Config.Dispensers.
 		DispenserPads = {
-			Vector3.new(19, 0, 32.909),
-			Vector3.new(19, 0, -32.909),
-			Vector3.new(-38, 0, 0),
+			Vector3.new(25.333, 0, 43.879),
+			Vector3.new(25.333, 0, -43.879),
+			Vector3.new(-50.667, 0, 0),
 		},
 		-- Show a faint outline and number for every camp slot, claimed or not.
 		ShowSlotOutlines = true,
@@ -153,13 +156,13 @@ return table.freeze({
 	-- between the real stations and brews with the same BrewRules as players.
 	-- They hand their camp over when a real player needs one.
 	Bots = table.freeze({
-		Enabled = true,
-		Count = 5,
+		Enabled = false,
+		Count = 0,
 		-- Wait this long after the server starts so a player joining in Studio
 		-- claims slot 1 first.
 		StartDelaySeconds = 4,
 		WalkSpeed = 14,
-		ArriveDistance = 4.5, -- studs from a station that counts as there
+		ArriveDistance = 6, -- studs from a station that counts as there
 		MoveTimeoutSeconds = 6, -- per leg; longer counts as a stall (bot is nudged)
 		PauseSeconds = { 0.5, 1.2 }, -- think time at each station (random)
 		ChopSeconds = 7, -- time spent at the board (≈ 6 good chops)
@@ -175,7 +178,7 @@ return table.freeze({
 
 	Brewing = table.freeze({
 		-- How close (studs, horizontal) a character must be to a station marker.
-		InteractRange = 7,
+		InteractRange = 9.33,
 		-- Seconds between server simulation steps, and the largest step allowed.
 		TickInterval = 0.15,
 		MaxTickDelta = 0.35,
@@ -204,10 +207,10 @@ return table.freeze({
 		-- (Recipes.luau; 1 = as written). The par time is built from the same numbers:
 		--   par = ParOverheadSeconds + brewSeconds * ParSlack + ParPerPrepSeconds * prepSteps
 		-- Tightened after a first try of Glowcap Elixir took 75 s (par is now ~63 s).
-		BrewTimeScale = 1,
+		BrewTimeScale = 0.72,
 		ParOverheadSeconds = 20, -- fire, fetching and adding the first ingredient
 		ParSlack = 1.3, -- allowance for speed/heat mistakes on top of brew time
-		ParPerPrepSeconds = 10, -- per chop/grind/infuse step
+		ParPerPrepSeconds = 8, -- per chop/grind/infuse step
 		-- Sand cools the fire slowly (the opposite of a bellows). Hold at the pile
 		-- to scoop, carry it to the cauldron, hold to pour. One shovel takes
 		-- SandCoolTotal heat off, spread over SandCoolTotal / SandCoolPerSecond
@@ -245,8 +248,8 @@ return table.freeze({
 		-- and you tap as each crosses it. Patterns are in PrepRules (per recipe
 		-- step: chopPattern). ChopLeadIn = seconds before the first note arrives;
 		-- ChopLaneSeconds = how long a note is visible on the lane.
-		ChopLeadIn = 1.6,
-		ChopLaneSeconds = 1.6,
+		ChopLeadIn = 1.05,
+		ChopLaneSeconds = 1.05,
 		-- Timing windows, seconds either side of the note. A tap within `miss`
 		-- but outside `good` uses the note up as a miss (stops button mashing);
 		-- further out, a tap is ignored.
@@ -263,20 +266,14 @@ return table.freeze({
 		CrushTolerance = 34, -- further than this = off the line (no progress)
 		CrushLookAhead = 46, -- how far along the line one drag can jump
 		-- Fastest the server accepts a whole pattern, seconds (caps progress).
-		CrushMinSeconds = 2.5,
+		CrushMinSeconds = 1.8,
 		-- Infusing: set and collect at the steeping jar. Drop the ingredient in,
 		-- go and do something else, come back and pull it. Grade by how far the
 		-- steep got (fraction of InfuseSeconds), first band whose upTo is above.
-		InfuseSeconds = 12,
-		InfuseBands = table.freeze({
-			table.freeze({ upTo = 0.5, grade = "weak" }),
-			table.freeze({ upTo = 0.72, grade = "good" }),
-			table.freeze({ upTo = 0.82, grade = "great" }),
-			table.freeze({ upTo = 0.92, grade = "perfect" }),
-			table.freeze({ upTo = 1.05, grade = "great" }),
-			table.freeze({ upTo = 1.25, grade = "good" }),
-			-- Beyond the last band: bitter (still usable, lowest grade).
-		}),
+		InfuseSeconds = 8,
+		InfuseGoldWidths = table.freeze({ 0.27, 0.18, 0.115 }),
+		InfuseGreatScale = 1.7,
+		InfuseGoodScale = 2.65,
 		-- Prep score bots use (they don't play the minigames).
 		BotScore = 0.8,
 	}),
@@ -292,13 +289,19 @@ return table.freeze({
 
 	-- TEST SETTINGS for playtesting the selling loop. Turn both off before any
 	-- real economy balancing: they hand out free potions and fill the hub.
+    FirstOrder = table.freeze({Recipe="coppercarrot_tonic", Gold=30}),
+    RecipeShop = table.freeze({
+        Prices = table.freeze({60,180,450}),
+        Starters = table.freeze({coppercarrot_tonic=true,puffball_tonic=true,sunleaf_tonic=true} :: {[string]:boolean}),
+    }),
+
 	Testing = table.freeze({
 		-- Free dispenser stock: when a player's data loads, each potion's stock
 		-- (what they see in its dispenser) is topped up to one dose per entry in
 		-- Qualities, at those qualities. Only tops up, never removes. NOTE: the
 		-- free doses are part of the saved profile like any other stock.
 		FreeDispenserStock = table.freeze({
-			Enabled = true,
+			Enabled = false,
 			Qualities = { 45, 70, 95 }, -- 3 doses: low, middle and high quality
 		}),
 		-- Free ingredients: tops every ingredient up to TopUpTo when data loads.
@@ -317,10 +320,10 @@ return table.freeze({
 			Enabled = true,
 			MaxCustomers = 15,
 			SpawnEverySeconds = { 1, 3 },
-			HubRadius = 168,
-			OuterRingRadius = 152,
+			HubRadius = 224,
+			OuterRingRadius = 202.67,
 			OuterRingCount = 12,
-			InnerRingRadius = 38,
+			InnerRingRadius = 50.67,
 			-- 90 is the upgrade station, 210 the wholesaler, 330 the delivery board.
 			InnerRingAngles = {},
 		}),
@@ -339,11 +342,13 @@ return table.freeze({
 	-- 3 doses sells for roughly 30-180 gold, so level 1 of each is a few brews.
 	-- Upgrades are gold-only and never sold for Robux (fair play).
 	Upgrades = table.freeze({
+        -- XP per collected batch, perfect bonus and successful shared sale.
+        XP = table.freeze({Batch=30, Perfect=10, Sale=10, First=30, Step=30}),
 		-- The station on the walk round the hub tower, between the camp entrances
 		-- at 60 and 120 degrees (radius 38, angle 90; dispensers are at radius 38 too).
 		Station = table.freeze({
-			Offset = Vector3.new(38, 0, 0),
-			InteractRange = 9, -- studs, horizontal; prompt and purchases
+			Offset = Vector3.new(50.667, 0, 0),
+			InteractRange = 12, -- studs, horizontal; prompt and purchases
 		}),
 		-- Purchase attempts per player (per second, burst).
 		BuyRate = 2,
@@ -356,54 +361,51 @@ return table.freeze({
 			satchelBonus = table.freeze({ base = 0, combine = "add" }),
 			-- Widens each step's stir speed band by this fraction at both edges.
 			stirLeeway = table.freeze({ base = 0, combine = "add" }),
+			masterChance = table.freeze({base=0, combine="add"}),
+            heatMargin = table.freeze({base=0, combine="add"}),
+            saveChance = table.freeze({base=0, combine="add"}),
+            shuffleCut = table.freeze({base=0, combine="add"}),
+            saleBoost = table.freeze({base=0, combine="add"}),
+            prepTempo = table.freeze({ base = 1, combine = "multiply" }),
 		} :: { [string]: Types.EffectSpec }),
 		-- The catalog. values[1] is level 0; costs[n] buys level n. Add an entry
 		-- (or a level) here and the menu, saving and checks pick it up.
 		-- requires = { { id = "...", level = n } } gates an upgrade behind another.
 		List = table.freeze({
-			table.freeze({
-				id = "swift_spoon",
-				name = "Swift Spoon",
-				blurb = "Stirring, chopping and grinding move your brew along faster",
-				category = "gameplay",
-				effect = "brewSpeed",
-				values = { 1, 1.1, 1.2, 1.3, 1.4, 1.5 },
-				costs = { 100, 250, 500, 900, 1500 },
-			}),
-			table.freeze({
-				id = "big_satchel",
-				name = "Bigger Satchel",
-				blurb = "Carry more potions out to your customers",
-				category = "gameplay",
-				effect = "satchelBonus",
-				values = { 0, 1, 2, 3 },
-				costs = { 120, 300, 600 },
-			}),
-			table.freeze({
-				id = "steady_hand",
-				name = "Steady Hand",
-				blurb = "A wider good stirring speed, so the brew keeps going",
-				category = "gameplay",
-				effect = "stirLeeway",
-				values = { 0, 0.1, 0.2, 0.3 },
-				costs = { 80, 220, 480 },
-			}),
+			table.freeze({ branch="Alchemy", id="steady_hand", name="Steady Hand", category="gameplay",
+                blurb="Widen the stirring speed zone on both sides.", effect="stirLeeway", values={0,0.1,0.2,0.3}, costs={20,120,320},
+            }),
+            table.freeze({ branch="Alchemy", id="patient_prep", name="Patient Prep", category="gameplay",
+                blurb="Slow the chopping rhythm and widen the gold steeping window.", effect="prepTempo", values={1,1.15,1.3,1.45}, costs={45,165,410}, requires={{id="steady_hand",level=1}},
+            }),
+            table.freeze({ branch="Alchemy", id="masters_touch", name="Master’s Touch", category="gameplay",
+                blurb="A 100-quality brew has a chance to make one extra dose if stock has room.", effect="masterChance", values={0,0.1,0.2,0.3}, costs={135,350,690}, requires={{id="patient_prep",level=1}},
+            }),
+            table.freeze({ branch="Efficiency", id="swift_spoon", name="Swift Spoon", category="gameplay",
+                blurb="Build progress faster while stirring.", effect="brewSpeed", values={1,1.05,1.1,1.15,1.2,1.25}, costs={20,80,180,350,620},
+            }),
+            table.freeze({ branch="Efficiency", id="heat_control", name="Heat Control", category="gameplay",
+                blurb="Expand both ends of the ideal heat range.", effect="heatMargin", values={0,2,4,6}, costs={55,180,420}, requires={{id="swift_spoon",level=1}},
+            }),
+            table.freeze({ branch="Efficiency", id="careful_measures", name="Careful Measures", category="gameplay",
+                blurb="Chance to recover one ingredient when collecting a batch, if space allows.", effect="saveChance", values={0,0.05,0.1,0.15}, costs={125,320,630}, requires={{id="heat_control",level=1}},
+            }),
+            table.freeze({ branch="Merchant", id="big_satchel", name="Bigger Satchel", category="gameplay",
+                blurb="Carry extra doses on each market run.", effect="satchelBonus", values={0,1,2,3}, costs={20,150,350},
+            }),
+            table.freeze({ branch="Merchant", id="quick_draw", name="Quick Draw", category="gameplay",
+                blurb="Shorten the pause after shuffling your satchel.", effect="shuffleCut", values={0,0.15,0.3,0.45}, costs={50,150,360}, requires={{id="big_satchel",level=1}},
+            }),
+            table.freeze({ branch="Merchant", id="sales_pitch", name="Sales Pitch", category="gameplay",
+                blurb="Earn extra gold from shared customers, up to the sale cap.", effect="saleBoost", values={0,0.05,0.1,0.15}, costs={125,330,675}, requires={{id="quick_draw",level=1}},
+            }),
 		} :: { Types.UpgradeDef }),
 	}),
 
-	-- Communal dispensers, one per potion. Everyone uses the same dispenser but
-	-- sees only their own stock in it. Offsets are from Config.Camps.HubCenter
-	-- (ground y = 0); each faces away from the hub centre. Spots agreed with the
-	-- hub map: radius 38 at 30, 150 and 270 degrees, in the lanes between camp
-	-- entrances (just outside the central hub's edge at 29).
+	-- Editable potion inventory posts live in Workspace.Dispensers.
 	Dispensers = table.freeze({
-		Placements = table.freeze({
-			table.freeze({ recipeId = "sunbloom_tonic", offset = Vector3.new(19, 0, 32.909) }),
-			table.freeze({ recipeId = "moonberry_brew", offset = Vector3.new(19, 0, -32.909) }),
-			table.freeze({ recipeId = "glowcap_elixir", offset = Vector3.new(-38, 0, 0) }),
-		}),
 		-- How close (studs, horizontal) a character must be to use one.
-		InteractRange = 8,
+		InteractRange = 10.67,
 		-- Taps per second allowed per player (take / put back).
 		ActionsPerSecond = 6,
 		ActionBurst = 6,
@@ -435,6 +437,9 @@ return table.freeze({
 			sunbloom = 6,
 			moonberry = 3,
 			glowcap = 1,
+			frostmint = 1,
+			coppercarrot = 1,
+			puffball = 1,
 		} :: { [string]: number }),
 		-- Most of one ingredient the cupboard holds. Gathering, buying and order
 		-- rewards stop at this (a reward over the cap is lost and the player told).
@@ -461,7 +466,7 @@ return table.freeze({
 		-- Points sit on a ring this fraction of the pocket's radius from its centre.
 		RingFraction = 0.55,
 		-- Studs (horizontal) a player may be from a point to gather it.
-		InteractRange = 8,
+		InteractRange = 10.67,
 		HoldSeconds = 0.8,
 		-- Most ingredients one player can gather per economy day.
 		MaxPerDay = 40,
@@ -477,28 +482,28 @@ return table.freeze({
 				color = Color3.fromRGB(110, 170, 80),
 				respawnSeconds = 45,
 				amount = { 1, 2 },
-				yields = { { id = "sunbloom", weight = 3 }, { id = "moonberry", weight = 1 } },
+				yields = { { id = "sunbloom", weight = 3 }, { id = "coppercarrot", weight = 3 }, { id = "lantern_squash", weight = 2 }, { id = "mendleaf", weight = 2 }, { id = "fourleaf_clover", weight = 1 }, { id = "honeybell", weight = 1 }, { id = "hushpetal", weight = 1 }, { id = "dragon_pepper", weight = 1 }, { id = "moonberry", weight = 1 } },
 			}),
 			Mushrooms = table.freeze({
 				label = "Mushroom ring",
 				color = Color3.fromRGB(103, 176, 219),
 				respawnSeconds = 120,
 				amount = { 1, 1 },
-				yields = { { id = "glowcap", weight = 1 } },
+				yields = { { id = "glowcap", weight = 1 }, { id = "puffball", weight = 6 }, { id = "stonecap", weight = 3 }, { id = "hearth_truffle", weight = 2 }, { id = "dreaming_morel", weight = 1 } },
 			}),
 			Reeds = table.freeze({
 				label = "Berry reeds",
 				color = Color3.fromRGB(132, 81, 179),
 				respawnSeconds = 60,
 				amount = { 1, 2 },
-				yields = { { id = "moonberry", weight = 1 } },
+				yields = { { id = "moonberry", weight = 1 }, { id = "swiftreed", weight = 4 }, { id = "riverlily", weight = 4 }, { id = "rainwillow_bark", weight = 3 }, { id = "frostmint", weight = 3 }, { id = "windseed", weight = 2 }, { id = "honeysap", weight = 2 } },
 			}),
 			Crystals = table.freeze({
 				label = "Glow crystals",
 				color = Color3.fromRGB(170, 220, 240),
 				respawnSeconds = 150,
 				amount = { 1, 1 },
-				yields = { { id = "glowcap", weight = 1 }, { id = "moonberry", weight = 1 } },
+				yields = { { id = "glowcap", weight = 1 }, { id = "quartz", weight = 5 }, { id = "amberstone", weight = 3 }, { id = "emberroot", weight = 3 }, { id = "rime_crystal", weight = 1 }, { id = "moonstone", weight = 1 }, { id = "moonberry", weight = 1 } },
 			}),
 		} :: { [string]: GatherKind }),
 	}),
@@ -510,8 +515,8 @@ return table.freeze({
 	-- economy day (saved), so the rarer stock stays rare.
 	Wholesaler = table.freeze({
 		AngleDegrees = 210,
-		Radius = 38,
-		InteractRange = 10,
+		Radius = 50.67,
+		InteractRange = 13.33,
 		-- Buy taps allowed per player (per second, burst).
 		Rate = 4,
 		Burst = 6,
@@ -519,6 +524,28 @@ return table.freeze({
 			table.freeze({ id = "sunbloom", price = 4, dailyLimit = 30 }),
 			table.freeze({ id = "moonberry", price = 8, dailyLimit = 20 }),
 			table.freeze({ id = "glowcap", price = 20, dailyLimit = 3 }),
+			table.freeze({ id = "swiftreed", price = 5, dailyLimit = 16 }),
+			table.freeze({ id = "riverlily", price = 5, dailyLimit = 16 }),
+			table.freeze({ id = "puffball", price = 5, dailyLimit = 16 }),
+			table.freeze({ id = "quartz", price = 5, dailyLimit = 16 }),
+			table.freeze({ id = "mendleaf", price = 10, dailyLimit = 9 }),
+			table.freeze({ id = "fourleaf_clover", price = 10, dailyLimit = 9 }),
+			table.freeze({ id = "windseed", price = 10, dailyLimit = 9 }),
+			table.freeze({ id = "stonecap", price = 10, dailyLimit = 9 }),
+			table.freeze({ id = "hearth_truffle", price = 10, dailyLimit = 9 }),
+			table.freeze({ id = "amberstone", price = 10, dailyLimit = 9 }),
+			table.freeze({ id = "dreaming_morel", price = 24, dailyLimit = 3 }),
+			table.freeze({ id = "hushpetal", price = 24, dailyLimit = 3 }),
+			table.freeze({ id = "honeybell", price = 24, dailyLimit = 3 }),
+			table.freeze({ id = "dragon_pepper", price = 24, dailyLimit = 3 }),
+			table.freeze({ id = "rime_crystal", price = 24, dailyLimit = 3 }),
+			table.freeze({ id = "moonstone", price = 24, dailyLimit = 3 }),
+			table.freeze({ id = "coppercarrot", price = 5, dailyLimit = 16 }),
+			table.freeze({ id = "lantern_squash", price = 5, dailyLimit = 16 }),
+			table.freeze({ id = "rainwillow_bark", price = 5, dailyLimit = 16 }),
+			table.freeze({ id = "honeysap", price = 10, dailyLimit = 9 }),
+			table.freeze({ id = "emberroot", price = 10, dailyLimit = 9 }),
+			table.freeze({ id = "frostmint", price = 10, dailyLimit = 9 }),
 		}),
 	}),
 
@@ -529,11 +556,11 @@ return table.freeze({
 		-- spots in the hub are created instead (world positions, studs; move freely).
 		SpotTag = "CustomerSpot",
 		FallbackSpots = {
-			Vector3.new(38, 0, 0),
-			Vector3.new(-19, 0, -32.909),
-			Vector3.new(-19, 0, 32.909),
-			Vector3.new(0, 0, 152),
-			Vector3.new(0, 0, -152),
+			Vector3.new(50.667, 0, 0),
+			Vector3.new(-25.333, 0, -43.879),
+			Vector3.new(-25.333, 0, 43.879),
+			Vector3.new(0, 0, 202.67),
+			Vector3.new(0, 0, -202.67),
 		},
 		-- Spawning. One new customer every SpawnEverySeconds (random in range)
 		-- while fewer than MaxCustomers wait. A spot rests SpotCooldownSeconds after
@@ -545,7 +572,7 @@ return table.freeze({
 		-- Seconds a served or annoyed customer lingers (speech bubble) before leaving.
 		LeaveDelaySeconds = 2.5,
 		-- How close (studs, horizontal) a player must stand to sell.
-		InteractRange = 8,
+		InteractRange = 10.67,
 		-- Rate limit on sale attempts per player (per second, burst).
 		SellRate = 2,
 		SellBurst = 3,
@@ -554,6 +581,30 @@ return table.freeze({
 			sunbloom_tonic = 10,
 			moonberry_brew = 18,
 			glowcap_elixir = 30,
+			frostmint_cordial = 10,
+			frostmint_draught = 18,
+			rimecrystal_elixir = 30,
+			coppercarrot_tonic = 10,
+			mendleaf_draught = 18,
+			honeybell_elixir = 30,
+			emberroot_tonic = 10,
+			lantern_squash_draught = 18,
+			dragon_pepper_elixir = 30,
+			rainwillow_tea = 10,
+			honeysap_draught = 18,
+			hushpetal_elixir = 30,
+			puffball_tonic = 10,
+			stonecap_draught = 18,
+			dreaming_morel_elixir = 30,
+			swiftreed_tonic = 10,
+			windseed_draught = 18,
+			gale_elixir = 30,
+			quartz_tonic = 10,
+			amberstone_draught = 18,
+			moonstone_elixir = 30,
+			sunleaf_tonic = 10,
+			fourleaf_draught = 18,
+			honeyclover_elixir = 30,
 		} :: { [string]: number }),
 		-- Quality only ever adds to the price. A potion at QualityBase (the lowest
 		-- quality brewing gives, Config.Brewing.MinQuality) sells at base price; a
@@ -639,10 +690,10 @@ return table.freeze({
 	Deliveries = table.freeze({
 		-- The board, offset from Camps.HubCenter (330 degrees, between camp
 		-- entrances, like the dispensers at 30/150/270).
-		BoardOffset = Vector3.new(-13.5, 0, 23.4),
-		BoardRange = 10, -- studs to use the board
-		HubRadius = 170, -- landmarks closer than this to the hub are not used
-		DeliverRange = 26, -- studs from a landmark's centre to hand in
+		BoardOffset = Vector3.new(-18, 0, 31.2),
+		BoardRange = 13.33, -- studs to use the board
+		HubRadius = 226.67, -- landmarks closer than this to the hub are not used
+		DeliverRange = 34.67, -- studs from a landmark's centre to hand in
 		OffersShown = 3, -- orders on the board per player
 		-- Who places orders (each order names a person and where they are).
 		People = {
@@ -664,7 +715,7 @@ return table.freeze({
 		-- Pay per dose: the potion's base price x quality, like a sale at the hub
 		-- but with no combo. On top:
 		ExtraStopBonus = 0.15, -- each further landmark in one trip: +15% at that stop
-		DistanceGoldPerStud = 0.03, -- straight line from the last stop (hub first)
+		DistanceGoldPerStud = 0.0225, -- straight line from the last stop (hub first)
 		CompletionBonus = 0.25, -- of the order's paid gold, when it is finished
 		MixedEffectBonus = 0.15, -- extra completion bonus per extra effect in it
 		IngredientChance = 0.5, -- on completing an order
@@ -688,9 +739,9 @@ return table.freeze({
 		LingerSeconds = 10, -- after being served, still there for thank-yous
 		-- Landmark choice is weighted towards players out on deliveries: each
 		-- such player within NearRadius adds NearWeight to that landmark.
-		NearRadius = 320,
+		NearRadius = 426.67,
 		NearWeight = 4,
-		ServeRange = 10,
+		ServeRange = 13.33,
 	}),
 
 	-- Movement buttons (bottom right, next to the interact button).
@@ -699,6 +750,7 @@ return table.freeze({
 		-- touch screens and held Shift on a keyboard.
 		WalkSpeed = 16,
 		SprintSpeed = 26,
+		BroomSpeed = 38,
 		-- Blink spell: a short teleport forward, checked on the server. It stops
 		-- WallMargin short of any wall, needs ground no more than MaxDrop below
 		-- the landing point (trying shorter hops down to MinDistance), and never

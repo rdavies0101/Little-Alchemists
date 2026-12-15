@@ -185,23 +185,6 @@ local function buildStall(): Model
 		Color3.fromRGB(196, 120, 70),
 		Enum.Material.Fabric
 	)
-	-- Sacks of stock on the counter, one per item colour.
-	for i, item in CFG.Items do
-		local ingredient = Ingredients.byId[item.id]
-		if ingredient then
-			local x = (i - (#CFG.Items + 1) / 2) * 2.2
-			local sack = part(
-				model,
-				`Sack_{item.id}`,
-				Vector3.new(1.6, 1.4, 1.6),
-				base * CFrame.new(x, 3.7, 0.2),
-				ingredient.color,
-				Enum.Material.Fabric
-			)
-			sack.Shape = Enum.PartType.Ball
-			sack.CanCollide = false
-		end
-	end
 	local sign = Instance.new("BillboardGui")
 	sign.Name = "Sign"
 	sign.Size = UDim2.fromOffset(180, 36)

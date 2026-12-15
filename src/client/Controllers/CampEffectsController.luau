@@ -34,6 +34,7 @@ type CampFx = {
 	surfacePosition: Vector3,
 	light: PointLight?,
 	spoonAngle: number,
+	pendingAngle: number,
 	nudge: number,
 	lastNudge: number,
 	clock: number,
@@ -157,7 +158,8 @@ local function track(model: Model)
 	anchor.Transparency = 1
 	anchor.Position = surfacePosition
 
-	local bubbles = newEmitter(anchor, SMOKE)
+	local images = require(ReplicatedStorage.Shared.Ui.StirringImages)
+	local bubbles = newEmitter(anchor, images.LiquidBubble)
 	bubbles.Size = NumberSequence.new(0.22, 0.05)
 	bubbles.Lifetime = NumberRange.new(0.5, 1)
 	bubbles.Speed = NumberRange.new(1, 2.2)
@@ -179,7 +181,7 @@ local function track(model: Model)
 	})
 	steam.Color = ColorSequence.new(Color3.fromRGB(235, 228, 245))
 
-	local sparkle = newEmitter(anchor, SPARKLES)
+	local sparkle = newEmitter(anchor, images.StirSpark)
 	sparkle.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.1),
 		NumberSequenceKeypoint.new(0.4, 0.4),
@@ -227,6 +229,7 @@ local function track(model: Model)
 		surfacePosition = surfacePosition,
 		light = light,
 		spoonAngle = 0,
+		pendingAngle = 0,
 		nudge = 0,
 		lastNudge = 0,
 		clock = 0,
@@ -378,9 +381,13 @@ local function update(fx: CampFx, dt: number)
 	-- measured stir speed. (Same direction the finger produces; see Circle.luau.)
 	local spoon = fx.spoon
 	if os.clock() - fx.lastNudge < 0.3 then
-		fx.spoonAngle += fx.nudge
+		fx.pendingAngle += fx.nudge
+		local step = fx.pendingAngle * (1 - math.exp(-28 * dt))
+		fx.spoonAngle += step
+		fx.pendingAngle -= step
 	else
-		fx.spoonAngle -= speed * 2 * math.pi * dt
+		fx.spoonAngle += fx.pendingAngle - speed * 2 * math.pi * dt
+		fx.pendingAngle = 0
 	end
 	fx.nudge = 0
 	if spoon then

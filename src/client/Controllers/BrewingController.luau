@@ -12,7 +12,6 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
-local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local StirSpeed = require(ReplicatedStorage.Shared.Brewing.StirSpeed)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -20,6 +19,7 @@ local BrewHUD = require(script.Parent.Parent.Brewing.BrewHUD)
 local CameraRig = require(script.Parent.Parent.Brewing.CameraRig)
 local CrushPad = require(script.Parent.Parent.Brewing.CrushPad)
 local DebugState = require(script.Parent.Parent.Brewing.DebugState)
+local StationMotion = require(script.Parent.Parent.Brewing.StationMotion)
 local StirMethods = require(script.Parent.Parent.Brewing.StirMethods)
 local Feedback = require(script.Parent.Parent.Ui.Feedback)
 local CampEffectsController = require(script.Parent.CampEffectsController)
@@ -34,6 +34,7 @@ local hud: BrewHUD.BrewHUD
 local last: Types.BrewSnapshot? = nil
 local activeCamp: Model? = nil
 local viewKey = "" -- mode + station currently framed by the camera
+local stopKnife: (() -> ())? = nil
 local stirMethodIndex = 1
 local stopGesture: (() -> ())? = nil
 local gestureKey = ""
@@ -62,12 +63,22 @@ end
 -- server can grade it without network lag; the lane grades it locally at once.
 local function chop()
 	local snap = last
-	if not snap or snap.mode ~= "prep" or snap.station ~= "chop" then
+	if not snap or snap.mode ~= "prep" or snap.station ~= "grind" then
 		return
 	end
 	local now = Workspace:GetServerTimeNow()
-	hud:chopTap(now)
-	fire("chop", now)
+	if now < (snap.prepGo or 0) then return end
+	local grade = hud:chopTap(now)
+	if activeCamp and grade then
+		if stopKnife then stopKnife() end
+		local update,stop=StationMotion.crush(activeCamp)
+		if update and stop then
+			update(true,grade=="miss",1)
+			stopKnife=stop
+			task.delay(.29,function() if stopKnife==stop then stop() stopKnife=nil end end)
+		end
+	end
+	fire("crush", now)
 end
 
 -- Movement lock while stirring/preparing (PlayerModule controls).
@@ -113,27 +124,7 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 	if snap and camp and snap.active then
 		if snap.mode == "stir" then
 			verb = "stir"
-		elseif snap.mode == "prep" and snap.station == "grind" then
-			verb = "crush"
 		end
-	end
-	if verb == "crush" and snap then
-		local key = `crush:{snap.crushPattern}`
-		if key == gestureKey then
-			return
-		end
-		stopCurrentGesture()
-		stopGesture = CrushPad.start(
-			hud.gestureLayer,
-			hud.scales,
-			snap.crushPattern,
-			function(report: CrushPad.Report)
-				fire("crush", report)
-			end
-		)
-		gestureKey = key
-		DebugState.gesture = key
-		return
 	end
 	local pattern: Types.StirPattern = if snap
 			and snap.recipe
@@ -157,6 +148,7 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 	stopGesture = method.start({
 		focus = focus,
 		layer = hud.gestureLayer,
+		pattern = pattern,
 		onStrokes = function(count: number)
 			if strokeVerb == "stir" then
 				pendingStrokes.stir += count
@@ -173,13 +165,27 @@ local function syncGesture(snap: Types.BrewSnapshot?)
 	DebugState.gesture = key
 end
 
--- Only show prompts on the local player's own camp.
-local function filterPrompt(prompt: Instance)
-	if prompt:IsA("ProximityPrompt") then
-		local owner = prompt:GetAttribute("OwnerUserId")
-		if owner ~= nil and owner ~= player.UserId then
-			prompt.Enabled = false
+-- Only show the cauldron before choosing a potion and while one awaits collection.
+local ownBrewPrompts: { [ProximityPrompt]: boolean } = {}
+local function updateBrewPrompts(snap: Types.BrewSnapshot?)
+	local brewing = snap ~= nil and snap.active and snap.recipe ~= nil and not snap.recipe.complete
+	for prompt in ownBrewPrompts do
+		if prompt.Parent then
+			prompt.Enabled = if snap and snap.guide then prompt.Name=="Brew_"..(snap.guideStation or "") else prompt.Name == "Brew_cauldron" or brewing
+		else
+			ownBrewPrompts[prompt] = nil
 		end
+	end
+end
+
+local function filterPrompt(prompt: Instance)
+	if not prompt:IsA("ProximityPrompt") then return end
+	local owner = prompt:GetAttribute("OwnerUserId")
+	if owner ~= nil and owner ~= player.UserId then
+		prompt.Enabled = false
+	elseif owner == player.UserId and string.sub(prompt.Name, 1, 5) == "Brew_" then
+		ownBrewPrompts[prompt] = true
+		updateBrewPrompts(last)
 	end
 end
 
@@ -239,7 +245,64 @@ local function setGlow(camp: Model?, key: string?)
 	tween:Play()
 end
 
+-- Keep ownership of the stir touch across gesture cleanup. Only the touch
+-- which began the stroke can delay the handoff to Roblox's camera.
+local stirFinger: InputObject? = nil
+local readySeen = false
+local revealUntil = 0
+local waitingForRelease = false
+
+local function resetShot()
+ stirFinger = nil
+ readySeen = false
+ revealUntil = 0
+ waitingForRelease = false
+end
+
+local function frameBrew(camp: Model, snap: Types.BrewSnapshot)
+ local key = `{snap.mode}:{snap.station or ""}`
+ local ready = snap.potionReady == true
+ local completed = ready and not readySeen
+ readySeen = ready
+ if not ready or snap.mode ~= "arena" then revealUntil = 0 end
+ if completed and snap.mode == "arena" and CameraRig.reveal(camp) then
+  revealUntil = os.clock() + 2.8
+  viewKey = "potion"
+ end
+ if revealUntil > os.clock() then return end
+ revealUntil=0
+ waitingForRelease = snap.mode == "arena" and stirFinger ~= nil
+ if waitingForRelease then
+  if not ready and viewKey=="potion" then
+   CameraRig.aim(camp,"stir",nil)
+   viewKey="held"
+  end
+  return
+ end
+ if key ~= viewKey then
+  viewKey = key
+  CameraRig.aim(camp,snap.mode,snap.station)
+ end
+end
+
+local function releaseStir()
+ stirFinger = nil
+ -- Let the touch-end event reach the default camera before returning control.
+ task.defer(function()
+  local camp, snap = activeCamp, last
+  if waitingForRelease and camp and snap and snap.active and snap.camp==camp then
+   frameBrew(camp,snap)
+  end
+ end)
+end
+
 local function leaveCamp()
+	resetShot()
+	StationMotion.clearSteep()
+	if stopKnife then
+		stopKnife()
+		stopKnife = nil
+	end
 	setGlow(nil, nil)
 	stopCurrentGesture()
 	setControlsLocked(false)
@@ -280,12 +343,154 @@ local function enterCamp(camp: Model)
 	end
 end
 
+local directions: {[string]:string}={
+ start="First order  ·  Brew Healing I at your cauldron",
+ cupboard="Fire’s lit! Open the ingredient cupboard",
+ chop="Take Coppercarrot to the chopping board",
+ add="Add chopped Coppercarrot to the cauldron",
+ stir="Use the cauldron again to stir",
+ collect="Collect your potion at the cauldron",
+ serve="Serve Healing I to your customer",
+}
+local function guideUI(parent:PlayerGui)
+ local layer=Instance.new("ScreenGui")
+ layer.Name="FirstOrder"
+ layer.ResetOnSpawn=false
+ layer.ScreenInsets=Enum.ScreenInsets.CoreUISafeInsets
+ layer.DisplayOrder=26
+ layer.Enabled=false
+ layer.Parent=parent
+ local gold=Color3.fromRGB(255,211,106)
+ local plum=Color3.fromRGB(51,31,71)
+ local label=Instance.new("TextLabel")
+ label.Name="Request"
+ label.BackgroundColor3=plum
+ label.TextColor3=Color3.fromRGB(255,244,213)
+ label.Font=Enum.Font.GothamBold
+ label.TextSize=15
+ label.TextWrapped=true
+ label.AnchorPoint=Vector2.new(.5,1)
+ label.Position=UDim2.fromScale(.5,.88)
+ label.Parent=layer
+ Instance.new("UICorner",label).CornerRadius=UDim.new(0,14)
+ local rim=Instance.new("UIStroke")
+ rim.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+ rim.Color=gold
+ rim.Thickness=2
+ rim.Parent=label
+ local skip=Instance.new("TextButton")
+ skip.Name="Skip"
+ skip.Size=UDim2.fromOffset(86,44)
+ skip.Position=UDim2.new(.5,0,1,2)
+ skip.AnchorPoint=Vector2.new(.5,0)
+ skip.Font=Enum.Font.GothamBold
+ skip.TextSize=15
+ skip.Text="Skip intro"
+ skip.TextColor3=Color3.new(1,1,1)
+ skip.TextStrokeTransparency=.18
+ skip.BackgroundTransparency=1
+ skip.Parent=label
+ skip.Activated:Connect(function() fire("skipIntro") end)
+ local arrow=Instance.new("Frame")
+ arrow.Name="Pointer"
+ arrow.BackgroundTransparency=1
+ arrow.AnchorPoint=Vector2.new(.5,.5)
+ arrow.Size=UDim2.fromOffset(38,38)
+ arrow.Parent=layer
+ for _,v in {{18,19,32,0},{27,13,21,45},{27,25,21,-45}} do
+  local line=Instance.new("Frame")
+  line.AnchorPoint=Vector2.new(.5,.5)
+  line.Position=UDim2.fromOffset(v[1],v[2])
+  line.Size=UDim2.fromOffset(v[3],8)
+  line.Rotation=v[4]
+  line.BackgroundColor3=gold
+  line.Parent=arrow
+  Instance.new("UICorner",line).CornerRadius=UDim.new(1,0)
+  local border=Instance.new("UIStroke",line)
+  border.Color=plum
+  border.Thickness=1.7
+ end
+ local bubble=Instance.new("BillboardGui")
+ bubble.Name="CustomerRequest"
+ bubble.Size=UDim2.fromOffset(166,38)
+ bubble.StudsOffsetWorldSpace=Vector3.new(0,3.35,0)
+ bubble.MaxDistance=30
+ bubble.AlwaysOnTop=true
+ bubble.Enabled=false
+ bubble.Parent=parent
+ local speech=label:Clone()
+ speech:ClearAllChildren()
+ speech.Size=UDim2.new(1,-6,1,-6)
+ speech.Position=UDim2.new(.5,0,1,-3)
+ speech.BackgroundColor3=Color3.fromRGB(255,241,203)
+ speech.TextColor3=plum
+ rim:Clone().Parent=speech
+ Instance.new("UICorner",speech).CornerRadius=UDim.new(0,13)
+ speech.Parent=bubble
+ return function()
+  local snap=last
+  local guest=snap and snap.camp and snap.camp:FindFirstChild("FirstCustomer")
+  local marker=guest and guest:FindFirstChild("Handoff")
+  bubble.Enabled=marker~=nil and snap~=nil and snap.active and snap.guide=="start"
+  if bubble.Enabled then bubble.Adornee=marker speech.Text="Healing I, please!" end
+  local stage=snap and snap.guide
+  local camera=workspace.CurrentCamera
+  if not snap or not stage or not camera then
+   if layer.Enabled then layer.Enabled=false end
+   return
+  end
+  local size=layer.AbsoluteSize
+  if size.X<80 or size.Y<80 then return end
+  layer.Enabled=true
+  local message=directions[stage]
+  label.Visible=message~=nil
+  if message then
+   label.Text=message
+   label.Size=UDim2.fromOffset(math.min(374,size.X*.56),48)
+   label.Position=UDim2.new(.5,0,1,if stage=="start" then -48 else -66)
+   skip.Visible=stage=="start" and snap.active
+  end
+  local pulse=4*math.sin(os.clock()*5)
+  local pos:Vector2
+  local angle=0
+  arrow.Visible=false
+  if stage=="choose" or stage=="pick" then
+   local row:GuiObject?=if stage=="pick" then hud.cupboardTiles:FindFirstChild("coppercarrot") :: GuiObject? else hud.recipePicker.list:FindFirstChildWhichIsA("TextButton")
+   if not row or not row.Visible then return end
+   pos=row.AbsolutePosition+Vector2.new(row.AbsoluteSize.X*.5,-25-pulse)
+   angle=90
+   if stage=="choose" then
+    pos=row.AbsolutePosition+Vector2.new(row.AbsoluteSize.X-36+pulse,row.AbsoluteSize.Y*.5)
+    angle=180
+   end
+  elseif snap.guideAt then
+   local target=camera:WorldToScreenPoint(snap.guideAt+Vector3.new(0,2,0))
+   local center=size*.5
+   pos=Vector2.new(target.X,target.Y)
+   local d=pos-center
+   if target.Z<=0 or pos.X<30 or pos.X>size.X-30 or pos.Y<54 or pos.Y>size.Y-30 then
+    if target.Z<=0 then d=Vector2.new(-d.X,math.abs(d.Y)+1) end
+    local dir=if d.Magnitude>.01 then d.Unit else Vector2.yAxis
+    pos=center+dir*(math.min((center.X-30)/math.max(.001,math.abs(dir.X)),(center.Y-30)/math.max(.001,math.abs(dir.Y)))+pulse)
+    angle=math.deg(math.atan2(dir.Y,dir.X))
+   else
+    pos-=Vector2.new(0,30+pulse)
+    angle=90
+   end
+  else return end
+  arrow.Position=UDim2.fromOffset(math.clamp(pos.X,22,size.X-22),math.clamp(pos.Y,22,size.Y-22))
+  arrow.Rotation=angle
+  arrow.Visible=true
+ end
+end
+
 local function onState(payload: unknown)
 	if typeof(payload) ~= "table" then
 		return
 	end
 	local snap = payload :: Types.BrewSnapshot
 	last = snap
+	updateBrewPrompts(snap)
 
 	local camp = snap.camp
 	if not snap.active or not camp or not camp.Parent then
@@ -304,14 +509,9 @@ local function onState(payload: unknown)
 	DebugState.mode = if snap.active
 		then `{snap.mode}{if snap.station then ":" .. snap.station else ""}`
 		else "outside"
-	local key = `{snap.mode}:{snap.station or ""}`
-	if key ~= viewKey then
-		viewKey = key
-		CameraRig.aim(camp, snap.mode, snap.station)
-		setControlsLocked(snap.mode ~= "arena")
-		-- Station prompts only make sense while walking around the camp.
-		ProximityPromptService.Enabled = snap.mode == "arena"
-	end
+	frameBrew(camp,snap)
+	setControlsLocked(snap.mode ~= "arena" or snap.recipeMenuOpen)
+	ProximityPromptService.Enabled = snap.mode == "arena" and not snap.recipeMenuOpen
 
 	if snap.recipe then
 		DebugState.serverStir = snap.recipe.stirSpeed
@@ -319,7 +519,52 @@ local function onState(payload: unknown)
 
 	setGlow(camp, snap.nextStation)
 	hud:render(snap)
+	StationMotion.syncSteep(camp, snap)
 	syncGesture(snap)
+end
+
+local readyLabel: TextLabel? = nil
+local lastCue = ""
+local goTime = 0
+local function countdown(snap: Types.BrewSnapshot?)
+ local cue = ""
+ if snap and snap.active and snap.mode=="prep" and snap.prepGo and snap.prepGo>0 then
+  local left=snap.prepGo-Workspace:GetServerTimeNow()
+  cue=if left>.6 then "Ready" elseif left>0 then "Set" elseif left>-.36 then "Go!" else ""
+  if left<=0 and goTime~=snap.prepGo then
+   goTime=snap.prepGo
+   hud:render(snap)
+   syncGesture(snap)
+  end
+ end
+ if lastCue==cue then return end
+ lastCue=cue
+ local badge=readyLabel
+ if not badge then
+  badge=Instance.new("TextLabel")
+  badge.Name="ReadySetGo"
+  badge.AnchorPoint=Vector2.new(.5,.5)
+  badge.Position=UDim2.fromScale(.5,.39)
+  badge.BackgroundColor3=Color3.fromRGB(58,34,78)
+  badge.BackgroundTransparency=.08
+  badge.TextSize=29
+  badge.Font=Enum.Font.FredokaOne
+  badge.ZIndex=45
+  Instance.new("UICorner",badge).CornerRadius=UDim.new(.5,0)
+  local border=Instance.new("UIStroke",badge)
+  border.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+  border.Color=Color3.fromRGB(240,191,102)
+  border.Thickness=2
+  badge.Parent=hud.topGui
+  readyLabel=badge
+ end
+ badge.Visible=cue~=""
+ if badge.Visible then
+  badge.Text=cue
+  badge.TextColor3=if cue=="Go!" then Color3.fromRGB(151,255,180) else Color3.fromRGB(255,232,175)
+  badge.Size=UDim2.fromOffset(126,43)
+  TweenService:Create(badge,TweenInfo.new(.16,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Size=UDim2.fromOffset(148,50)}):Play()
+ end
 end
 
 function BrewingController.init()
@@ -337,18 +582,6 @@ end
 
 function BrewingController.start()
 	actionRemote = Net.waitFor("BrewAction")
-
-	local choices: { BrewHUD.RecipeChoice } = {}
-	for _, recipe in Recipes.list do
-		local needs: { [string]: number } = {}
-		for _, step in recipe.steps do
-			needs[step.ingredientId] = (needs[step.ingredientId] or 0) + 1
-		end
-		table.insert(
-			choices,
-			{ id = recipe.id, name = recipe.name, steps = #recipe.steps, needs = needs }
-		)
-	end
 
 	local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 	hud = BrewHUD.new(playerGui, {
@@ -371,11 +604,18 @@ function BrewingController.start()
 			fire("back")
 		end,
 		onChop = chop,
-		onLeave = function()
-			fire("leaveCamp")
+		onTrace = function(packet,grade)
+			if activeCamp then
+				if stopKnife then stopKnife() end
+				stopKnife=StationMotion.chop(activeCamp,grade)
+			end
+			fire("chop",packet)
 		end,
-		onStay = function()
-			fire("stayCamp")
+		onPluck = function(roundId: number, index: number)
+			fire("pluck", { roundId = roundId, index = index })
+		end,
+		onCloseRecipeMenu = function()
+			fire("closeRecipeMenu")
 		end,
 		onToggleSound = function()
 			Feedback.setSound(not Feedback.soundEnabled())
@@ -401,7 +641,7 @@ function BrewingController.start()
 			hud:setStirMethodLabel(if method then method.label else currentMethodId())
 			syncGesture(last)
 		end,
-	}, choices)
+	})
 	Feedback.changed:Connect(function()
 		hud:setFeedbackLabels(Feedback.soundEnabled(), Feedback.vibrationEnabled())
 	end)
@@ -411,6 +651,18 @@ function BrewingController.start()
 
 	-- Every frame: flush batched strokes, and while stirring redraw the speed
 	-- gauge from the local measurement.
+	local guideFrame=guideUI(playerGui)
+ RunService.Heartbeat:Connect(function()
+		countdown(last)
+  guideFrame()
+  local camp, snap = activeCamp, last
+  if revealUntil>0 and os.clock()>=revealUntil and camp and snap and snap.camp==camp and snap.active then
+   frameBrew(camp,snap)
+  end
+  if stirFinger and (stirFinger.UserInputState==Enum.UserInputState.End or stirFinger.UserInputState==Enum.UserInputState.Cancel) then
+   releaseStir()
+  end
+	end)
 	RunService.RenderStepped:Connect(function()
 		local now = os.clock()
 		if now - lastFlush >= Config.Network.StrokeFlushInterval then
@@ -438,15 +690,22 @@ function BrewingController.start()
 	end)
 
 	-- Keyboard shortcut for chopping on desktop.
-	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+	UserInputService.InputEnded:Connect(function(input)
+  if input==stirFinger then releaseStir() end
+ end)
+ UserInputService.WindowFocusReleased:Connect(releaseStir)
+ UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		local snap = last
 		if processed or not snap then
 			return
 		end
+  if not stirFinger and activeCamp and snap.mode=="stir" and input.UserInputType==Enum.UserInputType.Touch then
+   stirFinger=input
+  end
 		if
 			input.KeyCode == Enum.KeyCode.Space
 			and snap.mode == "prep"
-			and snap.station == "chop"
+			and snap.station == "grind"
 		then
 			chop()
 		end

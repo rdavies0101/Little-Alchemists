@@ -18,17 +18,22 @@ local Effects = require(ReplicatedStorage.Shared.Brewing.Effects)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
+local PotionArtwork = require(ReplicatedStorage.Shared.Ui.PotionArtwork)
+local EnchantedImages = require(ReplicatedStorage.Shared.Ui.EnchantedImageIds)
 local SaleRules = require(ReplicatedStorage.Shared.Selling.SaleRules)
 local SellTypes = require(ReplicatedStorage.Shared.Selling.SellTypes)
 
 local DataService = require(script.Parent.DataService)
+local UpgradeService = require(script.Parent.UpgradeService)
 local InventoryService = require(script.Parent.InventoryService)
 local Network = require(script.Parent.Network)
 local PotionService = require(script.Parent.PotionService)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
+local MarketRush = require(script.Parent.Parent.Lib.MarketRush)
+local CustomerLooks = require(script.Parent.Parent.Lib.CustomerLooks)
 
 type CustomerType = SellTypes.CustomerType
-type CustomerState = "waiting" | "served" | "leaving"
+type CustomerState = "arriving" | "waiting" | "served" | "leaving"
 
 type Spot = {
 	id: string,
@@ -36,6 +41,7 @@ type Spot = {
 	occupied: boolean,
 	freeAt: number, -- os.clock() when the spot can take a new customer
 	markerTransparency: number, -- restored when the customer leaves
+	approach: Vector3?,
 }
 
 type Customer = {
@@ -45,6 +51,8 @@ type Customer = {
 	request: SellTypes.Request,
 	state: CustomerState,
 	leavesAt: number, -- os.clock() when patience runs out
+	arrivalStart: number,
+	arrivalDuration: number,
 	model: Model,
 	body: BasePart,
 	speech: TextLabel,
@@ -79,6 +87,11 @@ local spots: { Spot } = {}
 local customers: { [number]: Customer } = {}
 local nextId = 0
 local nextSpawnAt = 0
+local nextRushAt = 0
+local nextArrivalAt = 0
+local remainingRush = 0
+local wave = 0
+local rushCapacity = 0
 local folder: Folder
 local stateRemote: RemoteEvent
 local effectIds: { string } = {} -- effects with at least one sellable potion
@@ -161,7 +174,7 @@ end
 
 -- Spots ----------------------------------------------------------------------------
 
-local function addSpot(marker: BasePart, id: string)
+local function addSpot(marker: BasePart, id: string, approach: Vector3?)
 	for _, spot in spots do
 		if spot.marker == marker then
 			return
@@ -173,6 +186,7 @@ local function addSpot(marker: BasePart, id: string)
 		occupied = false,
 		freeAt = 0,
 		markerTransparency = marker.Transparency,
+		approach = approach,
 	})
 end
 
@@ -237,11 +251,31 @@ local function collectSpots()
 	end
 end
 
-local function freeSpot(now: number): Spot?
+local function makeRushSpots()
+	local markers = Instance.new("Folder")
+	markers.Name = "RushCustomerSpots"
+	for index, route in MarketRush.routes(Config.Camps.HubCenter) do
+		local marker = Instance.new("Part")
+		marker.Name = "Rush_" .. index
+		marker.Size = Vector3.new(.5,.2,.5)
+		marker.Position = route.to + Vector3.yAxis * .1
+		marker.Anchored = true
+		marker.Transparency = 1
+		marker.CanCollide = false
+		marker.CanTouch = false
+		marker.CanQuery = false
+		marker.Parent = markers
+		addSpot(marker, marker.Name, route.from)
+		rushCapacity += 1
+	end
+	markers.Parent = Workspace
+end
+
+local function freeSpot(now: number, rush: boolean): Spot?
 	local free: { Spot } = {}
 	local hub = Config.Camps.HubCenter
 	for _, spot in spots do
-		local usable = not spot.occupied and now >= spot.freeAt and spot.marker.Parent ~= nil
+		local usable = (spot.approach ~= nil) == rush and not spot.occupied and now >= spot.freeAt and spot.marker.Parent ~= nil
 		if usable and CROWD.Enabled then
 			-- The test crowd stays around the hub.
 			local d = spot.marker.Position - hub
@@ -299,13 +333,15 @@ end
 local function buildBillboard(
 	head: BasePart,
 	customerType: CustomerType,
-	request: SellTypes.Request
+	request: SellTypes.Request,
+	rush: boolean
 ): TextLabel
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "Request"
 	gui.Size = UDim2.fromOffset(190, 92)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, 3.2, 0)
-	gui.MaxDistance = 90
+	gui.MaxDistance = if rush then 30 else 90
+	gui.Enabled = not rush
 	gui.LightInfluence = 0
 	gui.ResetOnSpawn = false
 	gui.Adornee = head
@@ -339,6 +375,15 @@ local function buildBillboard(
 	local round = Instance.new("UICorner")
 	round.CornerRadius = UDim.new(1, 0)
 	round.Parent = swatch
+	local iconId = PotionArtwork.icon(EnchantedImages, request.effect)
+	if iconId then
+		swatch.BackgroundTransparency = 1
+		PotionArtwork.mount(swatch, {
+			assets = EnchantedImages,
+			requestOnly = true,
+			data = {typeId = request.effect},
+		})
+	end
 
 	local want = textLabel(card, "Want", `{Effects.name(request.effect)}  ·  any tier`, 24, 22)
 	want.Size = UDim2.new(1, -44, 0, 24)
@@ -364,7 +409,7 @@ local function buildBillboard(
 	fill.BorderSizePixel = 0
 	fill.Parent = track
 	-- Only customers who can give up show a patience bar.
-	if not customerType.leavesWhenImpatient then
+	if not rush and not customerType.leavesWhenImpatient and request.effect == "luck" then
 		track.Visible = false
 		gui.Size = UDim2.fromOffset(190, 78)
 	end
@@ -380,50 +425,43 @@ local function buildBillboard(
 	return speech
 end
 
-local function buildModel(
-	spot: Spot,
-	customerType: CustomerType,
-	request: SellTypes.Request,
-	id: number
-): (Model, BasePart, TextLabel)
-	local marker = spot.marker
-	local ground = marker.Position - Vector3.new(0, marker.Size.Y / 2, 0)
-	-- Face the hub centre so the request card reads from the market.
-	local toHub = Config.Camps.HubCenter - ground
-	local flat = Vector3.new(toHub.X, 0, toHub.Z)
-	local facing = if flat.Magnitude > 0.1
-		then CFrame.lookAt(ground, ground + flat)
-		else CFrame.new(ground)
+local function face(ground: Vector3, target: Vector3): CFrame
+	local flat = Vector3.new(target.X - ground.X, 0, target.Z - ground.Z)
+	return if flat.Magnitude > .1 then CFrame.lookAt(ground, ground + flat) else CFrame.new(ground)
+end
 
+local function buildModel(ground: Vector3, customerType: CustomerType, request: SellTypes.Request, id: number, rush: boolean): (Model, BasePart, TextLabel)
+	local facing = face(ground, Config.Camps.HubCenter)
 	local model = Instance.new("Model")
 	model.Name = `Customer{id}`
-	local body = part(
-		model,
-		"Body",
-		Vector3.new(2.2, 3.2, 1.4),
-		facing * CFrame.new(0, 1.6, 0),
-		customerType.color
-	)
-	local head =
-		part(model, "Head", Vector3.new(1.7, 1.7, 1.7), facing * CFrame.new(0, 4.05, 0), GREY)
+	model.WorldPivot = facing
+	local seed = rng:NextInteger(1, 2147483646)
+	model:SetAttribute("VisualSeed", seed)
+	local height = CustomerLooks.mount(model, facing, seed)
+	local body = part(model, "Body", Vector3.new(2.2, 2.9, 1.4), facing * CFrame.new(0, 1.45, 0), customerType.color)
+	local head = part(model, "Head", Vector3.new(1.5, 1.5, 1.5), facing * CFrame.new(0, if height then height - .9 else 3.55, 0), GREY)
 	head.Shape = Enum.PartType.Ball
-	if customerType.hat then
-		local hat = part(
-			model,
-			"Hat",
-			Vector3.new(1.9, 0.5, 1.9),
-			facing * CFrame.new(0, 4.95, 0),
-			customerType.hat
-		)
-		hat.Shape = Enum.PartType.Cylinder
-		hat.CFrame = hat.CFrame * CFrame.Angles(0, 0, math.rad(90))
+	if height then
+		body.Transparency = 1
+		head.Transparency = 1
+	else
+		local random = Random.new(seed)
+		local hue, sat, value = customerType.color:ToHSV()
+		body.Color = Color3.fromHSV((hue + random:NextNumber(-.07,.07)) % 1, sat, value)
+		head.Color = Color3.fromRGB(154,104,76):Lerp(Color3.fromRGB(244,205,166),random:NextNumber())
+		if customerType.hat and random:NextNumber() < .8 then
+			local hat = part(model,"Hat",Vector3.new(.45,1.7,1.7),facing * CFrame.new(0,4.39,0),customerType.hat)
+			hat.Shape = Enum.PartType.Cylinder
+			hat.CFrame *= CFrame.Angles(0, 0, math.pi / 2)
+		end
+		model:ScaleTo(random:NextNumber(.72,.94))
 	end
-	model.PrimaryPart = body
 	model:SetAttribute("CustomerType", customerType.id)
 	model:SetAttribute("Effect", request.effect)
 	model:SetAttribute("MinQuality", request.minQuality)
-	model:SetAttribute("State", "waiting")
-	local speech = buildBillboard(head, customerType, request)
+	model:SetAttribute("State", if rush then "arriving" else "waiting")
+	model:SetAttribute("MarketRush", rush)
+	local speech = buildBillboard(head, customerType, request, rush)
 	return model, body, speech
 end
 
@@ -526,9 +564,11 @@ local function trySell(player: Player, customer: Customer)
 	end
 
 	local combo = bumpCombo(player, effect)
-	local gold = outcome.gold
+	local gold = math.min(SELL.MaxGoldPerSale,math.round(outcome.gold*(1+UpgradeService.getEffect(player,"saleBoost"))))
 	if not DataService.addCoins(player, gold) then
 		warn(`[Selling] could not add {gold} coins for {player.Name}`)
+	else
+		UpgradeService.award(player,Config.Upgrades.XP.Sale)
 	end
 	local bonus = SaleRules.comboBonus(combo.points, SELL.Combo.StepBonus, SELL.Combo.MaxBonus)
 	local comboText = if bonus > 0
@@ -556,31 +596,46 @@ local function trySell(player: Player, customer: Customer)
 	sendState(player)
 end
 
-local function spawnCustomer(now: number)
-	local spot = freeSpot(now)
-	if not spot or #effectIds == 0 then
-		return
+local function stockedEffects(): { string }
+	local available = { luck = true } :: { [string]: boolean }
+	for _, player in Players:GetPlayers() do
+		for _, recipe in Recipes.list do
+			if not available[recipe.effect] and PotionService.stockCount(player, recipe.id) > 0 then
+				available[recipe.effect] = true
+			end
+		end
+		for _, item in PotionService.satchel(player) do
+			local effect = recipeEffect[item.recipeId]
+			if effect then available[effect] = true end
+		end
 	end
+	local result = {}
+	for _, effect in effectIds do
+		if available[effect] then table.insert(result, effect) end
+	end
+	return result
+end
+
+local function spawnCustomer(now: number, rush: boolean): boolean
+	local spot = freeSpot(now, rush)
+	if not spot or #effectIds == 0 then return false end
 	local customerType = SaleRules.pickType(TYPES, rng:NextNumber())
-	local request =
-		SaleRules.makeRequest(customerType, effectIds, rng:NextNumber(), rng:NextNumber())
+	local request = SaleRules.makeRequest(customerType, stockedEffects(), rng:NextNumber(), rng:NextNumber())
+	local hasPatience = customerType.leavesWhenImpatient or request.effect ~= "luck"
 	nextId += 1
 	local id = nextId
-	local model, body, speech = buildModel(spot, customerType, request, id)
+	local finish = spot.marker.Position - Vector3.yAxis * spot.marker.Size.Y / 2
+	local ground = spot.approach or finish
+	local model, body, speech = buildModel(ground, customerType, request, id, rush)
 	local customer: Customer = {
-		id = id,
-		spot = spot,
-		customerType = customerType,
-		request = request,
-		state = "waiting",
-		leavesAt = if customerType.leavesWhenImpatient
-			then now + customerType.patience
-			else math.huge,
-		model = model,
-		body = body,
-		speech = speech,
+		id = id, spot = spot, customerType = customerType, request = request,
+		state = if rush then "arriving" else "waiting",
+		leavesAt = if not rush and hasPatience then now + customerType.patience else math.huge,
+		arrivalStart = now,
+		arrivalDuration = (finish-ground).Magnitude / rng:NextNumber(8,11),
+		model = model, body = body, speech = speech,
 	}
-	if customerType.leavesWhenImpatient then
+	if not rush and hasPatience then
 		model:SetAttribute("LeavesAt", Workspace:GetServerTimeNow() + customerType.patience)
 		model:SetAttribute("Patience", customerType.patience)
 	end
@@ -592,6 +647,7 @@ local function spawnCustomer(now: number)
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = SELL.InteractRange
 	prompt.RequiresLineOfSight = false
+	prompt.Enabled = not rush
 	prompt.Parent = body
 	prompt.Triggered:Connect(function(who: Player)
 		trySell(who, customer)
@@ -602,12 +658,13 @@ local function spawnCustomer(now: number)
 	spot.marker.Transparency = 1
 	customers[id] = customer
 	model.Parent = folder
+	return true
 end
 
 local function countWaiting(): number
 	local n = 0
 	for _, customer in customers do
-		if customer.state == "waiting" then
+		if customer.state == "waiting" and not customer.spot.approach then
 			n += 1
 		end
 	end
@@ -616,15 +673,56 @@ end
 
 local function tick()
 	local now = os.clock()
-	for _, customer in customers do
-		if customer.state == "waiting" and now >= customer.leavesAt then
-			leave(customer, "Too slow!")
+	if rushCapacity > 0 and now >= nextRushAt then
+		wave += 1
+		remainingRush = rushCapacity
+		nextArrivalAt = now
+		nextRushAt = now + MarketRush.interval(Config.Day.LengthSeconds, wave)
+		folder:SetAttribute("RushNumber", wave)
+		for _, player in Players:GetPlayers() do
+			toast(player, "Customer rush! Bring potions to the central cauldron plaza.", "info")
 		end
 	end
+	if remainingRush > 0 and now >= nextArrivalAt then
+		if spawnCustomer(now, true) then
+			remainingRush -= 1
+			nextArrivalAt = now + .35
+		else
+			remainingRush = 0
+		end
+	end
+	local rushActive = remainingRush > 0
+	for _, customer in customers do
+		if customer.state == "arriving" then
+			local from = customer.spot.approach
+			assert(from)
+			local marker = customer.spot.marker
+			local at = marker.Position - Vector3.yAxis * marker.Size.Y / 2
+			local progress = math.clamp((now - customer.arrivalStart) / customer.arrivalDuration, 0, 1)
+			if progress >= 1 then
+				customer.model:PivotTo(face(at, Config.Camps.HubCenter))
+				customer.state = "waiting"
+				customer.leavesAt = now + 65
+				customer.model:SetAttribute("Patience", 65)
+				customer.model:SetAttribute("LeavesAt", Workspace:GetServerTimeNow() + 65)
+				customer.model:SetAttribute("State", "waiting")
+				local gui = customer.speech.Parent
+				if gui and gui:IsA("BillboardGui") then gui.Enabled = true end
+				local prompt = customer.body:FindFirstChildOfClass("ProximityPrompt")
+				if prompt then prompt.Enabled = true end
+			else
+				local position = from:Lerp(at, progress) + Vector3.yAxis * (.12 * math.sin(now * 12 + customer.id))
+				customer.model:PivotTo(face(position, at))
+			end
+		elseif customer.state == "waiting" and now >= customer.leavesAt then
+			leave(customer, "Too slow!")
+		end
+		if customer.spot.approach and (customer.state == "arriving" or customer.state == "waiting") then rushActive = true end
+	end
+	folder:SetAttribute("RushActive", rushActive)
 	if now >= nextSpawnAt and countWaiting() < MAX_CUSTOMERS then
-		spawnCustomer(now)
-		local range = SPAWN_EVERY
-		nextSpawnAt = now + rng:NextNumber(range[1], range[2])
+		spawnCustomer(now, false)
+		nextSpawnAt = now + rng:NextNumber(SPAWN_EVERY[1], SPAWN_EVERY[2])
 	end
 end
 
@@ -672,6 +770,9 @@ function CustomerService.start()
 	-- Wait briefly for the map to tag its spots before falling back.
 	task.wait(2)
 	collectSpots()
+	CustomerLooks.refresh()
+	makeRushSpots()
+	nextRushAt = os.clock() + MarketRush.secondsUntilNext(Config.Day.LengthSeconds, Config.Day.StartHour)
 
 	Players.PlayerAdded:Connect(function(player: Player)
 		task.delay(1, sendState, player)
@@ -681,11 +782,11 @@ function CustomerService.start()
 	end
 
 	for _ = 1, INITIAL_CUSTOMERS do
-		spawnCustomer(os.clock())
+		spawnCustomer(os.clock(), false)
 	end
 	nextSpawnAt = os.clock() + SPAWN_EVERY[1]
 	while true do
-		task.wait(0.5)
+		task.wait(0.1)
 		tick()
 	end
 end

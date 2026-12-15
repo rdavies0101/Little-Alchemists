@@ -6,6 +6,7 @@
 -- A page is laid out the same in the two-page spread (desktop/tablet) and the
 -- single-page view (phones): the client just shows one or two at a time.
 
+local Effects = require(script.Parent.Parent.Brewing.Effects)
 local Fuels = require(script.Parent.Parent.Brewing.Fuels)
 local Ingredients = require(script.Parent.Parent.Brewing.Ingredients)
 local Recipes = require(script.Parent.Parent.Brewing.Recipes)
@@ -13,6 +14,9 @@ local Types = require(script.Parent.Parent.Types)
 
 -- What the server sends (CodexService). Stars, never raw quality numbers.
 export type Snapshot = {
+    learned:{[string]:boolean},
+    receipt:string?,
+    receiptId:string?,
 	ready: boolean, -- saved data has loaded
 	coins: number,
 	brewed: number,
@@ -30,7 +34,9 @@ export type Row = {
 }
 
 export type Page = {
+	skill: string?,
 	title: string,
+	recipeId: string?,
 	subtitle: string?,
 	color: Color3?, -- a colour swatch beside the title
 	progress: { value: number, text: string }?, -- 0-1 bar under the subtitle
@@ -43,10 +49,10 @@ export type Chapter = { id: string, title: string, pages: { Page } }
 local CodexPages = {}
 
 local MAX_STARS = 3
-local PREP_WORDS: { [string]: string } = { chop = "chopped", grind = "ground", crush = "crushed" }
+local PREP_WORDS: { [string]: string } = { pluck = "plucked", infuse = "steeped", chop = "chopped", grind = "ground", crush = "crushed" }
 
 function CodexPages.emptySnapshot(): Snapshot
-	return { ready = false, coins = 0, brewed = 0, stock = {}, best = {}, satchel = 0, capacity = 0 }
+	return { learned = {}, ready = false, coins = 0, brewed = 0, stock = {}, best = {}, satchel = 0, capacity = 0 }
 end
 
 local function stars(n: number?): string
@@ -136,6 +142,7 @@ local function recipes(snap: Snapshot): Chapter
 		local effect, color = recipeExtra(recipe)
 		local rows: { Row } = {
 			{ label = "Your best", value = stars(snap.best[recipe.id]) },
+			{ label = "Rarity", value = Effects.rarityName(recipe.tier) },
 			{ label = "Makes", value = `{recipe.batch} doses` },
 			{ label = "Par time", value = `{recipe.parSeconds} s` },
 		}
@@ -150,7 +157,14 @@ local function recipes(snap: Snapshot): Chapter
 				color = if ing then ing.color else nil,
 			})
 			table.insert(rows, { label = "Heat", value = range(s.heat, "%d") })
-			local pattern = if s.stirPattern == "figure8" then " (figure of 8)" else ""
+			local pattern = if s.stirPattern == "figure8" then " (figure of eight)"
+				elseif s.stirPattern == "oval" then " (oval)"
+				elseif s.stirPattern == "reverse" then " (reverse each turn)"
+				elseif s.stirPattern == "stir_zigzag" then " (zigzag sweep)"
+				elseif s.stirPattern == "stir_spiral" then " (spiral in and out)"
+				elseif s.stirPattern == "stir_half" then " (half-circle sweep)"
+				elseif s.stirPattern == "stir_across" then " (half-circle and cross)"
+				else ""
 			table.insert(
 				rows,
 				{ label = `Stir{pattern}`, value = `{range(s.stir, "%.1f")} turns/s` }
@@ -163,6 +177,7 @@ local function recipes(snap: Snapshot): Chapter
 		local count = #recipe.steps
 		table.insert(pages, {
 			title = recipe.name,
+			recipeId = recipe.id,
 			subtitle = `{count} ingredient{if count == 1 then "" else "s"}`,
 			color = color,
 			rows = rows,
@@ -212,7 +227,13 @@ end
 
 -- All chapters, in tab order.
 function CodexPages.build(snap: Snapshot): { Chapter }
-	return { alchemist(snap), recipes(snap), ingredients(), firewood() }
+	local skills:Chapter={id="skills",title="Skills",pages={
+        {title="Skill tree",skill="Overview",rows={}},
+        {title="Alchemy",skill="Alchemy",rows={}},
+        {title="Efficiency",skill="Efficiency",rows={}},
+        {title="Merchant",skill="Merchant",rows={}},
+    }}
+    return { alchemist(snap), skills, recipes(snap), ingredients(), firewood() }
 end
 
 return CodexPages

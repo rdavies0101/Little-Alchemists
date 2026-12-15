@@ -13,6 +13,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local SellTypes = require(ReplicatedStorage.Shared.Selling.SellTypes)
 local ScreenScale = require(script.Parent.Parent.Ui.ScreenScale)
+local Skin = require(script.Parent.Parent.Ui.Skin)
 
 local player = Players.LocalPlayer
 
@@ -53,6 +54,7 @@ local function makeGui(): (ScreenGui, UIScale, UIScale)
 	pill.BackgroundColor3 = COLORS.plum
 	pill.BackgroundTransparency = 0.1
 	pill.BorderSizePixel = 0
+	pill.Visible = false
 	pill.Parent = gui
 	local pillCorner = Instance.new("UICorner")
 	pillCorner.CornerRadius = UDim.new(1, 0)
@@ -74,6 +76,8 @@ local function makeGui(): (ScreenGui, UIScale, UIScale)
 	local coinCorner = Instance.new("UICorner")
 	coinCorner.CornerRadius = UDim.new(1, 0)
 	coinCorner.Parent = coin
+	local coinArt = Skin.icon(coin, "EnchantedCoin", UDim2.fromScale(1, 1))
+	if coinArt then coin.BackgroundTransparency = 1 end
 
 	coinsLabel = Instance.new("TextLabel")
 	coinsLabel.Name = "Amount"
@@ -144,6 +148,7 @@ local function onState(kind: unknown, a: unknown, b: unknown)
 	if kind == "state" and isView(a) then
 		local view = a :: SellTypes.SellView
 		coinsLabel.Text = tostring(math.floor(view.coins))
+		player:WaitForChild("PlayerGui"):SetAttribute("MarketCoins",view.coins)
 		front = view.front
 	elseif kind == "toast" and typeof(a) == "string" then
 		local tone: SellTypes.ToastTone = if b == "good"

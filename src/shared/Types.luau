@@ -8,8 +8,11 @@ export type PotionItem = { recipeId: string, quality: number }
 -- Saved player data (DataService). JSON-safe only: strings, numbers, arrays
 -- and string-keyed tables. Bump version and add a migration when it changes.
 export type PlayerProfile = {
+	learnedRecipes: {[string]:boolean},
 	version: number,
 	coins: number,
+	firstOrder: number,
+	robeColour: string?,
 	potions: {
 		-- recipeId -> qualities, oldest first (taken from the front).
 		stock: { [string]: { number } },
@@ -17,6 +20,8 @@ export type PlayerProfile = {
 		satchel: { PotionItem },
 	},
 	stats: {
+		xp: number,
+		skillGold: number,
 		brewed: number, -- doses collected from the cauldron, all time
 		bestQuality: { [string]: number }, -- recipeId -> best quality brewed
 	},
@@ -36,6 +41,7 @@ export type EffectSpec = { base: number, combine: string } -- "add" | "multiply"
 export type UpgradeRequirement = { id: string, level: number }
 
 export type UpgradeDef = {
+	branch: string,
 	id: string,
 	name: string,
 	blurb: string, -- one line for the upgrade menu
@@ -62,6 +68,8 @@ export type UpgradeView = {
 }
 
 export type UpgradeSnapshot = {
+	testTools:boolean,
+	level:number, xp:number, progress:number, needed:number, points:number,
 	ready: boolean, -- saved data has loaded
 	open: boolean, -- show the menu (the player used the station)
 	coins: number,
@@ -133,12 +141,12 @@ export type PotionSnapshot = {
 -- Brewing catalog ---------------------------------------------------------
 
 -- chop = rhythm lane, grind = crushing along a pattern, infuse = steeping jar.
-export type PrepKind = "chop" | "grind" | "infuse"
+export type PrepKind = "chop" | "grind" | "infuse" | "pluck"
 -- Grades from the prep activities (see shared/Brewing/PrepRules).
 export type PrepGrade = "perfect" | "great" | "good" | "miss" | "weak" | "bitter"
 -- How a step must be stirred. Only "circle" exists today; patterns such as
--- "figure8" can be added later as new gesture recognisers (see StirMethods).
-export type StirPattern = "circle" | "figure8"
+-- Stir patterns are continuous motions measured in turns per second.
+export type StirPattern = "circle" | "figure8" | "oval" | "reverse" | "stir_zigzag" | "stir_spiral" | "stir_half" | "stir_across"
 export type Range = { number } -- { low, high }, 0-100
 
 export type Ingredient = {
@@ -217,7 +225,10 @@ export type BrewState = {
 	sand: number, -- cooling still to be applied from shovelled sand
 	prepScores: { number }, -- 0-1 score of each prepared ingredient added
 	-- Upgrade effects fixed when the recipe is chosen (nil = none):
+	masterChance: number?,
+	saveChance: number?,
 	progressRate: number?, -- multiplies brewing and prep progress
+	prepTempo: number?, -- stretches timed preparation without changing the brew speed
 	stirLeeway: number?, -- widens the stir speed band by this fraction each side
 }
 
@@ -240,6 +251,7 @@ export type RecipeView = {
 	batch: number,
 	steps: { StepView },
 	activeStep: number,
+	added: boolean,
 	progress: number, -- 0-1 over the whole recipe
 	heat: number,
 	lit: boolean,
@@ -265,6 +277,7 @@ export type StockView = {
 }
 
 export type BrewResult = {
+	recipeId: string?,
 	name: string,
 	doses: number,
 	quality: number,
@@ -276,18 +289,23 @@ export type BrewResult = {
 }
 
 export type BrewSnapshot = {
+	guide: string?, guideAt: Vector3?, guideStation: string?,
 	camp: Model?,
 	active: boolean, -- inside own camp: overhead camera + HUD
 	mode: Mode,
 	station: PrepKind?,
 	prepProgress: number,
+ prepGo: number?,
+ unlocked: {[string]:boolean}?,
+ jarId: string?,
+	pluckRound: { id: number, ingredientId: string?, leaves: { string }, picked: { [number]: boolean }, goal: number, collected: number, mistakes: number, attempts: number }?,
 	cupboardOpen: boolean,
 	woodOpen: boolean, -- woodpile panel (choose a log)
 	potionReady: boolean, -- finished potion waits at the cauldron to be collected
 	carrying: string?, -- display name of held item
 	hint: string,
 	recipe: RecipeView?,
-	canChooseRecipe: boolean,
+	recipeMenuOpen: boolean,
 	stock: { StockView },
 	totalDoses: number, -- all-time doses brewed (saved)
 	lastResult: BrewResult?,
@@ -297,21 +315,26 @@ export type BrewSnapshot = {
 	-- ("" = not played yet).
 	chopStart: number, -- server time
 	chopPattern: string,
+	chopTimeScale: number,
 	chopResults: { string },
 	crushPattern: string, -- path drawn in the mortar while crushing
+	crushControlScale: number,
 	-- Steeping jar: what is in it and since when (server time). The gauge is
-	-- (now - infuseStart) / Config.Prep.InfuseSeconds.
+	-- (now - infuseStart) / infuseSeconds.
 	infusing: string?, -- ingredient name, nil = jar empty
 	infuseStart: number,
+	infuseSeconds: number,
+	infuseGoldStart: number?,
+	infuseGoldEnd: number?,
 	infuseColor: Color3?,
 	prepGrade: PrepGrade?, -- grade of the ingredient in hand / last finished prep
-	confirmLeave: boolean, -- asking whether to leave the camp and abandon the brew
 }
 
 -- Client -> server actions (all arguments re-validated on the server) ------
 
 export type BrewVerb =
 	"hello"
+	| "skipIntro"
 	| "selectRecipe"
 	| "pick"
 	| "closeCupboard"
@@ -319,9 +342,9 @@ export type BrewVerb =
 	| "closeWood"
 	| "back"
 	| "chop"
+	| "pluck"
 	| "stir"
 	| "crush"
-	| "leaveCamp"
-	| "stayCamp"
+	| "closeRecipeMenu"
 
 return nil
