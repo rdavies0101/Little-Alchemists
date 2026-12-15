@@ -37,13 +37,16 @@ return table.freeze({
 		-- Centre of the town plaza in the Studio town (plaza top is y 18.12; the
 		-- camps stand a hair above it so their floors don't flicker against it).
 		HubCenter = Vector3.new(0, 18.15, -20),
-		InnerRadius = 48,
+		InnerRadius = 64,
 		-- Claim a camp automatically when a player joins (the only claim path for now).
 		AutoClaimOnJoin = true,
 		-- Uniform scale applied to the arena shell (floor, walls, deck, stairs).
 		-- Stations keep their size and move out to the scaled mount points.
 		-- 1.6 gives roughly the hub plan's ~60 wide x ~65 deep camp.
-		ArenaScale = 1.6,
+		ArenaScale = 2.1333,
+		-- Camp stations (cauldron, racks, tables, bin) were authored for the old
+		-- 0.75 player; they grow with the 1.0 player by this factor.
+		StationScale = 1.3333,
 		-- Camp wedge footprint in the UNSCALED template's local space (studs),
 		-- used to tell when a player is inside their camp. Multiplied by ArenaScale
 		-- (Margin is not), so it matches the scaled floor.
@@ -58,7 +61,7 @@ return table.freeze({
 		-- Scale is relative to the template's cupboard.
 		Cupboard = table.freeze({
 			Mount = Vector3.new(0, 0, 26),
-			Scale = 1.5,
+			Scale = 2,
 			-- Template cupboard faces -x; this turns it to face the cauldron (-z).
 			RotationDegrees = -90,
 		}),
@@ -106,10 +109,10 @@ return table.freeze({
 		-- and ~91 to the back of its raised rear platform), so the plaza is 320
 		-- across: the central hub, a ~19 stud walk, the camps, a 16 stud outer ring.
 		Hub = table.freeze({
-			PlazaRadius = 160,
-			OuterWalkInnerRadius = 144,
-			LaneWidth = 14, -- radial walks between neighbouring camps
-			MainRoadWidth = 16,
+			PlazaRadius = 213.33,
+			OuterWalkInnerRadius = 192,
+			LaneWidth = 18.67, -- radial walks between neighbouring camps
+			MainRoadWidth = 21.33,
 		}),
 		-- The central hub tower (art/central-hub): 58 studs across with a sunken
 		-- pit 30 across and 3 deep, six stairs down into the pit facing the camp
@@ -123,9 +126,9 @@ return table.freeze({
 			-- asset must belong to the experience's owner. A model named
 			-- LA_CentralHub in ServerStorage.Assets wins over the asset id.
 			ModelAssetId = 0,
-			Radius = 29, -- outer edge of the foundation
+			Radius = 38.67, -- outer edge of the foundation
 			-- Ground under the pit is cut away inside this radius (pit wall is 15.45).
-			PitCutRadius = 15.6,
+			PitCutRadius = 20.8,
 			-- Turn the whole hub about its centre (degrees). At 0 the six stairs and
 			-- arches face the six camp entrances and the pillars face the lanes.
 			YawDegrees = 0,
@@ -134,9 +137,9 @@ return table.freeze({
 		-- round the hub (radius 38, in the lanes between camp entrances, at 30,
 		-- 150 and 270 degrees). Dispensers themselves are placed by Config.Dispensers.
 		DispenserPads = {
-			Vector3.new(19, 0, 32.909),
-			Vector3.new(19, 0, -32.909),
-			Vector3.new(-38, 0, 0),
+			Vector3.new(25.333, 0, 43.879),
+			Vector3.new(25.333, 0, -43.879),
+			Vector3.new(-50.667, 0, 0),
 		},
 		-- Show a faint outline and number for every camp slot, claimed or not.
 		ShowSlotOutlines = true,
@@ -159,7 +162,7 @@ return table.freeze({
 		-- claims slot 1 first.
 		StartDelaySeconds = 4,
 		WalkSpeed = 14,
-		ArriveDistance = 4.5, -- studs from a station that counts as there
+		ArriveDistance = 6, -- studs from a station that counts as there
 		MoveTimeoutSeconds = 6, -- per leg; longer counts as a stall (bot is nudged)
 		PauseSeconds = { 0.5, 1.2 }, -- think time at each station (random)
 		ChopSeconds = 7, -- time spent at the board (≈ 6 good chops)
@@ -175,7 +178,7 @@ return table.freeze({
 
 	Brewing = table.freeze({
 		-- How close (studs, horizontal) a character must be to a station marker.
-		InteractRange = 7,
+		InteractRange = 9.33,
 		-- Seconds between server simulation steps, and the largest step allowed.
 		TickInterval = 0.15,
 		MaxTickDelta = 0.35,
@@ -317,10 +320,10 @@ return table.freeze({
 			Enabled = true,
 			MaxCustomers = 15,
 			SpawnEverySeconds = { 1, 3 },
-			HubRadius = 168,
-			OuterRingRadius = 152,
+			HubRadius = 224,
+			OuterRingRadius = 202.67,
 			OuterRingCount = 12,
-			InnerRingRadius = 38,
+			InnerRingRadius = 50.67,
 			-- 90 is the upgrade station, 210 the wholesaler, 330 the delivery board.
 			InnerRingAngles = {},
 		}),
@@ -344,8 +347,8 @@ return table.freeze({
 		-- The station on the walk round the hub tower, between the camp entrances
 		-- at 60 and 120 degrees (radius 38, angle 90; dispensers are at radius 38 too).
 		Station = table.freeze({
-			Offset = Vector3.new(38, 0, 0),
-			InteractRange = 9, -- studs, horizontal; prompt and purchases
+			Offset = Vector3.new(50.667, 0, 0),
+			InteractRange = 12, -- studs, horizontal; prompt and purchases
 		}),
 		-- Purchase attempts per player (per second, burst).
 		BuyRate = 2,
@@ -402,7 +405,7 @@ return table.freeze({
 	-- Editable potion inventory posts live in Workspace.Dispensers.
 	Dispensers = table.freeze({
 		-- How close (studs, horizontal) a character must be to use one.
-		InteractRange = 8,
+		InteractRange = 10.67,
 		-- Taps per second allowed per player (take / put back).
 		ActionsPerSecond = 6,
 		ActionBurst = 6,
@@ -463,7 +466,7 @@ return table.freeze({
 		-- Points sit on a ring this fraction of the pocket's radius from its centre.
 		RingFraction = 0.55,
 		-- Studs (horizontal) a player may be from a point to gather it.
-		InteractRange = 8,
+		InteractRange = 10.67,
 		HoldSeconds = 0.8,
 		-- Most ingredients one player can gather per economy day.
 		MaxPerDay = 40,
@@ -512,8 +515,8 @@ return table.freeze({
 	-- economy day (saved), so the rarer stock stays rare.
 	Wholesaler = table.freeze({
 		AngleDegrees = 210,
-		Radius = 38,
-		InteractRange = 10,
+		Radius = 50.67,
+		InteractRange = 13.33,
 		-- Buy taps allowed per player (per second, burst).
 		Rate = 4,
 		Burst = 6,
@@ -553,11 +556,11 @@ return table.freeze({
 		-- spots in the hub are created instead (world positions, studs; move freely).
 		SpotTag = "CustomerSpot",
 		FallbackSpots = {
-			Vector3.new(38, 0, 0),
-			Vector3.new(-19, 0, -32.909),
-			Vector3.new(-19, 0, 32.909),
-			Vector3.new(0, 0, 152),
-			Vector3.new(0, 0, -152),
+			Vector3.new(50.667, 0, 0),
+			Vector3.new(-25.333, 0, -43.879),
+			Vector3.new(-25.333, 0, 43.879),
+			Vector3.new(0, 0, 202.67),
+			Vector3.new(0, 0, -202.67),
 		},
 		-- Spawning. One new customer every SpawnEverySeconds (random in range)
 		-- while fewer than MaxCustomers wait. A spot rests SpotCooldownSeconds after
@@ -569,7 +572,7 @@ return table.freeze({
 		-- Seconds a served or annoyed customer lingers (speech bubble) before leaving.
 		LeaveDelaySeconds = 2.5,
 		-- How close (studs, horizontal) a player must stand to sell.
-		InteractRange = 8,
+		InteractRange = 10.67,
 		-- Rate limit on sale attempts per player (per second, burst).
 		SellRate = 2,
 		SellBurst = 3,
@@ -687,10 +690,10 @@ return table.freeze({
 	Deliveries = table.freeze({
 		-- The board, offset from Camps.HubCenter (330 degrees, between camp
 		-- entrances, like the dispensers at 30/150/270).
-		BoardOffset = Vector3.new(-13.5, 0, 23.4),
-		BoardRange = 10, -- studs to use the board
-		HubRadius = 170, -- landmarks closer than this to the hub are not used
-		DeliverRange = 26, -- studs from a landmark's centre to hand in
+		BoardOffset = Vector3.new(-18, 0, 31.2),
+		BoardRange = 13.33, -- studs to use the board
+		HubRadius = 226.67, -- landmarks closer than this to the hub are not used
+		DeliverRange = 34.67, -- studs from a landmark's centre to hand in
 		OffersShown = 3, -- orders on the board per player
 		-- Who places orders (each order names a person and where they are).
 		People = {
@@ -712,7 +715,7 @@ return table.freeze({
 		-- Pay per dose: the potion's base price x quality, like a sale at the hub
 		-- but with no combo. On top:
 		ExtraStopBonus = 0.15, -- each further landmark in one trip: +15% at that stop
-		DistanceGoldPerStud = 0.03, -- straight line from the last stop (hub first)
+		DistanceGoldPerStud = 0.0225, -- straight line from the last stop (hub first)
 		CompletionBonus = 0.25, -- of the order's paid gold, when it is finished
 		MixedEffectBonus = 0.15, -- extra completion bonus per extra effect in it
 		IngredientChance = 0.5, -- on completing an order
@@ -736,9 +739,9 @@ return table.freeze({
 		LingerSeconds = 10, -- after being served, still there for thank-yous
 		-- Landmark choice is weighted towards players out on deliveries: each
 		-- such player within NearRadius adds NearWeight to that landmark.
-		NearRadius = 320,
+		NearRadius = 426.67,
 		NearWeight = 4,
-		ServeRange = 10,
+		ServeRange = 13.33,
 	}),
 
 	-- Movement buttons (bottom right, next to the interact button).

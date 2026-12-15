@@ -118,6 +118,16 @@ local function placeCupboard(model: Model, arenaScale: number)
 	cupboard:PivotTo(CFrame.new(target) * turn * CFrame.new(-origin.Position) * cupboard:GetPivot())
 end
 
+-- Scale a station model about the middle of its base, keeping it on the floor.
+local function scaleAboutBase(item: Model, factor: number)
+	local cf, size = item:GetBoundingBox()
+	local anchor = Vector3.new(cf.Position.X, cf.Position.Y - size.Y / 2, cf.Position.Z)
+	item:ScaleTo(item:GetScale() * factor)
+	local cf2, size2 = item:GetBoundingBox()
+	local anchor2 = Vector3.new(cf2.Position.X, cf2.Position.Y - size2.Y / 2, cf2.Position.Z)
+	item:PivotTo(item:GetPivot() + (anchor - anchor2))
+end
+
 -- An invisible exit marker at the entrance: the only way out of the camp.
 local function buildExit(model: Model, arenaScale: number): BasePart
 	local equipment = model:FindFirstChild("Equipment")
@@ -457,6 +467,14 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 	local sandMarker = buildSandPile(model, Config.Camps.SandOffset, Config.Camps.ArenaScale)
 	local exitMarker = buildExit(model, Config.Camps.ArenaScale)
 	local infuseMarker = buildInfuser(model, Config.Camps.InfuserOffset, Config.Camps.ArenaScale)
+	local stationScale = Config.Camps.StationScale
+	if equipment and stationScale and stationScale ~= 1 then
+		for _, item in equipment:GetChildren() do
+			if item:IsA("Model") and item.Name ~= "HerbCupboard" then
+				scaleAboutBase(item, stationScale)
+			end
+		end
+	end
 	local profile = if owner then DataService.get(owner) else nil
 	CampDressing.apply(model, CFrame.identity, CampDressing.tierFor(if profile then profile.stats.brewed else 0))
 	model:PivotTo(cframe)
