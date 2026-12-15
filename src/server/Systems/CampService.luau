@@ -127,6 +127,49 @@ local function placeCupboard(model: Model, arenaScale: number)
 	cupboard:PivotTo(CFrame.new(target) * turn * CFrame.new(-origin.Position) * cupboard:GetPivot())
 end
 
+-- An invisible tall cylinder round the cauldron, as wide as its (dressed) body,
+-- so players walk round it instead of stepping onto its stone ring or sinking
+-- into the mesh. Safe to call again after the dressing changes.
+local function fitCauldronBlocker(model: Model)
+	local equipment = model:FindFirstChild("Equipment")
+	local cauldron = equipment and equipment:FindFirstChild("Cauldron")
+	local origin = cauldron and cauldron:FindFirstChild("MountOrigin")
+	if not cauldron or not origin or not origin:IsA("BasePart") then
+		return
+	end
+	local visual = cauldron:FindFirstChild("GuildCauldronVisual")
+	local width = 6
+	if visual and visual:IsA("BasePart") then
+		width = math.max(visual.Size.X, visual.Size.Z)
+	else
+		local core = cauldron:FindFirstChild("CollisionCore")
+		if core and core:IsA("BasePart") then
+			width = math.max(core.Size.Y, core.Size.Z) * 1.4
+		end
+	end
+	local existing = cauldron:FindFirstChild("CauldronBlocker")
+	local blocker: Part
+	if existing and existing:IsA("Part") then
+		blocker = existing
+	else
+		blocker = Instance.new("Part")
+		blocker.Name = "CauldronBlocker"
+		blocker.Shape = Enum.PartType.Cylinder
+		blocker.Transparency = 1
+		blocker.Anchored = true
+		blocker.CanCollide = true
+		blocker.CanTouch = false
+		blocker.CanQuery = false
+		blocker.CastShadow = false
+		blocker.Parent = cauldron
+	end
+	local height = 8
+	blocker.Size = Vector3.new(height, width, width)
+	-- Cylinders lie along X: stand it upright with its base on the floor.
+	blocker.CFrame = CFrame.new(origin.Position + Vector3.new(0, height / 2, 0))
+		* CFrame.Angles(0, 0, math.pi / 2)
+end
+
 -- Scale a station model about the middle of its base, keeping it on the floor.
 local function scaleAboutBase(item: Model, factor: number)
 	local cf, size = item:GetBoundingBox()
@@ -512,6 +555,7 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 		CFrame.identity,
 		CampDressing.tierFor(if profile then profile.stats.brewed else 0)
 	)
+	fitCauldronBlocker(model)
 	model:PivotTo(cframe + Vector3.new(0, Config.Camps.GroundLift, 0))
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
@@ -639,6 +683,13 @@ local function onPlayerAdded(player: Player)
 		CampService.claim(player)
 	end
 	player.CharacterAdded:Connect(function(character: Model)
+		-- No climbing: the camp is flat, and stepping up onto stations looks wrong.
+		task.spawn(function()
+			local humanoid = character:WaitForChild("Humanoid", 10)
+			if humanoid and humanoid:IsA("Humanoid") then
+				humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+			end
+		end)
 		moveToCamp(player, character)
 	end)
 	local character = player.Character
@@ -662,6 +713,7 @@ function CampService.refreshLayout(player: Player): string?
 	end
 	local tier = player:GetAttribute("PreviewCamp") or CampDressing.tierFor(profile.stats.brewed)
 	if CampDressing.apply(camp.model, camp.cframe, tier) then
+		fitCauldronBlocker(camp.model)
 		return tier
 	end
 	return nil
