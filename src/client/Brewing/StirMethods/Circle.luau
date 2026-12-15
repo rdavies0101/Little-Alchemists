@@ -63,7 +63,7 @@ function Circle.start(ctx: Context): () -> ()
 		local r = camera.CFrame.RightVector
 		local right = Vector3.new(r.X, 0, r.Z)
 		right = if right.Magnitude > 1e-3 then right.Unit else Vector3.xAxis
-		return right, Vector3.yAxis:Cross(right)
+		return right, Vector3.new(0, 1, 0):Cross(right)
 	end
 
 	-- Guide ring drawn around the potion.

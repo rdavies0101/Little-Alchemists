@@ -738,7 +738,7 @@ local function tick()
 	for _, customer in customers do
 		if customer.state == "arriving" then
 			local from = customer.spot.approach
-			assert(from)
+			assert(from, "missing from")
 			local marker = customer.spot.marker
 			local at = marker.Position - Vector3.yAxis * marker.Size.Y / 2
 			local progress =

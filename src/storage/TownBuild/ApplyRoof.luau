@@ -73,11 +73,7 @@ return function(house, variant)
 	n.CanCollide = roof.CanCollide
 	n.CastShadow = roof.CastShadow
 	n.Parent = house
-	if roof.Name ~= "Roof" then
-		roof:Destroy()
-	else
-		roof:Destroy()
-	end
+	roof:Destroy()
 	house:SetAttribute("KitKey", key)
 	house:SetAttribute("RoofVariant", variant)
 	return true

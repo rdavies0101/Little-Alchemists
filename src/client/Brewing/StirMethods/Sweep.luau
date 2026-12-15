@@ -28,7 +28,7 @@ local function axes(camera: Camera): (Vector3, Vector3)
 	local r = camera.CFrame.RightVector
 	local horizontal = Vector3.new(r.X, 0, r.Z)
 	local right = if horizontal.Magnitude > 0.001 then horizontal.Unit else Vector3.xAxis
-	return right, Vector3.yAxis:Cross(right)
+	return right, Vector3.new(0, 1, 0):Cross(right)
 end
 
 local function spot(parent: Frame, name: string, size: number, color: Color3): Frame
