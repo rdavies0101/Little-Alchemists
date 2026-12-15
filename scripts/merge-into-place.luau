@@ -35,6 +35,25 @@ local function walk(root, path)
 	return node
 end
 
+-- Copies the repo's tree into an existing one: same-named scripts get the new
+-- Source, missing things are added, and anything only the place has is kept.
+local function syncInto(existingParent, sourceParent)
+	for _, child in sourceParent:GetChildren() do
+		local existing = existingParent:FindFirstChild(child.Name)
+		if existing and existing.ClassName == child.ClassName then
+			if child:IsA("LuaSourceContainer") then
+				existing.Source = child.Source
+			end
+			syncInto(existing, child)
+		else
+			if existing then
+				existing:Destroy()
+			end
+			child:Clone().Parent = existingParent
+		end
+	end
+end
+
 for _, entry in OWNED do
 	local service, path, name = entry[1], entry[2], entry[3]
 	local source = walk(code:GetService(service), path)
@@ -57,11 +76,21 @@ for _, entry in OWNED do
 		end
 		continue
 	end
+	if old and old.ClassName == source.ClassName then
+		-- Update in place: scripts get the repo's source, everything else already in
+		-- the place (models, meshes and folders added in Studio) is kept.
+		if source:IsA("LuaSourceContainer") then
+			old.Source = source.Source
+		end
+		syncInto(old, source)
+		print(`Updated {service}.{table.concat(path, ".")}{if #path > 0 then "." else ""}{name}`)
+		continue
+	end
 	if old then
 		old:Destroy()
 	end
 	source:Clone().Parent = parent
-	print(`Replaced {service}.{table.concat(path, ".")}{if #path > 0 then "." else ""}{name}`)
+	print(`Added {service}.{table.concat(path, ".")}{if #path > 0 then "." else ""}{name}`)
 end
 
 fs.writeFile(outPath, roblox.serializePlace(base))
