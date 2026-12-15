@@ -37,6 +37,9 @@ local dotsLabel: TextLabel
 local backButton: TextButton
 local nextButton: TextButton
 local index = 1
+-- A new player gets just the opening line, then the guided first order
+-- takes over; the "?" button replays the whole tour.
+local lastStep = #IntroSteps
 local isOpen = false
 local reportedDone = false
 
@@ -71,12 +74,15 @@ local function render()
 	titleLabel.Text = step.title
 	bodyLabel.Text = step.body
 	local dots = {}
-	for i = 1, #IntroSteps do
+	for i = 1, lastStep do
 		table.insert(dots, if i == index then "●" else "○")
 	end
 	dotsLabel.Text = table.concat(dots, " ")
 	backButton.Visible = index > 1
-	nextButton.Text = if index == #IntroSteps then "Got it!" else "Next"
+	nextButton.Text = if lastStep == 1
+		then "Let's brew!"
+		elseif index == lastStep then "Got it!"
+		else "Next"
 end
 
 local function close()
@@ -90,8 +96,9 @@ local function close()
 	end
 end
 
-local function open()
+local function open(onlyOpening: boolean?)
 	index = 1
+	lastStep = if onlyOpening then 1 else #IntroSteps
 	isOpen = true
 	render()
 	cardGui.Enabled = true
@@ -175,7 +182,7 @@ local function build()
 	nextButton.AnchorPoint = Vector2.new(1, 1)
 	nextButton.Position = UDim2.new(1, -10, 1, -8)
 	nextButton.Activated:Connect(function()
-		if index >= #IntroSteps then
+		if index >= lastStep then
 			close()
 		else
 			index += 1
@@ -203,7 +210,9 @@ local function build()
 	help.Size = UDim2.fromOffset(TOUCH_TARGET, TOUCH_TARGET)
 	help.Position = UDim2.fromOffset(8, 150)
 	help.TextSize = 26
-	help.Activated:Connect(open)
+	help.Activated:Connect(function()
+		open(false)
+	end)
 
 	ScreenScale.bind({ scale, helpScale })
 end
@@ -222,7 +231,7 @@ function IntroController.start()
 			reportedDone = true
 			helpGui.Enabled = true
 		else
-			open()
+			open(true)
 		end
 	end)
 end

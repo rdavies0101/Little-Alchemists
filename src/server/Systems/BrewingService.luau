@@ -726,6 +726,11 @@ end
 
 local DataService = require(script.Parent.DataService)
 local Looks = require(script.Parent.Parent.Lib.CustomerLooks)
+-- After the first order is served the guide points at the camp exit for a
+-- while: the market is just beyond it. Weak-keyed so leavers are forgotten.
+local MARKET_HINT_SECONDS = 90
+local marketUntil: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+
 local intro = Config.FirstOrder
 local function order(player: Player): number
 	local profile = DataService.get(player)
@@ -748,6 +753,7 @@ local function serveFirst(session: Session, who: Player, marker: BasePart)
 	end
 	local quality = p.firstOrder
 	p.firstOrder = -1
+	marketUntil[who] = os.clock() + MARKET_HINT_SECONDS
 	session.message = nil
 	local prompt = marker:FindFirstChildOfClass("ProximityPrompt")
 	if prompt then
@@ -848,6 +854,11 @@ end
 local function guidance(session: Session): (string?, Vector3?, string?)
 	local n = order(session.player)
 	if n < 0 then
+		local until_ = marketUntil[session.player]
+		if until_ and session.active and os.clock() < until_ then
+			return "market", session.camp.markers.exit.Position, "exit"
+		end
+		marketUntil[session.player] = nil
 		return nil, nil, nil
 	end
 	if n > 0 then

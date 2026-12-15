@@ -343,11 +343,11 @@ return table.freeze({
 		-- InnerRingRadius, kept clear of the dispensers at 30/150/270).
 		CustomerCrowd = table.freeze({
 			Enabled = true,
-			MaxCustomers = 15,
-			SpawnEverySeconds = { 1, 3 },
+			MaxCustomers = 30,
+			SpawnEverySeconds = { 1, 2 },
 			HubRadius = 224,
 			OuterRingRadius = 202.67,
-			OuterRingCount = 12,
+			OuterRingCount = 24,
 			InnerRingRadius = 50.67,
 			-- 90 is the upgrade station, 210 the wholesaler, 330 the delivery board.
 			InnerRingAngles = {},

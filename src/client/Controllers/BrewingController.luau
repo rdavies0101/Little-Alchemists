@@ -362,7 +362,7 @@ end
 -- The guided first order: one entry per stage. `step` counts from 1 of
 -- STEP_COUNT; `explain` says what is about to happen so the player is never
 -- surprised by the next screen. Stages missing here show only the arrow.
-local STEP_COUNT = 8
+local STEP_COUNT = 9
 local directions: { [string]: { step: number, title: string, explain: string } } = {
 	start = {
 		step = 1,
@@ -413,6 +413,11 @@ local directions: { [string]: { step: number, title: string, explain: string } }
 		step = 8,
 		title = "Serve your customer",
 		explain = "Hand it over to earn your first gold. Better potions pay more.",
+	},
+	market = {
+		step = 9,
+		title = "Run out to the market",
+		explain = "Leave through the camp entrance. The market behind your camp is full of customers.",
 	},
 }
 local function guideUI(parent: PlayerGui)
