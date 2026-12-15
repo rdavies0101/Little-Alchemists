@@ -7,6 +7,20 @@ export type PotionItem = { recipeId: string, quality: number }
 
 -- Saved player data (DataService). JSON-safe only: strings, numbers, arrays
 -- and string-keyed tables. Bump version and add a migration when it changes.
+-- One sub-district's saved request state (see RequestRules.Saved).
+export type SavedRequest = {
+	request: {
+		effect: string,
+		count: number,
+		minQuality: number,
+		seed: number,
+		message: number,
+		gold: number,
+		xp: number,
+	}?,
+	readyAt: number, -- os.time() when the next request may be made
+}
+
 export type PlayerProfile = {
 	learnedRecipes: { [string]: boolean },
 	version: number,
@@ -33,6 +47,8 @@ export type PlayerProfile = {
 	upgrades: { [string]: number },
 	-- True once the player has finished or skipped the intro tour.
 	introDone: boolean,
+	-- District delivery requests by sub-district slug (shared/Delivery/RequestRules).
+	requests: { [string]: SavedRequest },
 }
 
 -- Upgrades (Config.Upgrades, shared/Upgrades/UpgradeRules) -----------------

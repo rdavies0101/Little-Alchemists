@@ -1,0 +1,448 @@
+--!strict
+-- District delivery requests. Every player has one request per sub-district of
+-- the town (a customer wanting a few doses of one potion effect). Requests are
+-- saved with the profile, so they survive logging out. The notice board opens
+-- the town map; the client shows the request when its district name is tapped.
+-- Walking to a delivery spot in that district and using "Deliver" hands in the
+-- potions: the server checks the potion, its quality, the player's distance and
+-- pays the gold and XP. The next request appears after a short wait.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
+local Config = require(ReplicatedStorage.Shared.Config)
+local Effects = require(ReplicatedStorage.Shared.Brewing.Effects)
+local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
+local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
+local RequestRules = require(ReplicatedStorage.Shared.Delivery.RequestRules)
+local Types = require(ReplicatedStorage.Shared.Types)
+
+local DataService = require(script.Parent.DataService)
+local Network = require(script.Parent.Network)
+local PotionService = require(script.Parent.PotionService)
+local UpgradeService = require(script.Parent.UpgradeService)
+local CustomerLooks = require(script.Parent.Parent.Lib.CustomerLooks)
+local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
+
+local CFG = Config.Requests
+local SELL = Config.Selling
+
+type District = {
+	id: string,
+	name: string,
+	area: string,
+	centre: Vector3,
+	u: number,
+	v: number,
+	spots: { BasePart },
+}
+
+type RequestView = {
+	effect: string,
+	potionName: string,
+	color: Color3,
+	count: number,
+	wish: string, -- "Any quality" / "★★☆ or better"
+	message: string,
+	seed: number,
+	gold: number,
+	xp: number,
+}
+
+export type DistrictView = {
+	id: string,
+	name: string,
+	u: number,
+	v: number,
+	request: RequestView?,
+	tracked: boolean,
+	nextIn: number, -- seconds until the next request (0 when there is one)
+}
+
+export type RequestsView = { districts: { DistrictView }, mapImage: string, open: boolean }
+
+local RequestService = {}
+
+local districts: { District } = {}
+local districtsById: { [string]: District } = {}
+local recipeEffect: { [string]: string } = {}
+local tracked: { [Player]: string? } = {}
+local rng = Random.new()
+local stateRemote: RemoteEvent
+
+-- Look up ---------------------------------------------------------------------------
+
+-- Owned recipes of an effect: the cheapest one sets the price and bottle colour.
+local function effectInfo(owned: { [string]: boolean }, effect: string): (number?, Color3?)
+	local bestPrice: number? = nil
+	local colour: Color3? = nil
+	for _, recipe in Recipes.list do
+		if recipe.effect == effect and owned[recipe.id] then
+			local price = SELL.BasePrice[recipe.id]
+			if price and (not bestPrice or price < bestPrice) then
+				bestPrice = price
+				colour = BrewRules.finishedColor(recipe)
+			end
+		end
+	end
+	return bestPrice, colour
+end
+
+local function ownedEffects(profile: Types.PlayerProfile): { { effect: string, basePrice: number } }
+	local owned = Recipes.ownership(profile.learnedRecipes)
+	local seen: { [string]: number } = {}
+	for _, recipe in Recipes.list do
+		local price = SELL.BasePrice[recipe.id]
+		if owned[recipe.id] and price then
+			local known = seen[recipe.effect]
+			if not known or price < known then
+				seen[recipe.effect] = price
+			end
+		end
+	end
+	local list = {}
+	for effect, price in seen do
+		table.insert(list, { effect = effect, basePrice = price })
+	end
+	table.sort(list, function(a, b)
+		return a.effect < b.effect
+	end)
+	return list
+end
+
+-- State -------------------------------------------------------------------------------
+
+local function savedOf(profile: Types.PlayerProfile, id: string): Types.SavedRequest
+	local saved = profile.requests[id]
+	if not saved then
+		saved = { request = nil, readyAt = 0 }
+		profile.requests[id] = saved
+	end
+	return saved
+end
+
+local function makeRequest(profile: Types.PlayerProfile): RequestRules.Request?
+	return RequestRules.make(
+		ownedEffects(profile),
+		CFG.Portraits,
+		#CFG.Messages,
+		CFG.Doses,
+		CFG.QualityOptions,
+		CFG.GoldMultiplier,
+		CFG.XpPerDose,
+		{
+			rng:NextNumber(),
+			rng:NextNumber(),
+			rng:NextNumber(),
+			rng:NextNumber(),
+			rng:NextNumber(),
+		}
+	)
+end
+
+-- Make a request for every district that has none and whose wait is over.
+-- Returns true when anything changed.
+local function fill(profile: Types.PlayerProfile): boolean
+	local changed = false
+	local now = os.time()
+	for _, district in districts do
+		local saved = savedOf(profile, district.id)
+		if not saved.request and now >= saved.readyAt then
+			local made = makeRequest(profile)
+			if made then
+				saved.request = made
+				changed = true
+			end
+		end
+	end
+	return changed
+end
+
+local function viewOf(profile: Types.PlayerProfile, request: RequestRules.Request?): RequestView?
+	if not request then
+		return nil
+	end
+	local owned = Recipes.ownership(profile.learnedRecipes)
+	local _, colour = effectInfo(owned, request.effect)
+	return {
+		effect = request.effect,
+		potionName = Effects.name(request.effect),
+		color = colour or Color3.fromRGB(190, 120, 220),
+		count = request.count,
+		wish = QualityStars.wish(request.minQuality),
+		message = CFG.Messages[request.message] or CFG.Messages[1],
+		seed = request.seed,
+		gold = request.gold,
+		xp = request.xp,
+	}
+end
+
+local function send(player: Player, open: boolean?)
+	if player.Parent ~= Players then
+		return
+	end
+	local profile = DataService.get(player)
+	if not profile then
+		return
+	end
+	local now = os.time()
+	local views: { DistrictView } = {}
+	for _, district in districts do
+		local saved = profile.requests[district.id]
+		table.insert(views, {
+			id = district.id,
+			name = district.name,
+			u = district.u,
+			v = district.v,
+			request = if saved then viewOf(profile, saved.request) else nil,
+			tracked = tracked[player] == district.id,
+			nextIn = if saved and not saved.request then math.max(0, saved.readyAt - now) else 0,
+		})
+	end
+	local view: RequestsView = {
+		districts = views,
+		mapImage = CFG.MapImage,
+		open = open == true,
+	}
+	stateRemote:FireClient(player, "state", view)
+end
+
+local function toast(player: Player, text: string)
+	stateRemote:FireClient(player, "toast", text)
+end
+
+-- Hand-in ---------------------------------------------------------------------------
+
+local function nearDistrict(player: Player, district: District): boolean
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return false
+	end
+	for _, spot in district.spots do
+		if spot.Parent and (spot.Position - root.Position).Magnitude <= CFG.DeliverRange then
+			return true
+		end
+	end
+	return false
+end
+
+local function deliver(player: Player, district: District)
+	if not RateLimiter.allow(player, "requestDeliver", 2, 3) then
+		return
+	end
+	local profile = DataService.get(player)
+	if not profile or not nearDistrict(player, district) then
+		return
+	end
+	local saved = profile.requests[district.id]
+	local request = if saved then saved.request else nil
+	if not saved or not request then
+		toast(player, `Nobody in {district.name} is waiting for a potion right now`)
+		return
+	end
+	-- The weakest doses that qualify go first, so the best ones stay in the satchel.
+	local matches: { { index: number, quality: number } } = {}
+	for index, item in PotionService.satchel(player) do
+		if recipeEffect[item.recipeId] == request.effect and item.quality >= request.minQuality then
+			table.insert(matches, { index = index, quality = item.quality })
+		end
+	end
+	if #matches < request.count then
+		toast(
+			player,
+			`{district.name} wants {request.count} {Effects.name(request.effect)} ({QualityStars.wish(
+				request.minQuality
+			)}): you carry {#matches}`
+		)
+		return
+	end
+	table.sort(matches, function(a, b)
+		return a.quality < b.quality
+	end)
+	local chosen: { number } = {}
+	for i = 1, request.count do
+		table.insert(chosen, matches[i].index)
+	end
+	table.sort(chosen, function(a, b)
+		return a > b -- take from the back so earlier indexes stay valid
+	end)
+	for _, index in chosen do
+		PotionService.takeSatchelAt(player, index)
+	end
+	DataService.addCoins(player, request.gold)
+	UpgradeService.award(player, request.xp)
+	saved.request = nil
+	saved.readyAt = os.time() + CFG.RefillSeconds
+	if tracked[player] == district.id then
+		tracked[player] = nil
+	end
+	toast(player, `{district.name}: +{request.gold} coins, +{request.xp} XP`)
+	send(player)
+end
+
+-- Actions ---------------------------------------------------------------------------
+
+local function onAction(player: Player, verb: unknown, arg: unknown)
+	if typeof(verb) ~= "string" or not RateLimiter.allow(player, "requestAction", 4, 8) then
+		return
+	end
+	if verb == "hello" then
+		send(player)
+	elseif verb == "track" then
+		local profile = DataService.get(player)
+		if typeof(arg) ~= "string" or not profile then
+			return
+		end
+		local saved = profile.requests[arg]
+		if districtsById[arg] and saved and saved.request then
+			tracked[player] = arg
+			send(player)
+		end
+	elseif verb == "untrack" then
+		tracked[player] = nil
+		send(player)
+	end
+end
+
+-- Called by the notice board: show this player the map.
+function RequestService.open(player: Player)
+	local profile = DataService.get(player)
+	if profile then
+		fill(profile)
+	end
+	send(player, true)
+end
+
+function RequestService.enabled(): boolean
+	return CFG.Enabled
+end
+
+-- Lifecycle -------------------------------------------------------------------------
+
+local function slugOf(name: string): string
+	return RequestRules.slug(name)
+end
+
+local function collectDistricts()
+	local groups: { [string]: { BasePart } } = {}
+	local names: { [string]: string } = {}
+	local areas: { [string]: string } = {}
+	for _, instance in CollectionService:GetTagged(SELL.SpotTag) do
+		if instance:IsA("BasePart") then
+			local name = instance:GetAttribute("SubDistrict")
+			if typeof(name) == "string" and name ~= "" then
+				local id = slugOf(name)
+				groups[id] = groups[id] or {}
+				table.insert(groups[id], instance)
+				names[id] = name
+				local area = instance:GetAttribute("District")
+				areas[id] = if typeof(area) == "string" then area else ""
+			end
+		end
+	end
+	for id, spots in groups do
+		local sum = Vector3.zero
+		for _, spot in spots do
+			sum += spot.Position
+		end
+		local centre = sum / #spots
+		local district: District = {
+			id = id,
+			name = names[id],
+			area = areas[id],
+			centre = centre,
+			u = (centre.X - CFG.MapCentre.X) / CFG.MapSize + 0.5,
+			v = (centre.Z - CFG.MapCentre.Y) / CFG.MapSize + 0.5,
+			spots = spots,
+		}
+		table.insert(districts, district)
+		districtsById[id] = district
+	end
+	table.sort(districts, function(a, b)
+		return a.id < b.id
+	end)
+end
+
+-- Customer faces for the request cards: a shared pool of display models.
+local function buildPortraits()
+	CustomerLooks.refresh()
+	local old = ReplicatedStorage:FindFirstChild("RequestPortraits")
+	if old then
+		old:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "RequestPortraits"
+	for i = 1, CFG.Portraits do
+		local holder = Instance.new("Model")
+		holder.Name = tostring(i)
+		local height = CustomerLooks.mount(holder, CFrame.new(), i * 7919 + 13, 5)
+		if height then
+			holder.Parent = folder
+		else
+			holder:Destroy()
+		end
+	end
+	folder.Parent = ReplicatedStorage
+end
+
+function RequestService.init()
+	stateRemote = Network.get("RequestState")
+	Network.get("RequestAction").OnServerEvent:Connect(onAction)
+	for _, recipe in Recipes.list do
+		recipeEffect[recipe.id] = recipe.effect
+	end
+	Players.PlayerRemoving:Connect(function(player: Player)
+		tracked[player] = nil
+	end)
+end
+
+function RequestService.start()
+	if not CFG.Enabled then
+		return
+	end
+	-- Wait for the map to tag its spots (as the other delivery systems do).
+	local waited = 0
+	while #districts == 0 and waited < 30 do
+		task.wait(2.5)
+		waited += 2.5
+		collectDistricts()
+	end
+	if #districts == 0 then
+		warn("[Requests] no sub-district delivery spots found (CustomerSpot with SubDistrict)")
+		return
+	end
+	task.spawn(buildPortraits)
+	for _, district in districts do
+		for _, spot in district.spots do
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.Name = "DeliverRequest"
+			prompt.ObjectText = district.name
+			prompt.ActionText = "Deliver request"
+			prompt.MaxActivationDistance = 12
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = spot
+			prompt.Triggered:Connect(function(who: Player)
+				deliver(who, district)
+			end)
+		end
+	end
+	DataService.onLoaded(function(player: Player, profile: Types.PlayerProfile)
+		fill(profile)
+		send(player)
+	end)
+	-- New requests when a wait ends.
+	while true do
+		task.wait(5)
+		for _, player in Players:GetPlayers() do
+			local profile = DataService.get(player)
+			if profile and fill(profile) then
+				send(player)
+			end
+		end
+	end
+end
+
+return RequestService

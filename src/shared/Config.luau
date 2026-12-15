@@ -871,6 +871,33 @@ return table.freeze({
 		MaxIngredientRewardsPerDay = 3,
 	}),
 
+	-- District delivery requests: every player has one request per sub-district,
+	-- saved with the profile. The notice board opens the town map; tapping a
+	-- district name opens its request.
+	Requests = table.freeze({
+		Enabled = true,
+		Portraits = 24, -- customer looks shared by every player's requests
+		Doses = { 1, 3 },
+		QualityOptions = { 0, 0, 40, 60 }, -- minimum quality, picked at random
+		GoldMultiplier = 1.6, -- on the potion's base price per dose
+		XpPerDose = 12,
+		RefillSeconds = 90, -- after a request is done, until the next one
+		DeliverRange = 34.67, -- studs from a delivery spot in that district
+		Messages = {
+			"Could you brew this for me? I would be so grateful!",
+			"I have been waiting all week for one of these.",
+			"The whole street has been asking for this potion.",
+			"Please, only the best will do for my little shop.",
+			"A friend told me you were the alchemist to ask.",
+			"Can you spare a few doses? I will pay well.",
+		},
+		-- Town map shown on the notice board: the image covers MapSize studs
+		-- centred on MapCentre (x, z).
+		MapImage = "rbxassetid://90892625984432",
+		MapCentre = Vector2.new(0, -20),
+		MapSize = 2830,
+	}),
+
 	-- VIPs: appear at a landmark in the outer town for a few minutes, wanting
 	-- one high-quality potion. Everyone hears about it; the first to serve them
 	-- wins the big reward, anyone else who makes it in time gets a thank-you.

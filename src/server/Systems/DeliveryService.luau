@@ -35,6 +35,7 @@ local DayCycleService = require(script.Parent.DayCycleService)
 local InventoryService = require(script.Parent.InventoryService)
 local Network = require(script.Parent.Network)
 local PotionService = require(script.Parent.PotionService)
+local RequestService = require(script.Parent.RequestService)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
 type Order = DeliveryTypes.Order
@@ -295,6 +296,11 @@ local function openBoard(player: Player, boardId: string)
 		return
 	end
 	stateOf(player).openBoard = boardId
+	if RequestService.enabled() then
+		-- District requests replace the landmark order boards: open the town map.
+		RequestService.open(player)
+		return
+	end
 	send(player, true)
 end
 
@@ -812,7 +818,9 @@ function DeliveryService.start()
 	if #landmarks == 0 then
 		warn("[Deliveries] no landmarks found (CustomerSpot markers outside the hub)")
 	end
-	for _, landmark in landmarks do
+	-- With district requests on, the map and its spot prompts replace these.
+	local promptLandmarks: { Landmark } = if RequestService.enabled() then {} else landmarks
+	for _, landmark in promptLandmarks do
 		local prompt = Instance.new("ProximityPrompt")
 		prompt.Name = "Deliver"
 		prompt.ObjectText = landmark.name
