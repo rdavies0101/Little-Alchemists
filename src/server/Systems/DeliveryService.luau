@@ -434,6 +434,9 @@ local function handIn(player: Player, landmark: Landmark)
 		return
 	end
 	if not within(player, landmark.position, CFG.DeliverRange) then
+		-- The prompt can show from a different height than the server allows
+		-- (stairs, upper streets): say so rather than doing nothing.
+		toast(player, `Step closer to hand in at {landmark.name}`)
 		return
 	end
 	local state = stateOf(player)
