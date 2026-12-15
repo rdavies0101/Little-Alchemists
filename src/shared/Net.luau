@@ -22,6 +22,7 @@ export type RemoteName =
 	| "ResetProfile"
 	| "RequestState"
 	| "RequestAction"
+	| "MasterUnlock"
 
 local Net = {}
 
@@ -46,6 +47,7 @@ local names: { RemoteName } = {
 	"ResetProfile",
 	"RequestState",
 	"RequestAction",
+	"MasterUnlock",
 }
 Net.NAMES = table.freeze(names)
 

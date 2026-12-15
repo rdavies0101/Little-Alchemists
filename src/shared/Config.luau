@@ -320,6 +320,15 @@ return table.freeze({
 		ResetButton = table.freeze({
 			Enabled = true,
 		}),
+		-- Master unlock button for testing every recipe: learns all recipes
+		-- (every tier) and adds Gold. Shown and honoured only in Studio, for the
+		-- place owner, or for Config.Debug.AllowedUserIds; the server re-checks.
+		-- The unlock is saved with the profile (use Reset to undo it).
+		-- TURN OFF before any real release.
+		MasterUnlock = table.freeze({
+			Enabled = true,
+			Gold = 5000,
+		}),
 		-- Free dispenser stock: when a player's data loads, each potion's stock
 		-- (what they see in its dispenser) is topped up to one dose per entry in
 		-- Qualities, at those qualities. Only tops up, never removes. NOTE: the
