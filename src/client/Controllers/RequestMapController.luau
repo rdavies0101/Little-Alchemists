@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ContentProvider = game:GetService("ContentProvider")
 local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -26,6 +27,7 @@ local gui
 local overlay
 local mapFrame
 local toastLabel
+local statusLabel
 local buttons = {}
 local view = nil
 local toastToken = 0
@@ -125,12 +127,55 @@ local function build()
 	overlay.Visible = false
 	overlay.Parent = gui
 
+	-- Tap outside the map to leave, whatever has or hasn't loaded.
+	local backdrop = Instance.new("TextButton")
+	backdrop.Name = "Backdrop"
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.BackgroundTransparency = 1
+	backdrop.Text = ""
+	backdrop.AutoButtonColor = false
+	backdrop.ZIndex = 1
+	backdrop.Parent = overlay
+	backdrop.Activated:Connect(closeMap)
+
+	-- A plain text Close that never depends on a picture loading.
+	local plain = Instance.new("TextButton")
+	plain.Name = "CloseText"
+	plain.AnchorPoint = Vector2.new(1, 0)
+	plain.Position = UDim2.new(1, -16, 0, 16)
+	plain.Size = UDim2.fromOffset(120, 44)
+	plain.BackgroundColor3 = Color3.fromRGB(60, 43, 58)
+	plain.Font = Enum.Font.FredokaOne
+	plain.TextSize = 22
+	plain.TextColor3 = Color3.fromRGB(255, 239, 207)
+	plain.Text = "Close"
+	plain.ZIndex = 50
+	local plainCorner = Instance.new("UICorner")
+	plainCorner.CornerRadius = UDim.new(0, 10)
+	plainCorner.Parent = plain
+	plain.Parent = overlay
+	plain.Activated:Connect(closeMap)
+
+	statusLabel = Instance.new("TextLabel")
+	statusLabel.Name = "Status"
+	statusLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	statusLabel.Position = UDim2.fromScale(0.5, 0.5)
+	statusLabel.Size = UDim2.fromOffset(420, 40)
+	statusLabel.BackgroundTransparency = 1
+	statusLabel.Font = Enum.Font.FredokaOne
+	statusLabel.TextSize = 24
+	statusLabel.TextColor3 = Color3.fromRGB(255, 239, 207)
+	statusLabel.Text = "Loading the town map..."
+	statusLabel.ZIndex = 4
+	statusLabel.Parent = overlay
+
 	local frame = Instance.new("Frame")
 	frame.Name = "MapFrame"
 	frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	frame.Position = UDim2.fromScale(0.5, 0.5)
 	frame.Size = UDim2.fromScale(0.92, 0.92)
 	frame.BackgroundTransparency = 1
+	frame.Active = true -- taps on the map must not fall through to the backdrop
 	frame.Parent = overlay
 	local ratio = Instance.new("UIAspectRatioConstraint")
 	ratio.AspectRatio = 1
@@ -140,7 +185,10 @@ local function build()
 	mapFrame = Instance.new("ImageLabel")
 	mapFrame.Name = "Map"
 	mapFrame.Size = UDim2.fromScale(1, 1)
-	mapFrame.BackgroundTransparency = 1
+	mapFrame.BackgroundColor3 = Color3.fromRGB(92, 66, 50)
+	mapFrame.BackgroundTransparency = 0
+	mapFrame.ZIndex = 3
+	mapFrame.Active = true
 	mapFrame.Image = Layout.Background
 	mapFrame.ScaleType = Enum.ScaleType.Fit
 	mapFrame.Parent = frame
@@ -152,7 +200,7 @@ local function build()
 	close.Size = UDim2.fromScale(0.075, 0.075)
 	close.BackgroundTransparency = 1
 	close.Image = Assets.Button_Close
-	close.ZIndex = 10
+	close.ZIndex = 60
 	close.Parent = mapFrame
 	close.Activated:Connect(closeMap)
 
@@ -185,6 +233,19 @@ local function addButton(id, entry)
 	plate.ScaleType = Enum.ScaleType.Stretch
 	plate.ZIndex = 6
 	plate.Parent = mapFrame
+	-- Shown only if the pictures do not load: the district's name as text.
+	local fallback = Instance.new("TextLabel")
+	fallback.Name = "Fallback"
+	fallback.Size = UDim2.fromScale(1, 1)
+	fallback.BackgroundColor3 = Color3.fromRGB(60, 43, 58)
+	fallback.BackgroundTransparency = 0.1
+	fallback.Font = Enum.Font.FredokaOne
+	fallback.TextScaled = true
+	fallback.TextColor3 = Color3.fromRGB(255, 239, 207)
+	fallback.Text = string.gsub(id, "_", " ")
+	fallback.Visible = false
+	fallback.ZIndex = 7
+	fallback.Parent = plate
 	local marker = Instance.new("ImageLabel")
 	marker.Name = "Marker"
 	marker.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -197,7 +258,7 @@ local function addButton(id, entry)
 	plate.Activated:Connect(function()
 		openRequest(id)
 	end)
-	buttons[id] = { plate = plate, marker = marker }
+	buttons[id] = { plate = plate, marker = marker, fallback = fallback }
 end
 
 local function render()
@@ -212,6 +273,9 @@ local function render()
 			then Assets.Delivery_Alert_Marker
 			else Assets.Delivery_Marker
 		entry.plate.ImageTransparency = if has then 0 else 0.35
+		if d then
+			entry.fallback.Text = d.name
+		end
 	end
 	-- Keep an open request card in step with the server (done, or tracked).
 	local open = overlay:FindFirstChild("DeliveryRequestOverlay")
@@ -223,9 +287,16 @@ end
 local function onState(kind, payload)
 	if kind == "state" then
 		view = payload
-		render()
+		-- Show the board first, so a problem drawing it never leaves the screen
+		-- dark with nothing to tap: Close always works.
 		if payload.open then
 			overlay.Visible = true
+		end
+		local ok, err = pcall(render)
+		if not ok then
+			warn("[RequestMap] could not draw the board: " .. tostring(err))
+			statusLabel.Text = "The board could not be drawn. Tap Close and try again."
+			statusLabel.Visible = true
 		end
 	elseif kind == "toast" and typeof(payload) == "string" then
 		toast(payload)
@@ -240,6 +311,20 @@ function RequestMapController.start()
 	for id, entry in Layout.Districts do
 		addButton(id, entry)
 	end
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync({ mapFrame })
+		end)
+		if mapFrame.IsLoaded then
+			statusLabel.Visible = false
+		else
+			warn("[RequestMap] the notice board picture did not load: " .. Layout.Background)
+			statusLabel.Text = "The map picture did not load. Names are shown instead."
+			for _, entry in buttons do
+				entry.fallback.Visible = true
+			end
+		end
+	end)
 	action = Net.waitFor("RequestAction")
 	Net.waitFor("RequestState").OnClientEvent:Connect(onState)
 	action:FireServer("hello")
