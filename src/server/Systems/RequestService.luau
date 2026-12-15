@@ -57,6 +57,8 @@ type RequestView = {
 	ingredientName: string?,
 	ingredientColor: Color3?,
 	ingredientCount: number,
+	recipeName: string?,
+	rerollCost: number,
 }
 
 export type DistrictView = {
@@ -126,7 +128,7 @@ end
 local function savedOf(profile: Types.PlayerProfile, id: string): Types.SavedRequest
 	local saved = profile.requests[id]
 	if not saved then
-		saved = { request = nil, readyAt = 0 }
+		saved = { request = nil, readyAt = 0, rerolls = 0 }
 		profile.requests[id] = saved
 	end
 	return saved
@@ -262,8 +264,31 @@ local function customersFor(district: District): { RequestRules.Customer }
 	return out
 end
 
+-- A recipe the player could buy next (tier I of any effect, or the tier after
+-- one they own), no higher than the customer's tier. Nil if none.
+local function giftRecipe(profile: Types.PlayerProfile, tier: number): string?
+	local chance = CFG.RecipeChance[tier] or 0
+	if chance <= 0 or rng:NextNumber() >= chance then
+		return nil
+	end
+	local owned = Recipes.ownership(profile.learnedRecipes)
+	local options: { string } = {}
+	for _, recipe in Recipes.list do
+		if not owned[recipe.id] and recipe.tier <= tier then
+			local need = Recipes.previous[recipe.id]
+			if not need or owned[need] then
+				table.insert(options, recipe.id)
+			end
+		end
+	end
+	if #options == 0 then
+		return nil
+	end
+	return options[rng:NextInteger(1, #options)]
+end
+
 local function makeRequest(profile: Types.PlayerProfile, district: District): RequestRules.Request?
-	return RequestRules.make(
+	local made = RequestRules.make(
 		ownedOptions(profile),
 		CFG.Portraits,
 		customersFor(district),
@@ -289,6 +314,10 @@ local function makeRequest(profile: Types.PlayerProfile, district: District): Re
 		CFG.TierGold,
 		CFG.PortraitSplit
 	)
+	if made then
+		made.recipe = giftRecipe(profile, made.tier)
+	end
+	return made
 end
 
 -- Make a request for every district that has none and whose wait is over.
@@ -331,7 +360,16 @@ local function ensurePortrait(request: RequestRules.Request)
 	end
 end
 
-local function viewOf(profile: Types.PlayerProfile, request: RequestRules.Request?): RequestView?
+local function rerollCost(request: RequestRules.Request, rerolls: number): number
+	local base = CFG.Reroll.Cost[request.tier] or CFG.Reroll.Cost[1]
+	return math.floor(base * (1 + CFG.Reroll.Escalation * rerolls) + 0.5)
+end
+
+local function viewOf(
+	profile: Types.PlayerProfile,
+	request: RequestRules.Request?,
+	rerolls: number
+): RequestView?
 	if not request then
 		return nil
 	end
@@ -356,6 +394,10 @@ local function viewOf(profile: Types.PlayerProfile, request: RequestRules.Reques
 		ingredientName = if ingredient then ingredient.name else nil,
 		ingredientColor = if ingredient then ingredient.color else nil,
 		ingredientCount = if ingredient then request.ingredientCount else 0,
+		recipeName = if request.recipe and Recipes.byId[request.recipe]
+			then Recipes.byId[request.recipe].name
+			else nil,
+		rerollCost = rerollCost(request, rerolls),
 	}
 end
 
@@ -376,7 +418,7 @@ local function send(player: Player, open: boolean?)
 			name = district.name,
 			x = district.centre.X,
 			z = district.centre.Z,
-			request = if saved then viewOf(profile, saved.request) else nil,
+			request = if saved then viewOf(profile, saved.request, saved.rerolls or 0) else nil,
 			tracked = tracked[player] == district.id,
 			nextIn = if saved and not saved.request then math.max(0, saved.readyAt - now) else 0,
 		})
@@ -467,7 +509,24 @@ local function deliver(player: Player, district: District)
 			extra = `, cupboard full ({ingredient.name} lost)`
 		end
 	end
+	if request.recipe and Recipes.byId[request.recipe] then
+		local recipe = Recipes.byId[request.recipe]
+		if
+			profile.learnedRecipes[recipe.id]
+			or Recipes.ownership(profile.learnedRecipes)[recipe.id]
+		then
+			local refund =
+				math.floor((Recipes.prices[recipe.id] or 0) * CFG.RecipeRefundShare + 0.5)
+			if refund > 0 and DataService.addCoins(player, refund) then
+				extra ..= `, +{refund} coins (you already knew {recipe.name})`
+			end
+		else
+			profile.learnedRecipes[recipe.id] = true
+			extra ..= `, learned {recipe.name}!`
+		end
+	end
 	saved.request = nil
+	saved.rerolls = 0
 	saved.readyAt = os.time() + CFG.RefillSeconds
 	if tracked[player] == district.id then
 		tracked[player] = nil
@@ -494,6 +553,28 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 			tracked[player] = arg
 			send(player)
 		end
+	elseif verb == "reroll" then
+		local profile = DataService.get(player)
+		if typeof(arg) ~= "string" or not profile or not districtsById[arg] then
+			return
+		end
+		local saved = profile.requests[arg]
+		local request = if saved then saved.request else nil
+		if not saved or not request then
+			return
+		end
+		local cost = rerollCost(request, saved.rerolls or 0)
+		if not DataService.addCoins(player, -cost) then
+			toast(player, `A reroll costs {cost} coins`)
+			return
+		end
+		saved.request = makeRequest(profile, districtsById[arg])
+		saved.rerolls = (saved.rerolls or 0) + 1
+		if tracked[player] == arg then
+			tracked[player] = nil
+		end
+		toast(player, `New customer in {districtsById[arg].name} (-{cost} coins)`)
+		send(player)
 	elseif verb == "untrack" then
 		tracked[player] = nil
 		send(player)

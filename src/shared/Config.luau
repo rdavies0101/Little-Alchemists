@@ -915,6 +915,14 @@ return table.freeze({
 			Mage = 3,
 		},
 		CustomersPerDistrict = 18, -- nearest residents of the district's colour
+		-- Reroll: pay gold to swap a request for a new customer (a gold sink). The
+		-- cost is by the current request's tier and rises with each reroll in that
+		-- district until a request is handed in.
+		Reroll = table.freeze({ Cost = { 20, 60, 160 }, Escalation = 0.5 }),
+		-- Chance, by customer tier, that a request also teaches a recipe the player
+		-- could buy next (never above the customer's own tier).
+		RecipeChance = { 0, 0.15, 0.3 },
+		RecipeRefundShare = 0.5, -- if already learned at hand-in: this share of its price in gold
 		RefillSeconds = 90, -- after a request is done, until the next one
 		DeliverRange = 34.67, -- studs from a delivery spot in that district
 		Messages = {

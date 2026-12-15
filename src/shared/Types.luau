@@ -23,7 +23,9 @@ export type SavedRequest = {
 		xp: number,
 		ingredient: string?,
 		ingredientCount: number,
+		recipe: string?,
 	}?,
+	rerolls: number?,
 	readyAt: number, -- os.time() when the next request may be made
 }
 

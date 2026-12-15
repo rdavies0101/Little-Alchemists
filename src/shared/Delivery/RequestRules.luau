@@ -23,11 +23,12 @@ export type Request = {
 	xp: number,
 	ingredient: string?, -- ingredient id given on completion
 	ingredientCount: number,
+	recipe: string?, -- recipe id taught on completion (uncommon and rare customers)
 }
 
 -- What is saved for one sub-district: a live request, or when the next one
 -- will be made (os.time()).
-export type Saved = { request: Request?, readyAt: number }
+export type Saved = { request: Request?, readyAt: number, rerolls: number } -- rerolls since the last hand-in
 
 -- "Courier's Row" -> "couriers_row", "Ember Hearth Square" -> "ember_hearth_square".
 function RequestRules.slug(name: string): string
@@ -219,12 +220,17 @@ function RequestRules.cleanSaved(raw: any, _portraits: number, messages: number)
 			ingredient = if typeof(r.ingredient) == "string" and #r.ingredient <= 48
 				then r.ingredient
 				else nil,
+			recipe = if typeof(r.recipe) == "string" and #r.recipe <= 48 then r.recipe else nil,
 			ingredientCount = if typeof(r.ingredientCount) == "number"
 				then math.clamp(math.floor(r.ingredientCount), 0, 5)
 				else 0,
 		}
 	end
-	return { request = request, readyAt = readyAt }
+	local rerolls = 0
+	if typeof(raw.rerolls) == "number" and raw.rerolls == raw.rerolls then
+		rerolls = math.clamp(math.floor(raw.rerolls), 0, 50)
+	end
+	return { request = request, readyAt = readyAt, rerolls = rerolls }
 end
 
 return RequestRules

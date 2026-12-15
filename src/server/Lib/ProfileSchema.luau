@@ -283,6 +283,7 @@ function ProfileSchema.serialize(profile: Profile): any
 		requests[slug] = {
 			request = if saved.request then table.clone(saved.request) else nil,
 			readyAt = saved.readyAt,
+			rerolls = saved.rerolls,
 		}
 	end
 	return {
