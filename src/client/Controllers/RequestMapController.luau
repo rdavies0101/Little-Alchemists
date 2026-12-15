@@ -94,6 +94,11 @@ local function openRequest(id)
 			then `Bonus: {request.ingredientCount} x {request.ingredientName}`
 			else nil,
 		ingredientColor = request.ingredientColor,
+		recipeText = if request.recipeName then `Teaches: {request.recipeName}` else nil,
+		rerollCost = request.rerollCost,
+		onReroll = function(districtId)
+			action:FireServer("reroll", districtId)
+		end,
 		gold = request.gold,
 		xp = request.xp,
 		actionText = if tracking then "Stop tracking" else "Accept Order",

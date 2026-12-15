@@ -114,7 +114,7 @@ function Popup.Close(host)
 	end
 end
 
--- order: { id, districtName, seed, potionName, potionColor, message, ingredientText, ingredientColor, gold, xp, actionText }
+-- order: { id, districtName, seed, potionName, potionColor, message, ingredientText, ingredientColor, recipeText, rerollCost, onReroll, gold, xp, actionText }
 function Popup.Open(host, order, onAccept)
 	Popup.Close(host)
 	local overlay = Instance.new("Frame")
@@ -200,6 +200,9 @@ function Popup.Open(host, order, onAccept)
 	local tagCorner = Instance.new("UICorner")
 	tagCorner.CornerRadius = UDim.new(0, 8)
 	tagCorner.Parent = tag
+	if order.recipeText then
+		label("recipe", order.recipeText, 4, Color3.fromRGB(120, 60, 160), 24, true)
+	end
 	if order.ingredientText then
 		label("ingredient", order.ingredientText, 4, order.ingredientColor or INK, 26, true)
 	end
@@ -212,6 +215,14 @@ function Popup.Open(host, order, onAccept)
 	image("xpIcon", Assets.Icon_XP, 4, false, true)
 	label("goldText", `+{order.gold or 0}`, 5, INK, 28)
 	label("xpText", `+{order.xp or 0} XP`, 5, INK, 28)
+	if order.rerollCost and order.onReroll then
+		local reroll = image("reroll", Assets.Button_Primary_Blank, 5, true)
+		label("rerollText", `Reroll {order.rerollCost}`, 6, CREAM, 18, true)
+		reroll.Activated:Connect(function()
+			order.onReroll(order.id)
+			Popup.Close(host)
+		end)
+	end
 	local accept = image("primary", Assets.Button_Primary_Blank, 5, true)
 	label("primaryText", order.actionText or "Accept Order", 6, CREAM, 29)
 	local busy = false
