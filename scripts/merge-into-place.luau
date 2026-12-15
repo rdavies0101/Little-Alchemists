@@ -18,7 +18,9 @@ local code = roblox.deserializePlace(fs.readFile(codePath))
 local OWNED = {
 	{ "ReplicatedStorage", {}, "Shared" },
 	{ "ServerScriptService", {}, "Server" },
-	{ "ServerStorage", {}, "Assets" },
+	-- Assets is edited in Studio too (customer looks, prep art, camp dressing...),
+	-- so the repo only fills in what is missing instead of replacing the folder.
+	{ "ServerStorage", {}, "Assets", "fill" },
 	{ "StarterPlayer", { "StarterPlayerScripts" }, "Client" },
 }
 
@@ -45,6 +47,16 @@ for _, entry in OWNED do
 		error(`Base place has no {service}/{table.concat(path, "/")}`)
 	end
 	local old = parent:FindFirstChild(name)
+	if entry[4] == "fill" and old then
+		-- Studio-side assets win: only add what the place does not have yet.
+		for _, child in source:GetChildren() do
+			if not old:FindFirstChild(child.Name) then
+				child:Clone().Parent = old
+				print(`Added missing {service}.{name}.{child.Name}`)
+			end
+		end
+		continue
+	end
 	if old then
 		old:Destroy()
 	end
