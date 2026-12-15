@@ -417,7 +417,7 @@ local directions: { [string]: { step: number, title: string, explain: string } }
 	market = {
 		step = 9,
 		title = "Run out to the market",
-		explain = "Leave through the entrance to the market square, between your camp and the hub tower. Townsfolk there want potions.",
+		explain = "Leave by the entrance and follow the lane out to the market, between the camps and the town wall. Townsfolk there want potions.",
 	},
 }
 local function guideUI(parent: PlayerGui)

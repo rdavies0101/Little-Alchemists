@@ -131,6 +131,9 @@ return table.freeze({
 		Hub = table.freeze({
 			PlazaRadius = 213.33,
 			OuterWalkInnerRadius = 192,
+			-- Where the first-order guide points: the market ring between the camp
+			-- backs and the town wall.
+			MarketRadius = 198,
 			LaneWidth = 18.67, -- radial walks between neighbouring camps
 			MainRoadWidth = 21.33,
 		}),
@@ -347,10 +350,10 @@ return table.freeze({
 			SpawnEverySeconds = { 1, 2 },
 			HubRadius = 224,
 			OuterRingRadius = 202.67,
-			OuterRingCount = 24,
+			OuterRingCount = 36,
 			InnerRingRadius = 50.67,
 			-- 90 is the upgrade station, 210 the wholesaler, 330 the delivery board.
-			InnerRingAngles = { 15, 45, 75, 105, 135, 165, 195, 225, 255, 285, 315, 345 },
+			InnerRingAngles = {},
 		}),
 	}),
 

@@ -856,9 +856,15 @@ local function guidance(session: Session): (string?, Vector3?, string?)
 	if n < 0 then
 		local until_ = marketUntil[session.player]
 		if until_ and session.active and os.clock() < until_ then
-			-- The market square: the open ground between the hub tower (radius
-			-- 29) and the camp entrances (radius 64), straight out of the entrance.
-			local square = session.camp.cframe:PointToWorldSpace(Vector3.new(0, 1, -16))
+			-- The market ring: open ground between the camp backs and the town
+			-- wall (Config.Map.Hub.OuterWalkInnerRadius out to the plaza edge).
+			-- Aim at the lane beside this camp so the arrow leads out of the
+			-- entrance and round, not through the camp's back wall.
+			local hub = Config.Camps.HubCenter
+			local out = session.camp.cframe.Position - hub
+			local flat = Vector3.new(out.X, 0, out.Z).Unit
+			local lane = CFrame.Angles(0, math.rad(30), 0) * flat
+			local square = hub + lane * Config.Map.Hub.MarketRadius + Vector3.new(0, 1, 0)
 			return "market", square, "exit"
 		end
 		marketUntil[session.player] = nil
