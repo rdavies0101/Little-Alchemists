@@ -386,11 +386,57 @@ function ActionButtonsController.start()
 		sprintButton.button.Visible = not mounted
 		applySpeed()
 	end
-	player:GetAttributeChangedSignal("RidingBroom"):Connect(syncRide)
+	-- While on the broom the legs are posed by IK, so the default Animate script
+	-- (run, jump, fall) must not play. Pause it and stop its tracks; restore on land.
+	local pausedAnimate: LocalScript? = nil
+	local function setBroomAnimations(mounted: boolean)
+		local character = player.Character
+		if not character then
+			return
+		end
+		local animate = character:FindFirstChild("Animate")
+		if mounted then
+			if animate and animate:IsA("LocalScript") and not animate.Disabled then
+				animate.Disabled = true
+				pausedAnimate = animate
+			end
+		elseif pausedAnimate then
+			pausedAnimate.Disabled = false
+			pausedAnimate = nil
+		end
+	end
+	local function stopLocomotionTracks()
+		local h = humanoid()
+		local animator = h and h:FindFirstChildOfClass("Animator")
+		if not animator then
+			return
+		end
+		for _, track in animator:GetPlayingAnimationTracks() do
+			if
+				track.Priority ~= Enum.AnimationPriority.Action
+				and track.Priority ~= Enum.AnimationPriority.Action2
+				and track.Priority ~= Enum.AnimationPriority.Action3
+				and track.Priority ~= Enum.AnimationPriority.Action4
+			then
+				track:Stop(0.1)
+			end
+		end
+	end
+	player:GetAttributeChangedSignal("RidingBroom"):Connect(function()
+		setBroomAnimations(player:GetAttribute("RidingBroom") == true)
+		syncRide()
+	end)
+	player.CharacterAdded:Connect(function()
+		pausedAnimate = nil
+	end)
+	setBroomAnimations(player:GetAttribute("RidingBroom") == true)
 	syncRide()
 	local motion = require(game.ReplicatedStorage.Shared.BroomRideMotion)
 	local states = setmetatable({}, { __mode = "k" })
 	game:GetService("RunService").PreSimulation:Connect(function(dt)
+		if player:GetAttribute("RidingBroom") then
+			stopLocomotionTracks()
+		end
 		for _, rider in game.Players:GetPlayers() do
 			if not rider:GetAttribute("RidingBroom") then
 				continue
