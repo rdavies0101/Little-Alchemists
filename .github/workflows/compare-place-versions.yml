@@ -3,6 +3,8 @@ name: Compare place versions
 # Read-only. Downloads two saved versions of the test place and prints what
 # differs between them (nothing is published or changed).
 on:
+  push:
+    branches: [claude/compare-run]
   workflow_dispatch:
     inputs:
       old_version:
@@ -31,7 +33,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Download the old version
         env:
-          ROBLOX_PLACE_BASE_VERSION: ${{ inputs.old_version }}
+          ROBLOX_PLACE_BASE_VERSION: ${{ inputs.old_version || '184' }}
         run: scripts/download-place.sh Old.rbxl
       - name: Download the new version
         env:
