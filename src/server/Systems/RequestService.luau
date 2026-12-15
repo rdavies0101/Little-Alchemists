@@ -27,6 +27,7 @@ local Network = require(script.Parent.Network)
 local PotionService = require(script.Parent.PotionService)
 local UpgradeService = require(script.Parent.UpgradeService)
 local CustomerLooks = require(script.Parent.Parent.Lib.CustomerLooks)
+local RareLooks = require(script.Parent.Parent.Lib.RareLooks)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
 local CFG = Config.Requests
@@ -338,25 +339,85 @@ local function fill(profile: Types.PlayerProfile): boolean
 	return changed
 end
 
--- The customer's face for the request card: the same look the resident is
--- mounted with in town, so the player can recognise them.
-local function ensurePortrait(request: RequestRules.Request)
+-- The customer's face for the request card, built only when the player opens the
+-- card. Each player gets their own folder in PlayerGui (so nobody else downloads
+-- it) holding at most CFG.PortraitCacheMax models, oldest dropped first. Residents
+-- show the same look they are mounted with in town; made-up customers use the
+-- old pool seed rule. Rare customers use a rare look when this server has the
+-- rare pack, otherwise the ordinary look for the same seed (see RareLooks).
+local portraitOrder: { [Player]: { string } } = {}
+
+local function portraitFolder(player: Player): Folder?
+	local gui = player:FindFirstChildOfClass("PlayerGui")
+	if not gui then
+		return nil
+	end
+	local folder = gui:FindFirstChild("RequestPortraits")
+	if folder and folder:IsA("Folder") then
+		return folder
+	end
+	local made = Instance.new("Folder")
+	made.Name = "RequestPortraits"
+	made.Parent = gui
+	return made
+end
+
+local function dropPortrait(player: Player, seed: number)
+	local name = tostring(seed)
+	local order = portraitOrder[player]
+	if order then
+		local at = table.find(order, name)
+		if at then
+			table.remove(order, at)
+		end
+	end
+	local gui = player:FindFirstChildOfClass("PlayerGui")
+	local folder = gui and gui:FindFirstChild("RequestPortraits")
+	local old = folder and folder:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
+end
+
+local function ensurePortrait(player: Player, request: RequestRules.Request)
 	if not request.customer then
 		return
 	end
-	local folder = ReplicatedStorage:FindFirstChild("RequestPortraits")
-	if not folder or folder:FindFirstChild(tostring(request.seed)) then
+	local folder = portraitFolder(player)
+	local name = tostring(request.seed)
+	if not folder or folder:FindFirstChild(name) then
 		return
 	end
 	local holder = Instance.new("Model")
-	holder.Name = tostring(request.seed)
-	-- Same height rule as TownResidentLooks.
-	local height =
-		CustomerLooks.mount(holder, CFrame.new(), request.seed, 4.8 + (request.seed % 51) / 100)
-	if height then
-		holder.Parent = folder
+	holder.Name = name
+	local height: number, seed: number
+	if request.seed <= CFG.Portraits then
+		seed, height = request.seed * 7919 + 13, 5
 	else
+		-- Same height rule as TownResidentLooks.
+		seed, height = request.seed, 4.8 + (request.seed % 51) / 100
+	end
+	local mounted: number?
+	if request.tier >= CFG.RareTier then
+		mounted = RareLooks.mount(holder, CFrame.new(), seed, height)
+	end
+	if not mounted then
+		mounted = CustomerLooks.mount(holder, CFrame.new(), seed, height)
+	end
+	if not mounted then
 		holder:Destroy()
+		return
+	end
+	holder.Parent = folder
+	local order = portraitOrder[player] or {}
+	portraitOrder[player] = order
+	table.insert(order, name)
+	while #order > CFG.PortraitCacheMax do
+		local oldest = table.remove(order, 1)
+		local gone = oldest and folder:FindFirstChild(oldest)
+		if gone then
+			gone:Destroy()
+		end
 	end
 end
 
@@ -373,7 +434,6 @@ local function viewOf(
 	if not request then
 		return nil
 	end
-	ensurePortrait(request)
 	local owned = Recipes.ownership(profile.learnedRecipes)
 	local colour = effectColour(owned, request.effect, request.tier)
 	local ingredient = if request.ingredient then Ingredients.byId[request.ingredient] else nil
@@ -525,6 +585,7 @@ local function deliver(player: Player, district: District)
 			extra ..= `, learned {recipe.name}!`
 		end
 	end
+	dropPortrait(player, request.seed)
 	saved.request = nil
 	saved.rerolls = 0
 	saved.readyAt = os.time() + CFG.RefillSeconds
@@ -568,6 +629,7 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 			toast(player, `A reroll costs {cost} coins`)
 			return
 		end
+		dropPortrait(player, request.seed)
 		saved.request = makeRequest(profile, districtsById[arg])
 		saved.rerolls = (saved.rerolls or 0) + 1
 		if tracked[player] == arg then
@@ -575,6 +637,15 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		end
 		toast(player, `New customer in {districtsById[arg].name} (-{cost} coins)`)
 		send(player)
+	elseif verb == "portrait" then
+		local profile = DataService.get(player)
+		if typeof(arg) ~= "string" or not profile or not districtsById[arg] then
+			return
+		end
+		local saved = profile.requests[arg]
+		if saved and saved.request then
+			ensurePortrait(player, saved.request)
+		end
 	elseif verb == "untrack" then
 		tracked[player] = nil
 		send(player)
@@ -638,28 +709,6 @@ local function collectDistricts()
 	end)
 end
 
--- Customer faces for the request cards: a shared pool of display models.
-local function buildPortraits()
-	CustomerLooks.refresh()
-	local old = ReplicatedStorage:FindFirstChild("RequestPortraits")
-	if old then
-		old:Destroy()
-	end
-	local folder = Instance.new("Folder")
-	folder.Name = "RequestPortraits"
-	for i = 1, CFG.Portraits do
-		local holder = Instance.new("Model")
-		holder.Name = tostring(i)
-		local height = CustomerLooks.mount(holder, CFrame.new(), i * 7919 + 13, 5)
-		if height then
-			holder.Parent = folder
-		else
-			holder:Destroy()
-		end
-	end
-	folder.Parent = ReplicatedStorage
-end
-
 function RequestService.init()
 	stateRemote = Network.get("RequestState")
 	Network.get("RequestAction").OnServerEvent:Connect(onAction)
@@ -669,6 +718,7 @@ function RequestService.init()
 	end
 	Players.PlayerRemoving:Connect(function(player: Player)
 		tracked[player] = nil
+		portraitOrder[player] = nil
 	end)
 end
 
@@ -687,7 +737,8 @@ function RequestService.start()
 		warn("[Requests] no sub-district delivery spots found (CustomerSpot with SubDistrict)")
 		return
 	end
-	task.spawn(buildPortraits)
+	CustomerLooks.refresh()
+	RareLooks.refresh()
 	for _, district in districts do
 		for _, spot in district.spots do
 			local prompt = Instance.new("ProximityPrompt")

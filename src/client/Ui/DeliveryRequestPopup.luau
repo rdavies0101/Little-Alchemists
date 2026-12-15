@@ -3,7 +3,8 @@
 -- Popup.Open(host, order, onAccept) shows a customer, the potion they want,
 -- the rewards and an accept button inside `host`. The server decides
 -- everything; accepting only tracks the request.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ContentProvider = game:GetService("ContentProvider")
+local Players = game:GetService("Players")
 
 local Assets = require(script.Parent.DeliveryRequestAssets)
 local Layout = require(script.Parent.DeliveryRequestLayout)
@@ -53,6 +54,12 @@ local function customerView(parent, portrait)
 	local world = Instance.new("WorldModel")
 	world.Parent = vp
 	clone.Parent = world
+	-- Rare looks may not be downloaded yet: stream them in without blocking the card.
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync({ clone })
+		end)
+	end)
 	clone:PivotTo(CFrame.new())
 	local cf, size = clone:GetBoundingBox()
 	local cam = Instance.new("Camera")
@@ -182,8 +189,9 @@ function Popup.Open(host, order, onAccept)
 	close.Activated:Connect(function()
 		Popup.Close(host)
 	end)
-	local portraits = ReplicatedStorage:FindFirstChild("RequestPortraits")
-	local portrait = portraits and portraits:WaitForChild(tostring(order.seed), 2)
+	local gui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local portraits = gui and gui:WaitForChild("RequestPortraits", 3)
+	local portrait = portraits and portraits:WaitForChild(tostring(order.seed), 3)
 	customerView(card, portrait)
 	image("location", Assets.Location_Plate_Blank, 2)
 	image("locationIcon", Assets.Icon_Location, 3, false, true)
