@@ -210,6 +210,31 @@ local function makeMarkers(name: string, prefix: string, positions: { Vector3 })
 	markers.Parent = Workspace
 end
 
+-- Ground under `flat` (near the hub's height), or nil when there is none or
+-- something solid already stands there (a building, wall or camp).
+local function groundAt(flat: Vector3): Vector3?
+	local hubY = Config.Camps.HubCenter.Y
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { Workspace:FindFirstChild("TestCustomerSpots") }
+	local hit =
+		Workspace:Raycast(Vector3.new(flat.X, hubY + 6, flat.Z), Vector3.new(0, -14, 0), params)
+	if not hit then
+		return nil
+	end
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	overlap.FilterDescendantsInstances = { Workspace:FindFirstChild("TestCustomerSpots") }
+	local blockers =
+		Workspace:GetPartBoundsInRadius(hit.Position + Vector3.new(0, 3.5, 0), 2.5, overlap)
+	for _, part in blockers do
+		if part.CanCollide and part ~= hit.Instance then
+			return nil
+		end
+	end
+	return hit.Position
+end
+
 -- Test crowd: extra spots on the hub's outer walk and round the tower.
 local function crowdPositions(): { Vector3 }
 	local positions: { Vector3 } = {}
@@ -225,6 +250,23 @@ local function crowdPositions(): { Vector3 }
 	end
 	for _, degrees in CROWD.InnerRingAngles do
 		at(degrees, CROWD.InnerRingRadius)
+	end
+	-- The market rings (see Config.Testing.CustomerCrowd.MarketRings).
+	for _, ring in CROWD.MarketRings do
+		for k = 0, ring.count - 1 do
+			local degrees = (k + 0.5) * 360 / ring.count
+			-- Gate lanes sit at bearings 30 + 60n.
+			local fromGate = math.abs((degrees - 30 + 30) % 60 - 30)
+			if fromGate <= CROWD.GateClearDegrees then
+				continue
+			end
+			local a = math.rad(degrees)
+			local flat = hub + Vector3.new(math.sin(a) * ring.radius, 0, math.cos(a) * ring.radius)
+			local ground = groundAt(flat)
+			if ground then
+				table.insert(positions, ground)
+			end
+		end
 	end
 	return positions
 end
