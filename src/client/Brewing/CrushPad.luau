@@ -43,11 +43,16 @@ function CrushPad.start(
 	layer: Frame,
 	scales: { UIScale },
 	patternId: string,
-	onReport: (Report) -> ()
+	onReport: (Report) -> (),
+	controlScale: number?,
+	onMotion: ((boolean, boolean, number) -> ())?
 ): () -> ()
 	local tune = Config.Prep
 	local size = tune.CrushPadSize
 	local half = size / 2
+	local control = controlScale or 1
+	local onLine = tune.CrushOnLine * control
+	local tolerance = tune.CrushTolerance * control
 	local connections: { RBXScriptConnection } = {}
 
 	-- Path in pad pixels, with the distance along it at each point.
@@ -130,7 +135,7 @@ function CrushPad.start(
 		local dot = Instance.new("Frame")
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		dot.Position = UDim2.fromOffset(p.X, p.Y)
-		dot.Size = UDim2.fromOffset(DOT, DOT)
+		dot.Size = UDim2.fromOffset(DOT * control, DOT * control)
 		dot.BackgroundColor3 = COLORS.todo
 		dot.BackgroundTransparency = 0.25
 		dot.BorderSizePixel = 0
@@ -212,7 +217,7 @@ function CrushPad.start(
 		local cap = total * (os.clock() - started) / tune.CrushMinSeconds
 		local hi = math.min(s + tune.CrushLookAhead, total, math.max(s, cap))
 		local nextS, distance = closest(p, math.max(0, s - 6), hi)
-		if distance > tune.CrushTolerance then
+		if distance > tolerance then
 			-- Off the line: no progress, and the slip costs accuracy.
 			offLine = true
 			pendingSlip += 0.5 * moved / total
@@ -221,12 +226,9 @@ function CrushPad.start(
 		offLine = false
 		if nextS > s then
 			local ds = (nextS - s) / total
-			local weight = if distance <= tune.CrushOnLine
+			local weight = if distance <= onLine
 				then 1
-				else 1
-					- 0.8
-						* (distance - tune.CrushOnLine)
-						/ (tune.CrushTolerance - tune.CrushOnLine)
+				else 1 - 0.8 * (distance - onLine) / (tolerance - onLine)
 			pendingD += ds
 			pendingW += ds * weight
 			totalD += ds
@@ -314,6 +316,9 @@ function CrushPad.start(
 			-- Grinding sound follows how fast the pestle moves along the line.
 			local speed = (s - lastS) / math.max(dt, 1e-3) / math.max(total, 1)
 			lastS = s
+			if onMotion then
+				onMotion(held() and not done, slipping and not done, speed)
+			end
 			grind.set(
 				if held() and not done then math.clamp(speed * 2, 0, 1) else 0,
 				0.9 + speed * 0.3

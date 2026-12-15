@@ -1,11 +1,8 @@
 --!strict
--- Read-only codex data. When a player opens the codex the client asks for a
--- snapshot; this answers with their own coins, potion counts and best stars.
--- Nothing here writes to the profile, and nothing the client sends is used
--- except the one "open" word.
-
+-- Server-owned recipe purchases use the existing private Codex channel.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local CodexPages = require(ReplicatedStorage.Shared.Codex.CodexPages)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 local DataService = require(script.Parent.DataService)
@@ -25,6 +22,7 @@ local function snapshot(player: Player): CodexPages.Snapshot
 		return snap
 	end
 	snap.ready = true
+	snap.learned = Recipes.ownership(profile.learnedRecipes)
 	snap.capacity = PotionService.capacity(player)
 	snap.coins = profile.coins
 	snap.brewed = profile.stats.brewed
@@ -40,15 +38,58 @@ end
 
 function CodexService.init()
 	local remote = Network.get("CodexState")
-	remote.OnServerEvent:Connect(function(player: Player, action: unknown)
-		if action ~= "open" then
-			return
+	remote.OnServerEvent:Connect(
+		function(player: Player, action: unknown, id: unknown, shown: unknown)
+			if action == "buyRecipe" then
+				if not RateLimiter.allow(player, "buyRecipe", 2, 3) then
+					return
+				end
+				if
+					typeof(id) ~= "string"
+					or #id > 64
+					or not Recipes.byId[id]
+					or typeof(shown) ~= "number"
+				then
+					return
+				end
+				local profile = DataService.get(player)
+				if not profile then
+					remote:FireClient(player, snapshot(player))
+					return
+				end
+				local status, cost = Recipes.quote(profile.learnedRecipes, id, profile.coins)
+				local message = "Check the current price."
+				if status == "owned" then
+					message = "Already learned"
+				elseif status == "locked" then
+					message = "Learn the previous tier first."
+				elseif status == "poor" then
+					message = "Not enough gold."
+				elseif status == "available" and shown == cost then
+					-- No yielding between validation, ownership and spend. Reject duplicate requests.
+					profile.learnedRecipes[id] = true
+					if DataService.addCoins(player, -cost) then
+						message = "Recipe learned!"
+					else
+						profile.learnedRecipes[id] = nil
+						message = "Not enough gold."
+					end
+				end
+				local result = snapshot(player)
+				result.receiptId = id
+				result.receipt = message
+				remote:FireClient(player, result)
+				return
+			end
+			if action ~= "open" then
+				return
+			end
+			if not RateLimiter.allow(player, "CodexState", RATE_PER_SECOND, BURST) then
+				return
+			end
+			remote:FireClient(player, snapshot(player))
 		end
-		if not RateLimiter.allow(player, "CodexState", RATE_PER_SECOND, BURST) then
-			return
-		end
-		remote:FireClient(player, snapshot(player))
-	end)
+	)
 end
 
 return CodexService

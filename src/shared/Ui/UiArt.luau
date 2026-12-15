@@ -18,6 +18,12 @@ local function art(id: string, slice: Rect?): Entry
 end
 
 local entries: { [string]: Entry } = {
+	EnchantedPanelPurple = art("rbxassetid://91319781618614", Rect.new(36, 36, 252, 252)),
+	EnchantedPanelCream = art("rbxassetid://93179209153303", Rect.new(36, 36, 252, 252)),
+	EnchantedButtonPrimary = art("rbxassetid://131866845801929", Rect.new(30, 30, 258, 84)),
+	EnchantedButtonSecondary = art("rbxassetid://114347038063793", Rect.new(30, 30, 258, 84)),
+	EnchantedToast = art("rbxassetid://83181441264308", Rect.new(36, 36, 504, 108)),
+	EnchantedCoin = art("rbxassetid://80812227529288"),
 	-- Pack01 foundations ----------------------------------------------------
 	Parchment_Texture = art(""),
 	Purple_Leather_Texture = art(""),
@@ -69,6 +75,10 @@ local entries: { [string]: Entry } = {
 	-- Polish Batch1: ingredients, prep overlays, rarity, categories ---------
 	LA_Category_Garden = art(""),
 	LA_Category_Reed = art(""),
+	LA_Ing_Coppercarrot = art(""),
+	LA_Ing_LanternSquash = art(""),
+	LA_Ing_RainwillowBark = art(""),
+	LA_Ing_Honeysap = art(""),
 	LA_Ing_Amberstone = art(""),
 	LA_Ing_DragonPepper = art(""),
 	LA_Ing_DreamingMorel = art(""),
@@ -118,9 +128,9 @@ local entries: { [string]: Entry } = {
 	LA_Crush_RibbonCap = art(""),
 	LA_Crush_RibbonDot = art(""),
 	LA_Gauge_Down = art(""),
-	LA_Gauge_Heat = art(""),
+	LA_Gauge_Heat = art("rbxassetid://93872101469414"),
 	LA_Gauge_Needle = art(""),
-	LA_Gauge_Stir = art(""),
+	LA_Gauge_Stir = art("rbxassetid://92911960913642"),
 	LA_Gauge_TargetBracket = art(""),
 	LA_Gauge_Track = art("", Rect.new(32, 24, 480, 40)),
 	LA_Gauge_Up = art(""),
@@ -171,6 +181,10 @@ local entries: { [string]: Entry } = {
 
 -- Ingredient id -> its icon's key.
 local ingredients: { [string]: string } = {
+	coppercarrot = "LA_Ing_Coppercarrot",
+	lantern_squash = "LA_Ing_LanternSquash",
+	rainwillow_bark = "LA_Ing_RainwillowBark",
+	honeysap = "LA_Ing_Honeysap",
 	sunbloom = "LA_Ing_Sunbloom",
 	frostmint = "LA_Ing_Frostmint",
 	mendleaf = "LA_Ing_Mendleaf",

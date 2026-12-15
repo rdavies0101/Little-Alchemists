@@ -2,8 +2,7 @@
 -- Steeping gauge for the infusing jar (set and collect). Shown twice: a small
 -- panel on the HUD (left side) and a billboard over the jar itself, so you can
 -- keep an eye on it from across the camp while doing something else. The
--- gauge fills on the server's clock; the coloured bands are the grades you get
--- for pulling it at that moment (Config.Prep.InfuseBands).
+-- gauge uses the server clock and the recipe's authoritative pull windows.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -15,22 +14,21 @@ local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
 local Feedback = require(script.Parent.Parent.Ui.Feedback)
 local Skin = require(script.Parent.Parent.Ui.Skin)
 
-local BAND_COLORS: { [string]: Color3 } = {
-	weak = Color3.fromRGB(120, 110, 116),
-	good = Color3.fromRGB(110, 170, 230),
-	great = Color3.fromRGB(143, 196, 94),
-	perfect = Color3.fromRGB(255, 214, 92),
-	bitter = Color3.fromRGB(150, 70, 60),
-}
 local WHITE = Color3.fromRGB(255, 248, 232)
+local GOLD = Color3.fromRGB(255, 214, 92)
+local RED = Color3.fromRGB(229, 139, 117)
+local GREEN = Color3.fromRGB(115, 190, 99)
+local TRACK_END = 1.55
 
--- The gauge runs to this fraction of the steep time (past the last band).
-local function gaugeEnd(): number
-	local bands = Config.Prep.InfuseBands
-	return bands[#bands].upTo + 0.15
-end
-
-type Gauge = { root: Frame, marker: Frame, title: TextLabel, grade: TextLabel }
+type Gauge = {
+	root: Frame,
+	marker: Frame,
+	title: TextLabel,
+	grade: TextLabel,
+	gold: Frame,
+	great: Frame,
+	good: Frame,
+}
 
 local function build(parent: Instance, width: number): Gauge
 	local root = Instance.new("Frame")
@@ -81,27 +79,18 @@ local function build(parent: Instance, width: number): Gauge
 	local trackCorner = Instance.new("UICorner")
 	trackCorner.CornerRadius = UDim.new(0, 6)
 	trackCorner.Parent = track
-	local finish = gaugeEnd()
-	local from = 0
-	for i, band in Config.Prep.InfuseBands do
-		local seg = Instance.new("Frame")
-		seg.Name = `Band{i}`
-		seg.Position = UDim2.fromScale(from / finish, 0)
-		seg.Size = UDim2.fromScale((band.upTo - from) / finish, 1)
-		seg.BackgroundColor3 = BAND_COLORS[band.grade] or WHITE
-		seg.BackgroundTransparency = if band.grade == "perfect" then 0 else 0.35
-		seg.BorderSizePixel = 0
-		seg.Parent = track
-		from = band.upTo
+	local function band(name: string, color: Color3, z: number): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.BackgroundColor3 = color
+		f.BorderSizePixel = 0
+		f.ZIndex = z
+		f.Parent = track
+		return f
 	end
-	local bitter = Instance.new("Frame")
-	bitter.Name = "Bitter"
-	bitter.Position = UDim2.fromScale(from / finish, 0)
-	bitter.Size = UDim2.fromScale(1 - from / finish, 1)
-	bitter.BackgroundColor3 = BAND_COLORS.bitter
-	bitter.BackgroundTransparency = 0.2
-	bitter.BorderSizePixel = 0
-	bitter.Parent = track
+	local good = band("GoodWindow", WHITE, 1)
+	local great = band("GreatWindow", GREEN, 2)
+	local gold = band("GoldWindow", GOLD, 3)
 
 	local marker = Instance.new("Frame")
 	marker.Name = "Marker"
@@ -109,11 +98,19 @@ local function build(parent: Instance, width: number): Gauge
 	marker.Size = UDim2.new(0, 5, 1, 10)
 	marker.BackgroundColor3 = WHITE
 	marker.BorderSizePixel = 0
-	marker.ZIndex = 2
+	marker.ZIndex = 4
 	marker.Parent = root
 	-- The marker sits on the root so it can overhang the track.
 	marker.Position = UDim2.fromOffset(10, 41)
-	return { root = root, marker = marker, title = title, grade = grade }
+	return {
+		root = root,
+		marker = marker,
+		title = title,
+		grade = grade,
+		gold = gold,
+		great = great,
+		good = good,
+	}
 end
 
 local InfuseGauge = {}
@@ -125,6 +122,9 @@ type Fields = {
 	billboard: BillboardGui,
 	world: Gauge,
 	start: number,
+	seconds: number,
+	goldStart: number,
+	goldEnd: number,
 	name: string,
 	lastGrade: string,
 	connection: RBXScriptConnection?,
@@ -164,21 +164,25 @@ function InfuseGauge.new(parent: Instance, scales: { UIScale }, playerGui: Playe
 		billboard = billboard,
 		world = world,
 		start = 0,
+		seconds = Config.Prep.InfuseSeconds,
+		goldStart = 0.76,
+		goldEnd = 1,
 		name = "",
 		lastGrade = "",
 		connection = nil,
 	}, InfuseGauge)
 end
 
-local function draw(gauge: Gauge, name: string, fraction: number)
-	local finish = gaugeEnd()
-	local f = math.clamp(fraction / finish, 0, 1)
-	-- The track runs from 10 px in to 10 px from the right edge.
+local function draw(gauge: Gauge, name: string, fraction: number, grade: string)
+	local f = math.clamp(fraction / TRACK_END, 0, 1)
 	gauge.marker.Position = UDim2.new(f, 10 - 20 * f, 0, 41)
 	gauge.title.Text = `Steeping {name}`
-	local grade = PrepRules.gradeInfuse(fraction)
 	gauge.grade.Text = PrepRules.GRADE_LABEL[grade] or grade
-	gauge.grade.TextColor3 = BAND_COLORS[grade] or WHITE
+	gauge.grade.TextColor3 = if grade == "perfect"
+		then GOLD
+		elseif grade == "great" then GREEN
+		elseif grade == "bitter" then RED
+		else WHITE
 end
 
 -- Show the gauge for `name` steeping since server time `start` in the jar at
@@ -188,7 +192,10 @@ function InfuseGauge.set(
 	name: string?,
 	start: number,
 	jar: BasePart?,
-	showPanel: boolean
+	showPanel: boolean,
+	seconds: number?,
+	goldStart: number?,
+	goldEnd: number?
 )
 	local holder = self.holder
 	if not name then
@@ -213,15 +220,28 @@ function InfuseGauge.set(
 	if self.name == "" then
 		Feedback.play("SteepPour")
 	end
+	if self.start ~= start or self.goldStart ~= goldStart or self.goldEnd ~= goldEnd then
+		self.lastGrade = ""
+	end
 	self.start = start
+	self.seconds = seconds or Config.Prep.InfuseSeconds
+	self.goldStart = goldStart or 0.76
+	self.goldEnd = goldEnd or 1
+	for _, gauge in { self.panel, self.world } do
+		local bands = PrepRules.infuseBands(self.goldStart, self.goldEnd)
+		for i, frame in { gauge.good, gauge.great, gauge.gold } do
+			local band = bands[i]
+			frame.Position = UDim2.fromScale(band.lo / TRACK_END, 0)
+			frame.Size = UDim2.fromScale((band.hi - band.lo) / TRACK_END, 1)
+		end
+	end
 	self.name = name
 	if not self.connection then
 		self.connection = RunService.RenderStepped:Connect(function()
-			local fraction = (Workspace:GetServerTimeNow() - self.start) / Config.Prep.InfuseSeconds
-			draw(self.panel, self.name, fraction)
-			draw(self.world, self.name, fraction)
-			-- Ding as it reaches the best moment to pull it.
-			local grade = PrepRules.gradeInfuse(fraction)
+			local fraction = (Workspace:GetServerTimeNow() - self.start) / self.seconds
+			local grade = PrepRules.gradeInfuse(fraction, self.goldStart, self.goldEnd)
+			draw(self.panel, self.name, fraction, grade)
+			draw(self.world, self.name, fraction, grade)
 			if grade == "perfect" and self.lastGrade ~= "perfect" then
 				Feedback.play("SteepReady")
 			end

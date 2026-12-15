@@ -347,13 +347,13 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 		local ingredient = Ingredients.byId[step.ingredientId]
 		setHeld(bot, if ingredient then ingredient.color else nil)
 		if step.prep then
-			if not goTo(bot, step.prep) then
+			if not goTo(bot, if step.prep == "pluck" then "chop" else step.prep) then
 				return false
 			end
 			bot.mode = "prep"
 			-- Bots steep in place (they don't juggle the jar like players can).
 			task.wait(
-				if step.prep == "chop"
+				if step.prep == "chop" or step.prep == "pluck"
 					then CFG.ChopSeconds
 					elseif step.prep == "grind" then CFG.GrindSeconds
 					else Config.Prep.InfuseSeconds * 0.85

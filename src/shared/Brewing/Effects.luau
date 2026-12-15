@@ -3,7 +3,7 @@
 -- ask for an effect and take any tier of it (see Selling/SaleRules). The colour
 -- is the effect's family colour (request cards); each tier's bottle has its own
 -- shade of it (Recipes.luau `color`).
--- Effects without a sellable recipe yet are listed so the plan reads in one place.
+-- Potion rarity follows its recipe tier, independent of the brew quality grade.
 
 export type Effect = { id: string, name: string, color: Color3 }
 
@@ -32,6 +32,10 @@ Effects.byId = table.freeze(byId)
 
 function Effects.tierName(tier: number): string
 	return TIER_NAMES[tier] or tostring(tier)
+end
+
+function Effects.rarityName(tier: number): string
+	return if tier == 3 then "Rare" elseif tier == 2 then "Uncommon" else "Common"
 end
 
 function Effects.name(id: string): string

@@ -15,6 +15,7 @@ local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local Workspace = game:GetService("Workspace")
 
+local Visual = require(script.Parent.StirringVisuals)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -65,7 +66,7 @@ local function makeRing(parent: Frame, name: string, symbol: string): Frame
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = Color3.fromRGB(255, 236, 183)
 	stroke.Thickness = 3
-	stroke.Transparency = 0.35
+	stroke.Transparency = 1
 	stroke.Parent = ring
 	local arrow = Instance.new("TextLabel")
 	arrow.Name = "Arrow"
@@ -86,6 +87,14 @@ function Figure8.start(ctx: Context): () -> ()
 	local finger: InputObject? = nil
 
 	-- Opposite spin arrows: left loop anticlockwise, right loop clockwise.
+	local points = {}
+	for _, side in { -1, 1 } do
+		for i = (if side == -1 then 0 else 1), 32 do
+			local a = i * math.pi / 16
+			table.insert(points, Vector2.new(side * (1 - math.cos(a)), math.sin(a)) * lobeRadius)
+		end
+	end
+	local visual = Visual.new(ctx, "figure8", points)
 	local left = makeRing(ctx.layer, "Figure8Left", "↺")
 	local right = makeRing(ctx.layer, "Figure8Right", "↻")
 	local hint = Instance.new("TextLabel")
@@ -165,6 +174,7 @@ function Figure8.start(ctx: Context): () -> ()
 			reset()
 			return
 		end
+		visual:move(Vector2.new(u, v))
 		local angle = math.atan2(v, dx)
 		local last = previous
 		previous = angle
@@ -228,14 +238,15 @@ function Figure8.start(ctx: Context): () -> ()
 	)
 	table.insert(
 		connections,
-		RunService.RenderStepped:Connect(function()
+		RunService.RenderStepped:Connect(function(dt: number)
 			local camera = Workspace.CurrentCamera
 			if not camera or not ctx.focus.Parent then
 				return
 			end
 			local layerPos = ctx.layer.AbsolutePosition
 			local inset = GuiService:GetGuiInset()
-			local rightAxis = planeAxes(camera)
+			local rightAxis, upAxis = planeAxes(camera)
+			visual:step(dt, camera, rightAxis, upAxis)
 			local centre = ctx.focus.Position
 			local function place(ring: Frame, world: Vector3): number
 				local c = camera:WorldToViewportPoint(world)
@@ -257,6 +268,7 @@ function Figure8.start(ctx: Context): () -> ()
 		for _, connection in connections do
 			connection:Disconnect()
 		end
+		visual:destroy()
 		left:Destroy()
 		right:Destroy()
 		hint:Destroy()

@@ -52,6 +52,7 @@ function DebugOverlayController.start()
 	toggle.BackgroundTransparency = 0.85
 	toggle.Size = UDim2.fromOffset(44, 44) -- still a comfortable touch target
 	toggle.Position = UDim2.fromOffset(4, 4)
+	toggle.Visible = false
 	toggle.Parent = gui
 
 	local panel = Instance.new("TextLabel")
@@ -72,6 +73,12 @@ function DebugOverlayController.start()
 	padding.PaddingLeft = UDim.new(0, 6)
 	padding.PaddingTop = UDim.new(0, 4)
 	padding.Parent = panel
+
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not processed and input.KeyCode == Enum.KeyCode.F8 then
+			panel.Visible = not panel.Visible
+		end
+	end)
 
 	toggle.Activated:Connect(function()
 		panel.Visible = not panel.Visible

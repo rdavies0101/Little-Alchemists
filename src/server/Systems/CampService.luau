@@ -10,6 +10,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local CampLayout = require(ReplicatedStorage.Shared.Util.CampLayout)
+local ArenaStationAppearance = require(script.Parent.ArenaStationAppearance)
+local CampDressing = require(script.Parent.CampDressing)
+local DataService = require(script.Parent.DataService)
 local Config = require(ReplicatedStorage.Shared.Config)
 
 export type Markers = {
@@ -113,6 +116,16 @@ local function placeCupboard(model: Model, arenaScale: number)
 	local target = Vector3.new(cfg.Mount.X * arenaScale, cfg.Mount.Y, cfg.Mount.Z * arenaScale)
 	local turn = CFrame.Angles(0, math.rad(cfg.RotationDegrees), 0)
 	cupboard:PivotTo(CFrame.new(target) * turn * CFrame.new(-origin.Position) * cupboard:GetPivot())
+end
+
+-- Scale a station model about the middle of its base, keeping it on the floor.
+local function scaleAboutBase(item: Model, factor: number)
+	local cf, size = item:GetBoundingBox()
+	local anchor = Vector3.new(cf.Position.X, cf.Position.Y - size.Y / 2, cf.Position.Z)
+	item:ScaleTo(item:GetScale() * factor)
+	local cf2, size2 = item:GetBoundingBox()
+	local anchor2 = Vector3.new(cf2.Position.X, cf2.Position.Y - size2.Y / 2, cf2.Position.Z)
+	item:PivotTo(item:GetPivot() + (anchor - anchor2))
 end
 
 -- An invisible exit marker at the entrance: the only way out of the camp.
@@ -344,6 +357,14 @@ local function buildInfuser(model: Model, offset: Vector3, scale: number): BaseP
 		false
 	)
 	cylinder("Lid", 0.3, 1.6, 4.95, wood, Enum.Material.Wood, 0, false)
+	local assets = game:GetService("ServerStorage"):FindFirstChild("Assets")
+	local artwork = assets and assets:FindFirstChild("PrepArtwork")
+	local trim = artwork and artwork:FindFirstChild("SteepingJarTrim")
+	if trim and trim:IsA("Model") then
+		local details = trim:Clone()
+		details:PivotTo(CFrame.new(base + Vector3.new(0, 2.24, 0)))
+		details.Parent = jar
+	end
 
 	local marker = Instance.new("Part")
 	marker.Name = "Interact"
@@ -373,6 +394,7 @@ local function buildInfuser(model: Model, offset: Vector3, scale: number): BaseP
 	text.TextStrokeTransparency = 0.3
 	text.Parent = tag
 
+	ArenaStationAppearance.fitInfuser(jar)
 	jar.Parent = equipment
 	return marker
 end
@@ -439,10 +461,28 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 	model.WorldPivot = CFrame.identity
 	applyArenaScale(model, Config.Camps.ArenaScale)
 	placeCupboard(model, Config.Camps.ArenaScale)
+	local equipment = model:FindFirstChild("Equipment")
+	if equipment then
+		ArenaStationAppearance.fitPreparation(equipment)
+	end
 	local binMarker = buildBin(model, Config.Camps.BinOffset, Config.Camps.ArenaScale)
 	local sandMarker = buildSandPile(model, Config.Camps.SandOffset, Config.Camps.ArenaScale)
 	local exitMarker = buildExit(model, Config.Camps.ArenaScale)
 	local infuseMarker = buildInfuser(model, Config.Camps.InfuserOffset, Config.Camps.ArenaScale)
+	local stationScale = Config.Camps.StationScale
+	if equipment and stationScale and stationScale ~= 1 then
+		for _, item in equipment:GetChildren() do
+			if item:IsA("Model") and item.Name ~= "HerbCupboard" then
+				scaleAboutBase(item, stationScale)
+			end
+		end
+	end
+	local profile = if owner then DataService.get(owner) else nil
+	CampDressing.apply(
+		model,
+		CFrame.identity,
+		CampDressing.tierFor(if profile then profile.stats.brewed else 0)
+	)
 	model:PivotTo(cframe)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
@@ -585,7 +625,23 @@ function CampService.init()
 	campsFolder = folder
 end
 
+function CampService.refreshLayout(player: Player): string?
+	local camp = campsByPlayer[player]
+	local profile = DataService.get(player)
+	if not camp or not profile then
+		return nil
+	end
+	local tier = player:GetAttribute("PreviewCamp") or CampDressing.tierFor(profile.stats.brewed)
+	if CampDressing.apply(camp.model, camp.cframe, tier) then
+		return tier
+	end
+	return nil
+end
+
 function CampService.start()
+	DataService.onLoaded(function(player)
+		CampService.refreshLayout(player)
+	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(CampService.release)
 	for _, player in Players:GetPlayers() do

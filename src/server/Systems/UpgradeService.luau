@@ -1,18 +1,5 @@
 --!strict
--- Upgrades bought with gold at the hub's upgrade station. Server-owned: levels
--- live in the saved profile (DataService), every purchase is checked here, and
--- the client only shows the menu and asks.
---
--- API for other systems:
---   UpgradeService.getEffect(player, effectId): number  -- combined effect value
---   UpgradeService.getLevel(player, upgradeId): number
---   UpgradeService.onChanged(listener: (Player) -> ())
---
--- Purchase safety: rate limited, must stand at the station, profile loaded,
--- the client's expected level must match the saved one (a double tap can never
--- buy two levels), and gold is taken with DataService.addCoins, which refuses
--- to go below zero. Nothing yields between the check and the spend.
-
+-- Codex purchases and XP are server-owned. The hub station is a shortcut.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -81,23 +68,35 @@ end
 local function snapshot(player: Player, message: string?): Types.UpgradeSnapshot
 	local profile = DataService.get(player)
 	local levels = if profile then profile.upgrades else nil
+	local xp = if profile then profile.stats.xp else 0
+	local level, points, progress, needed = UpgradeRules.progress(xp, levels)
 	local rows: { Types.UpgradeView } = {}
 	for _, def in UpgradeRules.list do
-		local level = UpgradeRules.level(levels, def.id)
+		local defLevel = UpgradeRules.level(levels, def.id)
 		local maxLevel = UpgradeRules.maxLevel(def)
 		table.insert(rows, {
 			id = def.id,
 			name = def.name,
 			blurb = def.blurb,
-			level = level,
+			level = defLevel,
 			maxLevel = maxLevel,
-			cost = UpgradeRules.costOfNext(def, level),
-			now = UpgradeRules.describe(def, level),
-			nextText = if level < maxLevel then UpgradeRules.describe(def, level + 1) else nil,
+			cost = UpgradeRules.costOfNext(def, defLevel),
+			now = UpgradeRules.describe(def, defLevel),
+			nextText = if defLevel < maxLevel
+				then UpgradeRules.describe(def, defLevel + 1)
+				else nil,
 			locked = UpgradeRules.missingRequirement(levels, def),
 		})
 	end
 	return {
+		testTools = profile ~= nil
+			and game:GetService("RunService"):IsStudio()
+			and not DataService.isPersistent(player),
+		level = level,
+		points = points,
+		xp = xp,
+		progress = progress,
+		needed = needed,
 		ready = profile ~= nil,
 		open = openFor[player] == true,
 		coins = if profile then profile.coins else 0,
@@ -108,8 +107,24 @@ end
 
 local function send(player: Player, message: string?)
 	if player.Parent == Players then
-		stateRemote:FireClient(player, snapshot(player, message))
+		local s = snapshot(player, message)
+		player:SetAttribute("AlchemyLevel", s.level)
+		player:SetAttribute("SkillPoints", s.points)
+		player:SetAttribute("AlchemyXP", s.xp)
+		stateRemote:FireClient(player, s)
 	end
+end
+
+function UpgradeService.award(player: Player, amount: number)
+	local profile = DataService.get(player)
+	if not profile or amount <= 0 then
+		return
+	end
+	local stats = profile.stats
+	local before = UpgradeRules.progress(stats.xp, profile.upgrades)
+	stats.xp = math.min(1000000000, stats.xp + amount)
+	local after = UpgradeRules.progress(stats.xp, profile.upgrades)
+	send(player, if after > before then `Level {after}  ·  Skill point earned!` else nil)
 end
 
 local function buy(player: Player, upgradeId: unknown, expectedLevel: unknown)
@@ -123,14 +138,14 @@ local function buy(player: Player, upgradeId: unknown, expectedLevel: unknown)
 	then
 		return
 	end
-	if not isNear(player) then
-		openFor[player] = nil
-		send(player, "Walk back to the upgrade station")
-		return
-	end
 	local profile = DataService.get(player)
 	if not profile then
 		send(player, "Still loading your saved data...")
+		return
+	end
+	local _, points = UpgradeRules.progress(profile.stats.xp, profile.upgrades)
+	if points < 1 then
+		send(player, "Earn another skill point first")
 		return
 	end
 	local check, cost =
@@ -149,6 +164,7 @@ local function buy(player: Player, upgradeId: unknown, expectedLevel: unknown)
 		send(player, REFUSALS.poor)
 		return
 	end
+	profile.stats.skillGold += cost
 	local def = UpgradeRules.byId[upgradeId]
 	send(player, `{def.name} is now level {newLevel}!`)
 	for _, listener in changedListeners do
@@ -157,7 +173,41 @@ local function buy(player: Player, upgradeId: unknown, expectedLevel: unknown)
 end
 
 local function onAction(player: Player, verb: unknown, upgradeId: unknown, expectedLevel: unknown)
-	if verb == "buy" then
+	if verb == "testLevel" or verb == "testReset" then
+		if
+			not game:GetService("RunService"):IsStudio()
+			or DataService.isPersistent(player)
+			or not RateLimiter.allow(player, "testSkills", 2, 3)
+		then
+			return
+		end
+		local p = DataService.get(player)
+		if not p then
+			return
+		end
+		if verb == "testLevel" then
+			local _, _, progress, needed = UpgradeRules.progress(p.stats.xp, p.upgrades)
+			if needed > 0 then
+				UpgradeService.award(player, needed - progress)
+			end
+			DataService.addCoins(player, 500)
+		else
+			if #p.potions.satchel > UpgradeRules.satchelCapacity(nil) then
+				send(player, "Empty extra satchel slots first")
+				return
+			end
+			for _, d in UpgradeRules.list do
+				p.upgrades[d.id] = nil
+			end
+			local gold = p.stats.skillGold
+			p.stats.skillGold = 0
+			DataService.addCoins(player, gold)
+			for _, fn in changedListeners do
+				task.spawn(fn, player)
+			end
+			send(player, "Test ranks refunded")
+		end
+	elseif verb == "buy" then
 		if RateLimiter.allow(player, "upgradeBuy", CFG.BuyRate, CFG.BuyBurst) then
 			buy(player, upgradeId, expectedLevel)
 		end
@@ -263,7 +313,7 @@ local function buildStation(): BasePart
 	text.BackgroundTransparency = 1
 	text.Font = Enum.Font.FredokaOne
 	text.TextSize = 22
-	text.Text = "Upgrades"
+	text.Text = "Skill tree"
 	text.TextColor3 = Color3.fromRGB(255, 248, 232)
 	text.TextStrokeTransparency = 0.3
 	text.Parent = sign
@@ -273,7 +323,7 @@ local function buildStation(): BasePart
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "Upgrades"
 	prompt.ObjectText = "Upgrade station"
-	prompt.ActionText = "Upgrades"
+	prompt.ActionText = "Skills"
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.MaxActivationDistance = CFG.Station.InteractRange
 	prompt.RequiresLineOfSight = false
@@ -286,6 +336,7 @@ local function buildStation(): BasePart
 		lastPrompt[player] = now
 		openFor[player] = true
 		send(player, nil)
+		openFor[player] = nil
 	end)
 
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
@@ -310,9 +361,7 @@ function UpgradeService.start()
 	UpgradeService.onChanged(PotionService.refresh)
 	-- Keep an open menu's gold in step with sales.
 	DataService.onCoinsChanged(function(player: Player)
-		if openFor[player] then
-			send(player, nil)
-		end
+		send(player, nil)
 	end)
 	DataService.onLoaded(function(player: Player)
 		send(player, nil)

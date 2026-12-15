@@ -1,0 +1,15 @@
+return table.freeze({
+	PatternHalfCircle = "rbxassetid://138735009813052",
+	PatternCircle = "rbxassetid://119495315274491",
+	LiquidSwirl = "rbxassetid://73129920336368",
+	PatternFigureEight = "rbxassetid://123015202208137",
+	LiquidRipple = "rbxassetid://126277076555236",
+	PatternSpiral = "rbxassetid://122387345474368",
+	StirCursor = "rbxassetid://114018892856296",
+	StirSpark = "rbxassetid://137952134888778",
+	PatternWideOval = "rbxassetid://136750716225105",
+	LiquidBubble = "rbxassetid://101222401931011",
+	PatternZigzag = "rbxassetid://134278038505943",
+	PatternHalfCircleAndCross = "rbxassetid://73425590369113",
+	PatternReverseCircle = "rbxassetid://119566329364812",
+})

@@ -4,7 +4,7 @@
 -- SPEED from those strokes and caps how many it accepts, so no method can beat
 -- another by cheating.
 --
--- Stir patterns: each recipe step names a pattern ("circle" today). A method
+-- Each recipe step names a stir pattern. A method
 -- lists the patterns it can recognise; `patterns = nil` means it ignores the
 -- pattern (an accessibility fallback such as Tap). Figure8 emits strokes only
 -- while the finger follows two opposite loops. Crushing at the mortar is
@@ -16,6 +16,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 export type Context = {
 	focus: BasePart, -- world point the gesture is centred on (potion / mortar)
 	layer: Frame, -- full-screen GUI layer the method may draw into
+	pattern: Types.StirPattern?,
 	onStrokes: (count: number) -> (),
 	onSpin: (delta: number) -> (), -- cosmetic only (spoon follows the hand)
 }
@@ -32,11 +33,12 @@ local StirMethods = {}
 local registry: { [string]: Method } = {
 	Circle = require(script.Circle) :: Method,
 	Figure8 = require(script.Figure8) :: Method,
+	Sweep = require(script.Sweep) :: Method,
 	Tap = require(script.Tap) :: Method,
 }
 -- Order searched when the player's own choice can't do a pattern. Tap last:
 -- it can do anything but is the least skilful.
-local order = { "Circle", "Figure8", "Tap" }
+local order = { "Circle", "Figure8", "Sweep", "Tap" }
 
 function StirMethods.get(id: string): Method?
 	return registry[id]
