@@ -14,7 +14,7 @@ local IntroSteps: { Step } = {
 	{
 		id = "welcome",
 		title = "Welcome, alchemist!",
-		body = "You run a potion camp. Brew potions, then carry them out and sell them to townsfolk.",
+		body = "You run a potion camp. Brew potions, then carry them out and sell them. First, a customer is waiting: follow the arrow and I will explain each step before it happens.",
 		icon = "🧪",
 	},
 	{

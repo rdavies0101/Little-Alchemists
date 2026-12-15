@@ -359,14 +359,61 @@ local function enterCamp(camp: Model)
 	end
 end
 
-local directions: { [string]: string } = {
-	start = "First order  ·  Brew Healing I at your cauldron",
-	cupboard = "Fire’s lit! Open the ingredient cupboard",
-	chop = "Take Coppercarrot to the chopping board",
-	add = "Add chopped Coppercarrot to the cauldron",
-	stir = "Use the cauldron again to stir",
-	collect = "Collect your potion at the cauldron",
-	serve = "Serve Healing I to your customer",
+-- The guided first order: one entry per stage. `step` counts from 1 of
+-- STEP_COUNT; `explain` says what is about to happen so the player is never
+-- surprised by the next screen. Stages missing here show only the arrow.
+local STEP_COUNT = 8
+local directions: { [string]: { step: number, title: string, explain: string } } = {
+	start = {
+		step = 1,
+		title = "Start your first order",
+		explain = "A customer wants Healing I. Use the cauldron to begin the brew.",
+	},
+	choose = {
+		step = 1,
+		title = "Pick the recipe",
+		explain = "Tap Healing I. It only needs one ingredient.",
+	},
+	fire = {
+		step = 2,
+		title = "Light the fire",
+		explain = "The cauldron needs heat first. Use the fire switch at its foot.",
+	},
+	cupboard = {
+		step = 3,
+		title = "Fetch an ingredient",
+		explain = "Fire's lit! Open the cupboard to grab a Coppercarrot.",
+	},
+	pick = {
+		step = 3,
+		title = "Take a Coppercarrot",
+		explain = "Tap it. You'll carry it to the chopping board next.",
+	},
+	chop = {
+		step = 4,
+		title = "Prepare it",
+		explain = "Take it to the chopping board. Chopping is a quick timing game.",
+	},
+	add = {
+		step = 5,
+		title = "Add it to the cauldron",
+		explain = "Drop the chopped Coppercarrot in. Stirring comes next.",
+	},
+	stir = {
+		step = 6,
+		title = "Stir the potion",
+		explain = "Use the cauldron again, then stir at a steady speed until it's done.",
+	},
+	collect = {
+		step = 7,
+		title = "Collect your potion",
+		explain = "It's ready! Take it from the cauldron.",
+	},
+	serve = {
+		step = 8,
+		title = "Serve your customer",
+		explain = "Hand it over to earn your first gold. Better potions pay more.",
+	},
 }
 local function guideUI(parent: PlayerGui)
 	local layer = Instance.new("ScreenGui")
@@ -471,8 +518,15 @@ local function guideUI(parent: PlayerGui)
 		local message = directions[stage]
 		label.Visible = message ~= nil
 		if message then
-			label.Text = message
-			label.Size = UDim2.fromOffset(math.min(374, size.X * 0.56), 48)
+			label.RichText = true
+			label.Text = string.format(
+				'<font color="#ffd36a">Step %d of %d · %s</font>\n%s',
+				message.step,
+				STEP_COUNT,
+				message.title,
+				message.explain
+			)
+			label.Size = UDim2.fromOffset(math.min(400, size.X * 0.6), 58)
 			label.Position = UDim2.new(0.5, 0, 1, if stage == "start" then -48 else -66)
 			skip.Visible = stage == "start" and snap.active
 		end
