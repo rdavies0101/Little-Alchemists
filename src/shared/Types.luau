@@ -11,6 +11,7 @@ export type PotionItem = { recipeId: string, quality: number }
 export type SavedRequest = {
 	request: {
 		effect: string,
+		tier: number,
 		count: number,
 		minQuality: number,
 		seed: number,

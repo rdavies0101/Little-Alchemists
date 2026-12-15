@@ -71,46 +71,47 @@ local RequestService = {}
 local districts: { District } = {}
 local districtsById: { [string]: District } = {}
 local recipeEffect: { [string]: string } = {}
+local recipeTier: { [string]: number } = {}
 local tracked: { [Player]: string? } = {}
 local rng = Random.new()
 local stateRemote: RemoteEvent
 
 -- Look up ---------------------------------------------------------------------------
 
--- Owned recipes of an effect: the cheapest one sets the price and bottle colour.
-local function effectInfo(owned: { [string]: boolean }, effect: string): (number?, Color3?)
-	local bestPrice: number? = nil
+-- Bottle colour for a request: the owned recipe of the asked tier (else the
+-- nearest owned tier of that effect).
+local function effectColour(owned: { [string]: boolean }, effect: string, tier: number): Color3?
 	local colour: Color3? = nil
+	local bestGap = math.huge
 	for _, recipe in Recipes.list do
 		if recipe.effect == effect and owned[recipe.id] then
-			local price = SELL.BasePrice[recipe.id]
-			if price and (not bestPrice or price < bestPrice) then
-				bestPrice = price
+			local gap = math.abs(recipe.tier - tier)
+			if gap < bestGap then
+				bestGap = gap
 				colour = BrewRules.finishedColor(recipe)
 			end
 		end
 	end
-	return bestPrice, colour
+	return colour
 end
 
-local function ownedEffects(profile: Types.PlayerProfile): { { effect: string, basePrice: number } }
+-- One option per owned potion: the effect, its tier and its base price.
+local function ownedOptions(
+	profile: Types.PlayerProfile
+): { { effect: string, tier: number, basePrice: number } }
 	local owned = Recipes.ownership(profile.learnedRecipes)
-	local seen: { [string]: number } = {}
+	local list = {}
 	for _, recipe in Recipes.list do
 		local price = SELL.BasePrice[recipe.id]
 		if owned[recipe.id] and price then
-			local known = seen[recipe.effect]
-			if not known or price < known then
-				seen[recipe.effect] = price
-			end
+			table.insert(list, { effect = recipe.effect, tier = recipe.tier, basePrice = price })
 		end
 	end
-	local list = {}
-	for effect, price in seen do
-		table.insert(list, { effect = effect, basePrice = price })
-	end
-	table.sort(list, function(a, b)
-		return a.effect < b.effect
+	table.sort(list, function(x, y)
+		if x.effect ~= y.effect then
+			return x.effect < y.effect
+		end
+		return x.tier < y.tier
 	end)
 	return list
 end
@@ -126,16 +127,19 @@ local function savedOf(profile: Types.PlayerProfile, id: string): Types.SavedReq
 	return saved
 end
 
--- An ingredient to give for finishing a request. Mostly one the player needs
--- for a potion they cannot brew yet (a natural way to reach advanced recipes),
--- otherwise one they already use.
-local function rewardIngredient(profile: Types.PlayerProfile): (string?, number)
+local RARITY_RANK = { common = 1, uncommon = 2, rare = 3, legendary = 3 }
+
+-- An ingredient to give for finishing a request. Weighted towards what the
+-- player has unlocked: mostly ingredients their own recipes use (a restock),
+-- sometimes one for a potion they cannot brew yet. Rarer customers (higher
+-- tier) give rarer ingredients.
+local function rewardIngredient(profile: Types.PlayerProfile, tier: number): (string?, number)
 	local owned = Recipes.ownership(profile.learnedRecipes)
 	local used: { [string]: boolean } = {}
 	local needed: { [string]: boolean } = {}
 	for _, recipe in Recipes.list do
-		for _, step in recipe.steps do
-			if owned[recipe.id] then
+		if owned[recipe.id] then
+			for _, step in recipe.steps do
 				used[step.ingredientId] = true
 			end
 		end
@@ -168,14 +172,31 @@ local function rewardIngredient(profile: Types.PlayerProfile): (string?, number)
 	if #pool == 0 then
 		return nil, 0
 	end
+	-- Weight by how close the ingredient's rarity is to the customer's tier.
+	local weights: { number } = {}
+	local total = 0
+	for index, id in pool do
+		local rank = RARITY_RANK[Ingredients.rarityById[id] or "common"] or 1
+		local weight = if rank == tier then 6 elseif math.abs(rank - tier) == 1 then 2 else 1
+		weights[index] = weight
+		total += weight
+	end
+	local target = rng:NextNumber() * total
+	local picked = pool[#pool]
+	for index, id in pool do
+		target -= weights[index]
+		if target < 0 then
+			picked = id
+			break
+		end
+	end
 	local counts = CFG.IngredientCount
-	return pool[rng:NextInteger(1, #pool)], rng:NextInteger(counts[1], counts[2])
+	return picked, rng:NextInteger(counts[1], counts[2])
 end
 
 local function makeRequest(profile: Types.PlayerProfile): RequestRules.Request?
-	local ingredient, ingredientCount = rewardIngredient(profile)
 	return RequestRules.make(
-		ownedEffects(profile),
+		ownedOptions(profile),
 		CFG.Portraits,
 		#CFG.Messages,
 		CFG.Doses,
@@ -188,9 +209,14 @@ local function makeRequest(profile: Types.PlayerProfile): RequestRules.Request?
 			rng:NextNumber(),
 			rng:NextNumber(),
 			rng:NextNumber(),
+			rng:NextNumber(),
 		},
-		ingredient,
-		ingredientCount
+		function(tier: number)
+			return rewardIngredient(profile, tier)
+		end,
+		CFG.TierWeights,
+		CFG.TierGold,
+		CFG.PortraitSplit
 	)
 end
 
@@ -217,11 +243,11 @@ local function viewOf(profile: Types.PlayerProfile, request: RequestRules.Reques
 		return nil
 	end
 	local owned = Recipes.ownership(profile.learnedRecipes)
-	local _, colour = effectInfo(owned, request.effect)
+	local colour = effectColour(owned, request.effect, request.tier)
 	local ingredient = if request.ingredient then Ingredients.byId[request.ingredient] else nil
 	return {
 		effect = request.effect,
-		potionName = Effects.name(request.effect),
+		potionName = `{Effects.name(request.effect)} {Effects.tierName(request.tier)}`,
 		color = colour or Color3.fromRGB(190, 120, 220),
 		count = request.count,
 		wish = QualityStars.wish(request.minQuality),
@@ -301,7 +327,11 @@ local function deliver(player: Player, district: District)
 	-- The weakest doses that qualify go first, so the best ones stay in the satchel.
 	local matches: { { index: number, quality: number } } = {}
 	for index, item in PotionService.satchel(player) do
-		if recipeEffect[item.recipeId] == request.effect and item.quality >= request.minQuality then
+		if
+			recipeEffect[item.recipeId] == request.effect
+			and (recipeTier[item.recipeId] or 1) >= request.tier
+			and item.quality >= request.minQuality
+		then
 			table.insert(matches, { index = index, quality = item.quality })
 		end
 	end
@@ -456,6 +486,7 @@ function RequestService.init()
 	Network.get("RequestAction").OnServerEvent:Connect(onAction)
 	for _, recipe in Recipes.list do
 		recipeEffect[recipe.id] = recipe.effect
+		recipeTier[recipe.id] = recipe.tier
 	end
 	Players.PlayerRemoving:Connect(function(player: Player)
 		tracked[player] = nil

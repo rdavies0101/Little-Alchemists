@@ -7,6 +7,7 @@ local RequestRules = {}
 
 export type Request = {
 	effect: string,
+	tier: number, -- lowest potion tier accepted; also the customer's rarity (1..3)
 	count: number, -- doses wanted
 	minQuality: number, -- 0..100, every dose must be at least this good
 	seed: number, -- picks the customer's portrait (1..portraits)
@@ -46,9 +47,58 @@ function RequestRules.rewards(
 		math.max(1, math.floor(xpPerDose * count + 0.5))
 end
 
--- Make a request. `effects` is { { effect, basePrice } }. Rolls are in [0, 1).
+-- Pick a tier from `tiers` (tier -> weight), only among tiers in `available`.
+function RequestRules.pickTier(
+	available: { [number]: boolean },
+	weights: { number },
+	roll: number
+): number
+	local total = 0
+	for tier, ok in available do
+		if ok then
+			total += weights[tier] or 1
+		end
+	end
+	if total <= 0 then
+		return 1
+	end
+	local target = roll * total
+	local best = 1
+	for tier = 1, 3 do
+		if available[tier] then
+			best = tier
+			target -= weights[tier] or 1
+			if target < 0 then
+				return tier
+			end
+		end
+	end
+	return best
+end
+
+-- Portrait seed for a customer of `tier`: common looks first, then uncommon,
+-- then the few rare ones. `split` = { lastCommon, lastUncommon }.
+function RequestRules.portraitFor(
+	tier: number,
+	portraits: number,
+	split: { number },
+	roll: number
+): number
+	local first, last = 1, split[1]
+	if tier == 2 then
+		first, last = split[1] + 1, split[2]
+	elseif tier >= 3 then
+		first, last = split[2] + 1, portraits
+	end
+	last = math.min(last, portraits)
+	first = math.min(first, last)
+	return math.clamp(first + math.floor(roll * (last - first + 1)), first, last)
+end
+
+-- Make a request. `options` is { { effect, tier, basePrice } } (one per potion the
+-- player can brew). Rolls are in [0, 1).
 function RequestRules.make(
-	effects: { { effect: string, basePrice: number } },
+	options: { { effect: string, tier: number, basePrice: number } },
 	portraits: number,
 	messages: number,
 	doses: { number },
@@ -56,22 +106,42 @@ function RequestRules.make(
 	goldMultiplier: number,
 	xpPerDose: number,
 	rolls: { number },
-	ingredient: string?,
-	ingredientCount: number
+	reward: (number) -> (string?, number), -- tier -> ingredient id, count
+	tierWeights: { number },
+	tierGold: { number },
+	portraitSplit: { number }
 ): Request?
-	if #effects == 0 or portraits < 1 or messages < 1 then
+	if #options == 0 or portraits < 1 or messages < 1 then
 		return nil
 	end
-	local chosen = pick(effects, rolls[1] or 0)
+	local available: { [number]: boolean } = {}
+	for _, option in options do
+		available[math.clamp(option.tier, 1, 3)] = true
+	end
+	local tier = RequestRules.pickTier(available, tierWeights, rolls[6] or 0)
+	local ofTier: { { effect: string, tier: number, basePrice: number } } = {}
+	for _, option in options do
+		if math.clamp(option.tier, 1, 3) == tier then
+			table.insert(ofTier, option)
+		end
+	end
+	local chosen = pick(ofTier, rolls[1] or 0)
 	local low, high = doses[1], doses[2]
 	local count = low + math.floor((rolls[2] or 0) * (high - low + 1))
 	count = math.clamp(count, low, high)
-	local gold, xp = RequestRules.rewards(chosen.basePrice, count, goldMultiplier, xpPerDose)
+	local ingredient, ingredientCount = reward(tier)
+	local gold, xp = RequestRules.rewards(
+		chosen.basePrice,
+		count,
+		goldMultiplier * (tierGold[tier] or 1),
+		xpPerDose
+	)
 	return {
 		effect = chosen.effect,
+		tier = tier,
 		count = count,
 		minQuality = pick(qualityOptions, rolls[3] or 0),
-		seed = math.clamp(math.floor((rolls[4] or 0) * portraits) + 1, 1, portraits),
+		seed = RequestRules.portraitFor(tier, portraits, portraitSplit, rolls[4] or 0),
 		message = math.clamp(math.floor((rolls[5] or 0) * messages) + 1, 1, messages),
 		gold = gold,
 		xp = xp,
@@ -103,6 +173,7 @@ function RequestRules.cleanSaved(raw: any, portraits: number, messages: number):
 	then
 		request = {
 			effect = r.effect,
+			tier = if typeof(r.tier) == "number" then math.clamp(math.floor(r.tier), 1, 3) else 1,
 			count = math.clamp(math.floor(r.count), 1, 20),
 			minQuality = math.clamp(math.floor(r.minQuality), 0, 100),
 			seed = math.clamp(math.floor(r.seed), 1, math.max(1, portraits)),

@@ -882,9 +882,16 @@ return table.freeze({
 		GoldMultiplier = 1.6, -- on the potion's base price per dose
 		XpPerDose = 12,
 		IngredientCount = { 1, 2 }, -- ingredient reward per request (min, max)
-		-- Chance the reward is an ingredient the player needs for a potion they
-		-- cannot brew yet (otherwise a restock for one they can).
-		NewIngredientChance = 0.75,
+		-- Chance the reward is an ingredient for a potion they cannot brew yet
+		-- (otherwise a restock for ones they can). Rarer customers give rarer ones.
+		NewIngredientChance = 0.25,
+		-- Customer rarity = the potion tier they ask for. Only tiers the player can
+		-- brew are offered, so rarer customers need investment. Weights and gold
+		-- multipliers are per tier (I, II, III).
+		TierWeights = { 60, 30, 10 },
+		TierGold = { 1, 1.4, 2 },
+		-- Portraits 1..16 common, 17..21 uncommon, 22..24 rare.
+		PortraitSplit = { 16, 21 },
 		RefillSeconds = 90, -- after a request is done, until the next one
 		DeliverRange = 34.67, -- studs from a delivery spot in that district
 		Messages = {
