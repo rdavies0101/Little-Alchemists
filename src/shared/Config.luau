@@ -133,7 +133,7 @@ return table.freeze({
 			OuterWalkInnerRadius = 192,
 			-- Where the first-order guide points: the market ring between the camp
 			-- backs and the town wall.
-			MarketRadius = 198,
+			MarketRadius = 238, -- between the two MarketRings (228 and 248)
 			LaneWidth = 18.67, -- radial walks between neighbouring camps
 			MainRoadWidth = 21.33,
 		}),
@@ -348,10 +348,20 @@ return table.freeze({
 			Enabled = true,
 			MaxCustomers = 30,
 			SpawnEverySeconds = { 1, 2 },
-			HubRadius = 224,
+			HubRadius = 262, -- customers only use spots within this of the hub (covers the market rings)
 			OuterRingRadius = 202.67,
-			OuterRingCount = 36,
+			OuterRingCount = 12,
 			InnerRingRadius = 50.67,
+			-- The market: the empty ring between the camps (their backs end near
+			-- radius 195) and the maze wall (radius ~267). Each ring gets Count
+			-- spots, skipping GateClearDegrees either side of the six gate lanes
+			-- (bearings 30 + 60n) so the gates stay clear. Spots are ground-snapped and
+			-- dropped where something solid stands or there is no ground.
+			MarketRings = {
+				{ radius = 228, count = 36 },
+				{ radius = 248, count = 42 },
+			},
+			GateClearDegrees = 7,
 			-- 90 is the upgrade station, 210 the wholesaler, 330 the delivery board.
 			InnerRingAngles = {},
 		}),
