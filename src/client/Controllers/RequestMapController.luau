@@ -312,10 +312,20 @@ function RequestMapController.start()
 		addButton(id, entry)
 	end
 	task.spawn(function()
+		-- ImageLabel.IsLoaded is not reliable while the board is hidden, so go by
+		-- the fetch status the preload itself reports.
+		local fetched = false
+		local failed = false
 		pcall(function()
-			ContentProvider:PreloadAsync({ mapFrame })
+			ContentProvider:PreloadAsync({ Layout.Background }, function(_, status)
+				if status == Enum.AssetFetchStatus.Success then
+					fetched = true
+				else
+					failed = true
+				end
+			end)
 		end)
-		if mapFrame.IsLoaded then
+		if fetched or not failed then
 			statusLabel.Visible = false
 		else
 			warn("[RequestMap] the notice board picture did not load: " .. Layout.Background)
