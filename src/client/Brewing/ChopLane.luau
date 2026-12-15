@@ -11,7 +11,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
-local Config = require(ReplicatedStorage.Shared.Config)
+local _Config = require(ReplicatedStorage.Shared.Config)
 local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
 local UiArt = require(ReplicatedStorage.Shared.Ui.UiArt)
 

@@ -51,7 +51,7 @@ return function(
 	last: number?
 )
 	local img = AssetService:CreateEditableImageAsync(Content.fromAssetId(imageId))
-	local w, h = img.Size.X, img.Size.Y
+	local w, _h = img.Size.X, img.Size.Y
 	local buf = img:ReadPixelsBuffer(Vector2.zero, img.Size)
 	local per = w // 4
 	local root = workspace.LA_Town:FindFirstChild("Nature") or Instance.new("Folder")

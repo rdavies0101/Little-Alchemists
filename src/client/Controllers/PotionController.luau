@@ -5,7 +5,7 @@ local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Config = require(ReplicatedStorage.Shared.Config)
+local _Config = require(ReplicatedStorage.Shared.Config)
 local Effects = require(ReplicatedStorage.Shared.Brewing.Effects)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local Net = require(ReplicatedStorage.Shared.Net)

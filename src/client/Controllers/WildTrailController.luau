@@ -101,7 +101,8 @@ local function reveal(a)
 		icon.Image = asset
 		icon.Parent = a.gui
 		Instance.new("UICorner", icon).CornerRadius = UDim.new(1, 0)
-		local rim = Instance.new("UIStroke", icon)
+		local rim = Instance.new("UIStroke")
+		rim.Parent = icon
 		rim.Color = a.part.Color
 		rim.Thickness = 2
 	end

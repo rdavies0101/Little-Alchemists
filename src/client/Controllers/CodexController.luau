@@ -794,7 +794,7 @@ local function navRow(parent: Instance, position: UDim2, size: UDim2)
 	nextB.AnchorPoint = Vector2.new(1, 0.5)
 	nextB.Position = UDim2.fromScale(1, 0.5)
 	local last = math.min(pageIndex + perView - 1, count)
-	local text = if last > pageIndex
+	local _text = if last > pageIndex
 		then `Pages {pageIndex}-{last} of {count}`
 		else `Page {pageIndex} of {count}`
 	local jump = make("TextButton", {

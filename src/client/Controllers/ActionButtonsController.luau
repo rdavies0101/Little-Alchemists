@@ -20,7 +20,7 @@ local Workspace = game:GetService("Workspace")
 local art: any = require(ReplicatedStorage.Shared.Ui.EnchantedImageIds)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
-local ScreenScale = require(script.Parent.Parent.Ui.ScreenScale)
+local _ScreenScale = require(script.Parent.Parent.Ui.ScreenScale)
 
 local player = Players.LocalPlayer
 

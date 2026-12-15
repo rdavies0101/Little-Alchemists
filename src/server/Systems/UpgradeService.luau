@@ -72,17 +72,19 @@ local function snapshot(player: Player, message: string?): Types.UpgradeSnapshot
 	local level, points, progress, needed = UpgradeRules.progress(xp, levels)
 	local rows: { Types.UpgradeView } = {}
 	for _, def in UpgradeRules.list do
-		local level = UpgradeRules.level(levels, def.id)
+		local defLevel = UpgradeRules.level(levels, def.id)
 		local maxLevel = UpgradeRules.maxLevel(def)
 		table.insert(rows, {
 			id = def.id,
 			name = def.name,
 			blurb = def.blurb,
-			level = level,
+			level = defLevel,
 			maxLevel = maxLevel,
-			cost = UpgradeRules.costOfNext(def, level),
-			now = UpgradeRules.describe(def, level),
-			nextText = if level < maxLevel then UpgradeRules.describe(def, level + 1) else nil,
+			cost = UpgradeRules.costOfNext(def, defLevel),
+			now = UpgradeRules.describe(def, defLevel),
+			nextText = if defLevel < maxLevel
+				then UpgradeRules.describe(def, defLevel + 1)
+				else nil,
 			locked = UpgradeRules.missingRequirement(levels, def),
 		})
 	end

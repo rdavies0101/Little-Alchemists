@@ -52,7 +52,7 @@ function PluckPanel.new(parent: ScreenGui, callback: (number, number) -> ()): Pa
 	frame.Visible = false
 	frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	frame.Position = UDim2.fromScale(0.5, 0.55)
-	frame.Size = UDim2.new(0.82, 0, 0.49, 0)
+	frame.Size = UDim2.fromScale(0.82, 0.49)
 	frame.BackgroundColor3 = Color3.fromRGB(49, 35, 44)
 	frame.ZIndex = 8
 	frame.Parent = parent

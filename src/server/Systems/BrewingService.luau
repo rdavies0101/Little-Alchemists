@@ -1416,7 +1416,7 @@ end
 -- A crush report: `done` = fraction of the path covered since the last report,
 -- `accuracy` = how close to the line that stretch was (0-1). Progress is capped
 -- at the fastest allowed pace, so the reported numbers can't skip the work.
-local function crushReport(session: Session, report: unknown)
+local function _crushReport(session: Session, report: unknown)
 	if typeof(report) ~= "table" then
 		return
 	end

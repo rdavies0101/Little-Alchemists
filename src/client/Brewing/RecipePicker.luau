@@ -529,7 +529,7 @@ function Picker.new(playerGui, onSelect, onClose)
 			0,
 			53
 		)
-		self.filter.Position = if narrow then UDim2.new(0, 12, 0, 54) else UDim2.new(1, -173, 0, 4)
+		self.filter.Position = if narrow then UDim2.fromOffset(12, 54) else UDim2.new(1, -173, 0, 4)
 		self.filter.Size = if narrow then UDim2.new(1, -24, 0, 44) else UDim2.fromOffset(112, 46)
 		local offset = if narrow then 103 else 53
 		page.Position = UDim2.fromOffset(9, offset)

@@ -202,7 +202,7 @@ function M.EmitBubbles(parent, surface, opt)
 	local rng = Random.new(opt.seed or 71)
 	local n = math.clamp(opt.count or 7, 1, 16)
 	local lifetime = opt.duration or 0.65
-	for i = 1, n do
+	for _ = 1, n do
 		local a = rng:NextNumber(0, math.pi * 2)
 		local r = rng:NextNumber(0.05, opt.radius or 0.54)
 		local v = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
@@ -232,7 +232,7 @@ function M.EmitDust(parent, point, opt)
 	root.Name = "CrushingDust"
 	root.Parent = parent
 	local rng = Random.new(opt.seed or 42)
-	for i = 1, math.clamp(opt.count or 8, 1, 16) do
+	for _ = 1, math.clamp(opt.count or 8, 1, 16) do
 		local a = rng:NextNumber(0, math.pi * 2)
 		local r = rng:NextNumber(0.08, 0.26)
 		local p = effectPart(

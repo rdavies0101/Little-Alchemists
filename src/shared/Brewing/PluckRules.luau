@@ -1,5 +1,5 @@
 --!strict
-local PrepRules = require(script.Parent.PrepRules)
+local _PrepRules = require(script.Parent.PrepRules)
 local PluckRules = {}
 
 export type Round = {
@@ -17,10 +17,10 @@ local layouts = require(script.Parent.PlantLayout)
 local assembly = require(script.Parent.SprigAssembly)
 function PluckRules.new(
 	id: number,
-	rarity: string?,
+	_rarity: string?,
 	rng: Random,
 	ingredientId: string?,
-	recipeTier: number?,
+	_recipeTier: number?,
 	previousMask: string?
 ): Round
 	local key = assembly.key(ingredientId or "sunbloom")

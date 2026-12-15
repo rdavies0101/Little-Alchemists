@@ -171,7 +171,8 @@ return {
 			swatch.BackgroundTransparency = 0
 			swatch.BackgroundColor3 = Color3.fromHex(shades[name])
 			Instance.new("UICorner", swatch).CornerRadius = UDim.new(0, 11)
-			local edge = Instance.new("UIStroke", swatch)
+			local edge = Instance.new("UIStroke")
+			edge.Parent = swatch
 			edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 			edge.Thickness = 2
 			edge.Color = Color3.fromRGB(255, 225, 139)
@@ -200,8 +201,8 @@ return {
 			maxWidth = 312
 			row.CanvasSize = off(272, 0)
 			local move = require(RS.Shared.Net).waitFor("MoveAction")
-			local title = label(shop, "Title", 8, 7, 243, 28, 18)
-			title.Text = "Test shop  ·  This session"
+			local shopTitle = label(shop, "Title", 8, 7, 243, 28, 18)
+			shopTitle.Text = "Test shop  ·  This session"
 			local list = scroll(shop, "Styles", 10, 38, 286, 182)
 			list.ScrollingDirection = Enum.ScrollingDirection.Y
 			list.CanvasSize = off(0, 390)
@@ -253,9 +254,9 @@ return {
 		table.insert(keys, 2, "Cloak")
 		maxWidth += 68
 		row.CanvasSize = off(#keys * 68, 0)
-		local dyes = panel(menu, 0, 64, 300, 186)
-		dyes.Name = "CloakDyes"
-		dyes.Visible = false
+		local cloakDyes = panel(menu, 0, 64, 300, 186)
+		cloakDyes.Name = "CloakDyes"
+		cloakDyes.Visible = false
 		local colours = {
 			Ruby = Color3.fromHex("CF3451"),
 			Tangerine = Color3.fromHex("EF742B"),
@@ -268,7 +269,7 @@ return {
 			local final = i == 7
 			local w = final and 282 or 92
 			local b = button(
-				dyes,
+				cloakDyes,
 				v,
 				9 + ((i - 1) % 3) * 94,
 				9 + math.floor((i - 1) / 3) * 56,
@@ -283,12 +284,12 @@ return {
 			)
 			local bg = img(b, "GoldButton", 1, 1, w - 2, 52)
 			bg.ImageColor3 = colours[v] or Color3.new(1, 1, 1)
-			local title = label(b, "Choice", 0, 0, w, 54, 15)
-			title.TextColor3 = Color3.new(1, 1, 1)
-			title.TextStrokeTransparency = 0.1
+			local choiceTitle = label(b, "Choice", 0, 0, w, 54, 15)
+			choiceTitle.TextColor3 = Color3.new(1, 1, 1)
+			choiceTitle.TextStrokeTransparency = 0.1
 			local function mark()
 				local locked = final and player:GetAttribute("StarstillUnlocked") ~= true
-				title.Text = (player:GetAttribute("CloakChoice") == v and "V " or "")
+				choiceTitle.Text = (player:GetAttribute("CloakChoice") == v and "V " or "")
 					.. v
 					.. (locked and "  �  Locked" or "")
 				bg.ImageTransparency = locked and 0.65 or 0
@@ -298,7 +299,7 @@ return {
 			mark()
 		end
 		local function expand(on)
-			dyes.Visible = false
+			cloakDyes.Visible = false
 			shop.Visible = false
 			open = on
 			clock.Visible = not pg:GetAttribute("ActiveBrew")
@@ -335,10 +336,10 @@ return {
 		local first, a = option(1)
 		local second, b = option(2)
 		local function refresh()
-			dyes.Visible = mode == "Settings"
+			cloakDyes.Visible = mode == "Settings"
 			local height = math.min(252, (gui.AbsoluteSize.Y - 68) / ms.Scale - 68)
 			popup.Size = off(292, mode == "Settings" and math.max(158, height) or 118)
-			dyes.Size = off(276, math.max(38, height - 120))
+			cloakDyes.Size = off(276, math.max(38, height - 120))
 			if mode == "Bag" then
 				a.Text = "Satchel  " .. count .. " / " .. capacity
 				b.Text = count > 1 and "Shuffle potions" or "Close"
@@ -373,7 +374,7 @@ return {
 				end
 				mode = mode == key and "" or key
 				popup.Visible = mode ~= "" and mode ~= "Shop" and mode ~= "Cloak"
-				dyes.Visible = mode == "Cloak"
+				cloakDyes.Visible = mode == "Cloak"
 				shop.Visible = mode == "Shop"
 				refresh()
 			end)

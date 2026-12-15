@@ -20,7 +20,8 @@ end
 local function rounded(f, r, border)
 	Instance.new("UICorner", f).CornerRadius = UDim.new(0, r)
 	if border then
-		local s = Instance.new("UIStroke", f)
+		local s = Instance.new("UIStroke")
+		s.Parent = f
 		s.Color = gold
 		s.Thickness = 2
 		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -89,7 +90,8 @@ function Panel:show(snap)
 	board.Ambient = Color3.fromRGB(175, 161, 157)
 	board.LightColor = Color3.fromRGB(255, 238, 212)
 	board.LightDirection = Vector3.new(0.45, -1, 0.3)
-	local cam = Instance.new("Camera", board)
+	local cam = Instance.new("Camera")
+	cam.Parent = board
 	cam.CFrame = Visuals.CameraCFrame(CFrame.identity, Trace.height)
 	cam.FieldOfView = math.deg(2 * math.atan(Trace.width / (2 * Trace.height)))
 	board.CurrentCamera = cam

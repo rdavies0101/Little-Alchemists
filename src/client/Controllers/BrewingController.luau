@@ -17,7 +17,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 
 local BrewHUD = require(script.Parent.Parent.Brewing.BrewHUD)
 local CameraRig = require(script.Parent.Parent.Brewing.CameraRig)
-local CrushPad = require(script.Parent.Parent.Brewing.CrushPad)
+local _CrushPad = require(script.Parent.Parent.Brewing.CrushPad)
 local DebugState = require(script.Parent.Parent.Brewing.DebugState)
 local StationMotion = require(script.Parent.Parent.Brewing.StationMotion)
 local StirMethods = require(script.Parent.Parent.Brewing.StirMethods)
@@ -425,7 +425,8 @@ local function guideUI(parent: PlayerGui)
 		line.BackgroundColor3 = gold
 		line.Parent = arrow
 		Instance.new("UICorner", line).CornerRadius = UDim.new(1, 0)
-		local border = Instance.new("UIStroke", line)
+		local border = Instance.new("UIStroke")
+		border.Parent = line
 		border.Color = plum
 		border.Thickness = 1.7
 	end
@@ -604,7 +605,8 @@ local function countdown(snap: Types.BrewSnapshot?)
 		badge.Font = Enum.Font.FredokaOne
 		badge.ZIndex = 45
 		Instance.new("UICorner", badge).CornerRadius = UDim.new(0.5, 0)
-		local border = Instance.new("UIStroke", badge)
+		local border = Instance.new("UIStroke")
+		border.Parent = badge
 		border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		border.Color = Color3.fromRGB(240, 191, 102)
 		border.Thickness = 2

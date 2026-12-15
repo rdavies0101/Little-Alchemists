@@ -4,12 +4,12 @@
 local AssetService = game:GetService("AssetService")
 local MATS = {
 	[0] = Enum.Material.Grass,
-	Enum.Material.LeafyGrass,
-	Enum.Material.Rock,
-	Enum.Material.Ground,
-	Enum.Material.Cobblestone,
-	Enum.Material.Mud,
-	Enum.Material.Sand,
+	[1] = Enum.Material.LeafyGrass,
+	[2] = Enum.Material.Rock,
+	[3] = Enum.Material.Ground,
+	[4] = Enum.Material.Cobblestone,
+	[5] = Enum.Material.Mud,
+	[6] = Enum.Material.Sand,
 }
 local X0, Z0, YMIN = -1360, -1380, -24
 local SHIFT = -2 -- terrain renders ~2 studs above the occupancy height

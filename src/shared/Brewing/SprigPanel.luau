@@ -13,12 +13,13 @@ task.defer(function()
 	end
 end)
 local art = require(b.PluckVisuals)
-local input = game:GetService("UserInputService")
+local _input = game:GetService("UserInputService")
 local Panel = {}
 Panel.__index = Panel
 export type Panel = any
 local function title(frame, y)
-	local t = Instance.new("TextLabel", frame)
+	local t = Instance.new("TextLabel")
+	t.Parent = frame
 	t.BackgroundTransparency = 1
 	t.TextColor3 = Color3.fromRGB(255, 236, 191)
 	t.Font = Enum.Font.GothamBold
@@ -38,7 +39,8 @@ function Panel.new(parent, send)
 	f.Visible = false
 	f.Parent = parent
 	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 16)
-	local line = Instance.new("UIStroke", f)
+	local line = Instance.new("UIStroke")
+	line.Parent = f
 	line.Color = Color3.fromRGB(231, 175, 81)
 	line.Thickness = 2
 	local function resize()
@@ -47,7 +49,8 @@ function Panel.new(parent, send)
 	end
 	resize()
 	parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
-	local v = Instance.new("ViewportFrame", f)
+	local v = Instance.new("ViewportFrame")
+	v.Parent = f
 	v.Size = UDim2.fromScale(0.98, 0.80)
 	v.Position = UDim2.fromScale(0.01, 0.10)
 	v.BackgroundColor3 = Color3.fromRGB(163, 112, 72)
@@ -152,11 +155,12 @@ function Panel:render(round)
 		self.id = round.id
 		self.held = nil
 		self.bed:ClearAllChildren()
-		local cam = Instance.new("Camera", self.bed)
+		local cam = Instance.new("Camera")
+		cam.Parent = self.bed
 		cam.CFrame = CFrame.lookAt(Vector3.yAxis * 14, Vector3.zero, -Vector3.zAxis)
 		cam.FieldOfView = math.deg(2 * math.atan(3.52 / 28))
 		self.bed.CurrentCamera = cam
-		local model, items, key, kind = assembly.assemble(round, self.bed, CFrame.identity, 1)
+		local _model, items, key, kind = assembly.assemble(round, self.bed, CFrame.identity, 1)
 		self.items = items
 		self.title.Text = key
 			.. "   •   Pick healthy "

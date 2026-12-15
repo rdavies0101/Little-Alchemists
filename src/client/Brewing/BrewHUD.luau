@@ -9,7 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Fuels = require(ReplicatedStorage.Shared.Brewing.Fuels)
 local Types = require(ReplicatedStorage.Shared.Types)
-local PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
+local _PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 local UiArt = require(ReplicatedStorage.Shared.Ui.UiArt)
 local EnchantedImages = require(ReplicatedStorage.Shared.Ui.EnchantedImageIds)
@@ -522,7 +522,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 		UDim2.fromOffset(METER_W, 124)
 	)
 	local function fitMeters()
-		local w, h = gui.AbsoluteSize.X, gui.AbsoluteSize.Y
+		local w, _h = gui.AbsoluteSize.X, gui.AbsoluteSize.Y
 		local s = math.min(ScreenScale.value(), math.max(0.64, (w - 24) / (TOP_W + METER_W)))
 		if w >= 480 then
 			metersScale.Scale = s
