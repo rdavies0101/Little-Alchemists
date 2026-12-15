@@ -7,7 +7,6 @@
 -- single-page view (phones): the client just shows one or two at a time.
 
 local Effects = require(script.Parent.Parent.Brewing.Effects)
-local Fuels = require(script.Parent.Parent.Brewing.Fuels)
 local Ingredients = require(script.Parent.Parent.Brewing.Ingredients)
 local Recipes = require(script.Parent.Parent.Brewing.Recipes)
 local Types = require(script.Parent.Parent.Types)
@@ -221,21 +220,6 @@ local function ingredients(): Chapter
 	return { id = "ingredients", title = "Ingredients", pages = pages }
 end
 
-local function firewood(): Chapter
-	local rows: { Row } = {}
-	for _, fuel in Fuels.list do
-		table.insert(rows, { heading = true, label = fuel.name, color = fuel.color })
-		table.insert(rows, { label = fuel.blurb, value = `burns {fuel.burnTime} s` })
-	end
-	local fuelPage: Page = {
-		title = "Firewood",
-		subtitle = "Each log heats the cauldron differently.",
-		rows = rows,
-		note = "Shovel sand on the fire to cool it quickly.",
-	}
-	return { id = "firewood", title = "Firewood", pages = { fuelPage } }
-end
-
 -- All chapters, in tab order.
 function CodexPages.build(snap: Snapshot): { Chapter }
 	local skills: Chapter = {
@@ -248,7 +232,7 @@ function CodexPages.build(snap: Snapshot): { Chapter }
 			{ title = "Merchant", skill = "Merchant", rows = {} },
 		},
 	}
-	return { alchemist(snap), skills, recipes(snap), ingredients(), firewood() }
+	return { alchemist(snap), skills, recipes(snap), ingredients() }
 end
 
 return CodexPages

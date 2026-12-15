@@ -1,5 +1,6 @@
 local RS = game:GetService("ReplicatedStorage")
 local Tween = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Art = require(RS.Shared.Ui.EnchantedImageIds)
 local Feedback = require(script.Parent.Feedback)
 local off = UDim2.fromOffset
@@ -117,8 +118,8 @@ return {
 		pg:GetAttributeChangedSignal("MarketCoins"):Connect(gold)
 		gold()
 		local level = make("Frame", gui, "CampLevel", 0, 0, 214, 72)
-		level.AnchorPoint = Vector2.one
-		level.Position = UDim2.new(1, -4, 1, -2)
+		level.AnchorPoint = Vector2.new(0, 1)
+		level.Position = UDim2.new(0, 4, 1, -2)
 		local ls = scale(level)
 		panel(level, 24, 6, 190, 60)
 		img(level, "LevelShield", 0, 0, 62, 72, 3)
@@ -446,7 +447,10 @@ return {
 			cap.Position = off(x, 149 + visibleRows * 94)
 			cap2.Visible = columns == 2
 			cap2.Position = off(x + 88, 153 + visibleRows * 94)
-			level.Position = UDim2.new(1, -5, 1, -5)
+			-- Bottom-left, clear of the touch thumbstick.
+			local touch = UserInputService.TouchEnabled
+			local leftPad = if touch and not portrait then math.clamp(w * 0.18, 120, 200) else 5
+			level.Position = UDim2.new(0, leftPad, 1, if touch and portrait then -126 else -5)
 			title.TextScaled = true
 			money.TextScaled = true
 			period.TextScaled = true

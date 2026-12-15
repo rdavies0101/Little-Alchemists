@@ -20,13 +20,13 @@ local IntroSteps: { Step } = {
 	{
 		id = "brew",
 		title = "1. Brew",
-		body = "Pick ingredients from your cupboard, prepare them (chop, crush or steep), and add them to the cauldron. Light the fire first with logs from the woodpile.",
+		body = "Pick ingredients from your cupboard, prepare them (chop, crush or steep), and add them to the cauldron. Switch the fire on first with the lever at the foot of the cauldron.",
 		icon = "🔥",
 	},
 	{
 		id = "stir",
 		title = "2. Stir and watch the heat",
-		body = "Stir at the right speed to make progress. Too hot? Scoop sand onto the fire. A faster, steadier brew earns more stars.",
+		body = "Stir at the right speed to make progress. Turn the heat dial on the cauldron screen to keep the heat in the gold; the target drifts as you brew. A faster, steadier brew earns more stars.",
 		icon = "🥄",
 	},
 	{

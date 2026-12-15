@@ -196,32 +196,15 @@ export type Recipe = {
 
 export type BrewTuning = {
 	AmbientHeat: number,
-	HeatCoolPerSecond: number,
-	MaxBurningLogs: number,
+	HeatFollowPerSecond: number,
+	DialStart: number,
+	HeatDriftSpan: number,
+	BrewStageSeconds: number,
 	StirIdleSpeed: number,
 	PartialProgressRate: number,
 	MinQuality: number,
-	SandCoolTotal: number,
-	SandCoolPerSecond: number,
-	MaxSandCharge: number,
-	OverheatLookahead: number,
 	PrepQualityWeight: number,
 }
-
--- Fuel (logs) -------------------------------------------------------------
-
-export type Fuel = {
-	id: string,
-	name: string,
-	blurb: string, -- one-line description for the woodpile tile
-	power: number, -- heat added per second while burning at full strength
-	burnTime: number, -- seconds the log burns
-	ramp: number, -- seconds to reach full power (big logs warm up slowly)
-	scale: number, -- size of the carried log
-	color: Color3,
-}
-
-export type BurningLog = { fuelId: string, age: number }
 
 -- Brewing state, server-owned ---------------------------------------------
 
@@ -231,12 +214,15 @@ export type BrewState = {
 	elapsed: number, -- progress seconds in current step
 	added: boolean, -- current step's ingredient is in the pot
 	heat: number,
-	lit: boolean, -- the fire has been lit with a first log
-	logs: { BurningLog }, -- logs currently in the hearth
+	lit: boolean, -- the fire switch at the cauldron base is on
+	dial: number, -- heat dial setpoint 0-100; the pot warms towards it while lit
 	stirSpeed: number, -- turns per second, measured by the server
-	complete: boolean,
-	totalTime: number, -- seconds since the recipe was chosen
-	sand: number, -- cooling still to be applied from shovelled sand
+	-- After the last stir the potion brews by itself for a moment (the brew
+	-- stage). An auto cauldron can skip stirring and start straight here.
+	brewing: boolean,
+	brewLeft: number, -- seconds of the brew stage still to run
+	complete: boolean, -- potion finished (after the brew stage)
+	totalTime: number, -- stirring seconds since the recipe was chosen (the brew stage does not count)
 	prepScores: { number }, -- 0-1 score of each prepared ingredient added
 	-- Upgrade effects fixed when the recipe is chosen (nil = none):
 	masterChance: number?,
@@ -268,15 +254,16 @@ export type RecipeView = {
 	added: boolean,
 	progress: number, -- 0-1 over the whole recipe
 	heat: number,
-	lit: boolean,
-	logsBurning: number,
+	lit: boolean, -- fire switch on
+	dial: number, -- heat dial setpoint
 	stirSpeed: number, -- turns per second
-	heatRange: Range,
+	heatRange: Range, -- this moment's target band (it drifts as the step progresses)
 	stirRange: Range, -- turns per second
 	stirPattern: StirPattern,
 	warning: Warning,
-	heatForecast: number, -- highest heat expected in the next few seconds
-	sand: number, -- cooling from sand still to come
+	brewing: boolean, -- brew stage running
+	brewLeft: number, -- seconds left of the brew stage
+	brewTotal: number, -- length of the brew stage
 	complete: boolean,
 	elapsed: number, -- seconds since the recipe was chosen
 	par: number, -- par finish time in seconds
@@ -325,7 +312,6 @@ export type BrewSnapshot = {
 		attempts: number,
 	}?,
 	cupboardOpen: boolean,
-	woodOpen: boolean, -- woodpile panel (choose a log)
 	potionReady: boolean, -- finished potion waits at the cauldron to be collected
 	carrying: string?, -- display name of held item
 	hint: string,
@@ -363,8 +349,8 @@ export type BrewVerb =
 	| "selectRecipe"
 	| "pick"
 	| "closeCupboard"
-	| "pickLog"
-	| "closeWood"
+	| "fire"
+	| "dial"
 	| "back"
 	| "chop"
 	| "pluck"

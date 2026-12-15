@@ -2,9 +2,9 @@
 -- Automated alchemists for load testing six busy camps (charter: one human plus
 -- five bots). Each bot claims a free camp, spawns a humanoid, and brews the
 -- practice recipes in turn by physically walking between the real stations:
--- woodpile -> cauldron to light the fire, cupboard -> chopping board / mortar ->
--- cauldron for each ingredient, stirring at the cauldron, sand or more logs when
--- the heat drifts. The brew itself runs on the same BrewRules as players and
+-- cauldron to switch the fire on, cupboard -> chopping board / mortar ->
+-- cauldron for each ingredient, stirring at the cauldron and turning the heat
+-- dial to follow the band as it drifts. The brew itself runs on the same BrewRules as players and
 -- drives the same camp attributes, so every client sees fire, spoon and colour.
 --
 -- Not the same as a player: bots skip the HUD, remotes and prompts (BrewingService
@@ -28,16 +28,7 @@ local CampService = require(script.Parent.CampService)
 local Network = require(script.Parent.Network)
 
 type Camp = CampService.Camp
-type StationKey =
-	"cauldron"
-	| "wood"
-	| "sand"
-	| "cupboard"
-	| "chop"
-	| "grind"
-	| "infuse"
-	| "bin"
-	| "exit"
+type StationKey = "cauldron" | "fire" | "cupboard" | "chop" | "grind" | "infuse" | "bin" | "exit"
 
 type Bot = {
 	index: number,
@@ -158,13 +149,17 @@ end
 local function publish(bot: Bot)
 	local model = bot.camp.model
 	local brew = bot.brew
-	model:SetAttribute("Brewing", brew ~= nil and not brew.complete and brew.added)
+	model:SetAttribute(
+		"Brewing",
+		brew ~= nil and not brew.complete and (brew.added or brew.brewing)
+	)
 	model:SetAttribute("Heat", if brew then math.floor(brew.heat + 0.5) else 0)
 	model:SetAttribute(
 		"Flame",
 		if brew then math.floor(BrewRules.flame(brew) * 100 + 0.5) / 100 else 0
 	)
 	model:SetAttribute("FireLit", brew ~= nil and brew.lit)
+	CampService.setFireSwitch(bot.camp, brew ~= nil and brew.lit)
 	model:SetAttribute(
 		"StirSpeed",
 		if brew then math.floor(brew.stirSpeed * 100 + 0.5) / 100 else 0
@@ -272,57 +267,27 @@ local function stirTarget(step: Types.RecipeStep): number
 	return step.stir[1] + (step.stir[2] - step.stir[1]) * CFG.StirBandPosition
 end
 
-local function fetchLog(bot: Bot, fuelId: string): boolean
+-- Switch the fire on at the cauldron.
+local function lightFire(bot: Bot): boolean
 	setHeld(bot, nil)
-	if not goTo(bot, "wood") or not pause() then
-		return false
-	end
-	setHeld(bot, Color3.fromRGB(150, 104, 62))
-	if not goTo(bot, "cauldron") then
+	if not goTo(bot, "cauldron") or not pause() then
 		return false
 	end
 	local brew = bot.brew
-	setHeld(bot, nil)
-	if brew then
-		local wasLit = brew.lit
-		if BrewRules.addLog(brew, fuelId, TUNING) then
-			cue(bot, if wasLit then "Fuel" else "Ignite")
-		end
+	if brew and BrewRules.setFire(brew, true) then
+		cue(bot, "Ignite")
 	end
 	return true
 end
 
-local function fetchSand(bot: Bot): boolean
-	if not goTo(bot, "sand") then
-		return false
+-- Keep the heat dial on the middle of the step's (drifting) band.
+local function tendFire(brew: Types.BrewState)
+	local step = BrewRules.current(brew)
+	if not step then
+		return
 	end
-	task.wait(CFG.ScoopSeconds)
-	setHeld(bot, Color3.fromRGB(222, 196, 140))
-	if not goTo(bot, "cauldron") then
-		return false
-	end
-	task.wait(Config.Brewing.SandPourSeconds)
-	setHeld(bot, nil)
-	local brew = bot.brew
-	if brew and BrewRules.addSand(brew, TUNING) then
-		cue(bot, "Sand")
-	end
-	return true
-end
-
--- Keep the heat inside the step's window: more fuel when it will run cold,
--- sand when it is heading over the top. Returns after one errand (or none).
-local function tendFire(bot: Bot, brew: Types.BrewState, step: Types.RecipeStep)
-	local low, high = step.heat[1], step.heat[2]
-	local forecast = BrewRules.forecastHeat(brew, TUNING, 12)
-	if forecast > high - 1 and brew.sand < 1 then
-		bot.mode = "arena"
-		fetchSand(bot)
-	elseif brew.heat < low + 3 and forecast < low + 5 and #brew.logs < TUNING.MaxBurningLogs then
-		bot.mode = "arena"
-		local gap = (low + high) / 2 - brew.heat
-		fetchLog(bot, if gap > 12 then "split" else "kindling")
-	end
+	local band = BrewRules.heatBand(brew, step, TUNING)
+	BrewRules.setDial(brew, (band[1] + band[2]) / 2)
 end
 
 local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
@@ -332,7 +297,7 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 	local started = os.clock()
 	local limit = recipe.parSeconds * CFG.StallParFactor
 
-	if not fetchLog(bot, "split") then
+	if not lightFire(bot) then
 		return false
 	end
 	while bot.alive and not brew.complete do
@@ -364,9 +329,7 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 		if not goTo(bot, "cauldron") then
 			return false
 		end
-		if not brew.lit then
-			fetchLog(bot, "split")
-		end
+		tendFire(brew)
 		setHeld(bot, nil)
 		if BrewRules.add(brew, step.ingredientId, true, Config.Prep.BotScore) then
 			cue(bot, "Add")
@@ -374,7 +337,7 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 		-- Stir until this card is done, tending the fire between turns.
 		local stepIndex = brew.stepIndex
 		while bot.alive and not brew.complete and brew.stepIndex == stepIndex do
-			bot.mode = "stir"
+			bot.mode = if brew.brewing then "arena" else "stir"
 			task.wait(0.5)
 			if os.clock() - started > limit then
 				stats.abandoned += 1
@@ -384,10 +347,7 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 				return true
 			end
 			if not brew.complete and brew.stepIndex == stepIndex then
-				tendFire(bot, brew, step)
-				if bot.mode ~= "stir" and bot.alive then
-					goTo(bot, "cauldron")
-				end
+				tendFire(brew)
 			end
 		end
 		bot.mode = "arena"
