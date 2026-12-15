@@ -252,6 +252,19 @@ function DataService.isPersistent(player: Player): boolean
 	return entry ~= nil and entry.persistent
 end
 
+-- Replaces the player's profile with a brand new one and saves it at once.
+-- For the testing reset button: the caller should send the player back to the
+-- menu afterwards so every system reloads from the fresh profile.
+function DataService.reset(player: Player): boolean
+	local entry = entries[player]
+	if not entry or entry.released then
+		return false
+	end
+	entry.profile = ProfileSchema.default()
+	save(player, entry, false)
+	return true
+end
+
 -- Runs for every player whose profile loads (and for ones already loaded).
 function DataService.onLoaded(listener: (Player, Profile) -> ())
 	table.insert(loadedListeners, listener)

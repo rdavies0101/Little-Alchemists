@@ -301,6 +301,12 @@ return table.freeze({
 	}),
 
 	Testing = table.freeze({
+		-- Reset button for retesting: wipes the player's saved profile (potions,
+		-- ingredients, upgrades, XP, tour progress) and sends them back to the
+		-- menu to rejoin with a fresh start. TURN OFF before any real release.
+		ResetButton = table.freeze({
+			Enabled = true,
+		}),
 		-- Free dispenser stock: when a player's data loads, each potion's stock
 		-- (what they see in its dispenser) is topped up to one dose per entry in
 		-- Qualities, at those qualities. Only tops up, never removes. NOTE: the
