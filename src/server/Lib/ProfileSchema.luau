@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Types = require(ReplicatedStorage.Shared.Types)
+local RequestRules = require(ReplicatedStorage.Shared.Delivery.RequestRules)
 local UpgradeRules = require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
 
 type Profile = Types.PlayerProfile
@@ -45,11 +46,13 @@ function ProfileSchema.default(): Profile
 		upgrades = {},
 		learnedRecipes = {},
 		introDone = false,
+		requests = {},
 	}
 end
 
 -- Saved upgrade ids kept per profile, known or not (a removed upgrade may come back).
 local MAX_UPGRADE_ENTRIES = 64
+local MAX_REQUEST_ENTRIES = 64
 
 local function isWholeNumber(value: any): boolean
 	return typeof(value) == "number" and value == value and value == math.floor(value)
@@ -92,6 +95,22 @@ local function sanitize(raw: any): Profile
 		end
 	end
 	profile.introDone = raw.introDone == true
+	if typeof(raw.requests) == "table" then
+		local kept = 0
+		for slug, saved in raw.requests do
+			if typeof(slug) == "string" and #slug <= 48 and kept < MAX_REQUEST_ENTRIES then
+				local clean = RequestRules.cleanSaved(
+					saved,
+					Config.Requests.Portraits,
+					#Config.Requests.Messages
+				)
+				if clean then
+					profile.requests[slug] = clean
+					kept += 1
+				end
+			end
+		end
+	end
 	local satchelCapacity = UpgradeRules.satchelCapacity(profile.upgrades)
 	local potions = raw.potions
 	if typeof(potions) == "table" then
@@ -259,6 +278,14 @@ function ProfileSchema.serialize(profile: Profile): any
 	for _, item in profile.potions.satchel do
 		table.insert(satchel, { recipeId = item.recipeId, quality = item.quality })
 	end
+	local requests: { [string]: Types.SavedRequest } = {}
+	for slug, saved in profile.requests do
+		requests[slug] = {
+			request = if saved.request then table.clone(saved.request) else nil,
+			readyAt = saved.readyAt,
+			rerolls = saved.rerolls,
+		}
+	end
 	return {
 		version = ProfileSchema.VERSION,
 		coins = profile.coins,
@@ -282,6 +309,7 @@ function ProfileSchema.serialize(profile: Profile): any
 		upgrades = table.clone(profile.upgrades),
 		learnedRecipes = table.clone(profile.learnedRecipes),
 		introDone = profile.introDone,
+		requests = requests,
 	}
 end
 

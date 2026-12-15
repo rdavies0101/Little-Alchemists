@@ -871,6 +871,70 @@ return table.freeze({
 		MaxIngredientRewardsPerDay = 3,
 	}),
 
+	-- District delivery requests: every player has one request per sub-district,
+	-- saved with the profile. The notice board opens the town map; tapping a
+	-- district name opens its request.
+	Requests = table.freeze({
+		Enabled = true,
+		Portraits = 24, -- customer looks shared by every player's requests
+		Doses = { 1, 3 },
+		-- Minimum quality asked, picked at random, per tier: rarer customers are fussier.
+		QualityOptions = { { 0, 0, 40, 60 }, { 40, 60, 80 }, { 60, 80, 80 } },
+		GoldMultiplier = 1.6, -- on the potion's base price per dose
+		XpPerDose = 12,
+		IngredientCount = { 1, 2 }, -- ingredient reward per request (min, max)
+		-- Chance the reward is an ingredient for a potion they cannot brew yet
+		-- (otherwise a restock for ones they can). Rarer customers give rarer ones.
+		NewIngredientChance = 0.25,
+		-- Customer rarity = the potion tier they ask for. Only tiers the player can
+		-- brew are offered, so rarer customers need investment. Weights and gold
+		-- multipliers are per tier (I, II, III).
+		-- Higher tiers are a big investment and a big payoff: they come up rarely
+		-- (about 1 in 5 for tier II, 1 in 20 for tier III once unlocked) and pay much more.
+		TierWeights = { 78, 18, 4 },
+		TierGold = { 1, 2.5, 6 },
+		TierXp = { 1, 2, 4 },
+		TierIngredientBonus = { 0, 1, 2 }, -- extra ingredients on top of IngredientCount
+		-- Portraits 1..16 common, 17..21 uncommon, 22..24 rare.
+		PortraitSplit = { 16, 21 }, -- only for requests with no real resident to use
+		-- Which town residents can be customers, by their role, and how rare they are.
+		-- Walking residents are left out so a customer can be found at home.
+		RoleTier = {
+			Townsperson = 1,
+			Villager = 1,
+			Farmer = 1,
+			Miner = 1,
+			Rabbit = 1,
+			Otter = 1,
+			Merchant = 2,
+			Hunter = 2,
+			Fox = 2,
+			Owl = 2,
+			Adventurer = 3,
+			Noble = 3,
+			Mage = 3,
+		},
+		CustomersPerDistrict = 18, -- nearest residents of the district's colour
+		-- Reroll: pay gold to swap a request for a new customer (a gold sink). The
+		-- cost is by the current request's tier and rises with each reroll in that
+		-- district until a request is handed in.
+		Reroll = table.freeze({ Cost = { 20, 60, 160 }, Escalation = 0.5 }),
+		-- Chance, by customer tier, that a request also teaches a recipe the player
+		-- could buy next (never above the customer's own tier).
+		RecipeChance = { 0, 0.15, 0.3 },
+		RecipeRefundShare = 0.5, -- if already learned at hand-in: this share of its price in gold
+		RefillSeconds = 90, -- after a request is done, until the next one
+		DeliverRange = 34.67, -- studs from a delivery spot in that district
+		Messages = {
+			"Could you brew this for me? I would be so grateful!",
+			"I have been waiting all week for one of these.",
+			"The whole street has been asking for this potion.",
+			"Please, only the best will do for my little shop.",
+			"A friend told me you were the alchemist to ask.",
+			"Can you spare a few doses? I will pay well.",
+		},
+	}),
+
 	-- VIPs: appear at a landmark in the outer town for a few minutes, wanting
 	-- one high-quality potion. Everyone hears about it; the first to serve them
 	-- wins the big reward, anyone else who makes it in time gets a thank-you.
