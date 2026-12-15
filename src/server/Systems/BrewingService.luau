@@ -726,6 +726,11 @@ end
 
 local DataService = require(script.Parent.DataService)
 local Looks = require(script.Parent.Parent.Lib.CustomerLooks)
+-- After the first order is served the guide points out of the camp to the
+-- market square in front of it for a while. Weak-keyed so leavers are forgotten.
+local MARKET_HINT_SECONDS = 90
+local marketUntil: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+
 local intro = Config.FirstOrder
 local function order(player: Player): number
 	local profile = DataService.get(player)
@@ -748,6 +753,7 @@ local function serveFirst(session: Session, who: Player, marker: BasePart)
 	end
 	local quality = p.firstOrder
 	p.firstOrder = -1
+	marketUntil[who] = os.clock() + MARKET_HINT_SECONDS
 	session.message = nil
 	local prompt = marker:FindFirstChildOfClass("ProximityPrompt")
 	if prompt then
@@ -848,6 +854,20 @@ end
 local function guidance(session: Session): (string?, Vector3?, string?)
 	local n = order(session.player)
 	if n < 0 then
+		local until_ = marketUntil[session.player]
+		if until_ and session.active and os.clock() < until_ then
+			-- The market ring: open ground between the camp backs and the town
+			-- wall (Config.Map.Hub.OuterWalkInnerRadius out to the plaza edge).
+			-- Aim at the lane beside this camp so the arrow leads out of the
+			-- entrance and round, not through the camp's back wall.
+			local hub = Config.Camps.HubCenter
+			local out = session.camp.cframe.Position - hub
+			local flat = Vector3.new(out.X, 0, out.Z).Unit
+			local lane = CFrame.Angles(0, math.rad(30), 0) * flat
+			local square = hub + lane * Config.Map.Hub.MarketRadius + Vector3.new(0, 1, 0)
+			return "market", square, "exit"
+		end
+		marketUntil[session.player] = nil
 		return nil, nil, nil
 	end
 	if n > 0 then

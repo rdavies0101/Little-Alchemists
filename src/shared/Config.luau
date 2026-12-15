@@ -131,6 +131,9 @@ return table.freeze({
 		Hub = table.freeze({
 			PlazaRadius = 213.33,
 			OuterWalkInnerRadius = 192,
+			-- Where the first-order guide points: the market ring between the camp
+			-- backs and the town wall.
+			MarketRadius = 238, -- between the two MarketRings (228 and 248)
 			LaneWidth = 18.67, -- radial walks between neighbouring camps
 			MainRoadWidth = 21.33,
 		}),
@@ -343,8 +346,8 @@ return table.freeze({
 		-- InnerRingRadius, kept clear of the dispensers at 30/150/270).
 		CustomerCrowd = table.freeze({
 			Enabled = true,
-			MaxCustomers = 15,
-			SpawnEverySeconds = { 1, 3 },
+			MaxCustomers = 30,
+			SpawnEverySeconds = { 1, 2 },
 			HubRadius = 262, -- customers only use spots within this of the hub (covers the market rings)
 			OuterRingRadius = 202.67,
 			OuterRingCount = 12,
