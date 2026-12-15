@@ -54,7 +54,7 @@ function DebugOverlayController.start()
 	toggle.Position = UDim2.fromOffset(4, 4)
 	toggle.Visible = false
 	toggle.Parent = gui
-	
+
 	local panel = Instance.new("TextLabel")
 	panel.Name = "Panel"
 	panel.Visible = false
@@ -74,8 +74,10 @@ function DebugOverlayController.start()
 	padding.PaddingTop = UDim.new(0, 4)
 	padding.Parent = panel
 
-	UserInputService.InputBegan:Connect(function(input,processed)
-		if not processed and input.KeyCode == Enum.KeyCode.F8 then panel.Visible = not panel.Visible end
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not processed and input.KeyCode == Enum.KeyCode.F8 then
+			panel.Visible = not panel.Visible
+		end
 	end)
 
 	toggle.Activated:Connect(function()

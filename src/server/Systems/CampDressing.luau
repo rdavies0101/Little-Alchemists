@@ -7,14 +7,20 @@ local ESTABLISHED_DOSES = 24
 local MASTER_DOSES = 75
 
 function CampDressing.tierFor(doses: number): string
-	if doses >= MASTER_DOSES then return "Master" end
-	if doses >= ESTABLISHED_DOSES then return "Established" end
+	if doses >= MASTER_DOSES then
+		return "Master"
+	end
+	if doses >= ESTABLISHED_DOSES then
+		return "Established"
+	end
 	return "Starter"
 end
 
 local function flatten(model: Model, origin: CFrame)
 	local arena = model:FindFirstChild("Pack01_Arena")
-	if not arena then return end
+	if not arena then
+		return
+	end
 
 	-- The stone floor already spans the full wedge, including beneath the old deck.
 	local equipment = model:FindFirstChild("Equipment")
@@ -22,21 +28,27 @@ local function flatten(model: Model, origin: CFrame)
 	local foot = spare and spare:FindFirstChild("MountOrigin")
 	if spare and spare:IsA("Model") and foot and foot:IsA("BasePart") then
 		local inward = origin:VectorToWorldSpace(Vector3.new(0, 0, -3))
-		spare:PivotTo(spare:GetPivot() + inward + Vector3.yAxis * (origin.Position.Y - foot.Position.Y))
+		spare:PivotTo(
+			spare:GetPivot() + inward + Vector3.yAxis * (origin.Position.Y - foot.Position.Y)
+		)
 	end
 	local jar = equipment and equipment:FindFirstChild("SteepingJar")
 	if jar and jar:IsA("Model") then
 		-- Room to approach the wide vessel without clipping the right rail.
 		jar:PivotTo(jar:GetPivot() + origin:VectorToWorldSpace(Vector3.new(-3, 0, 0)))
 	end
-	for _, name in {"UpperPlatform", "Awning", "Decor"} do
+	for _, name in { "UpperPlatform", "Awning", "Decor" } do
 		local old = arena:FindFirstChild(name)
-		if old then old:Destroy() end
+		if old then
+			old:Destroy()
+		end
 	end
 	local boundaries = arena:FindFirstChild("Boundaries")
 	if boundaries then
 		for _, part in boundaries:GetDescendants() do
-			if part:IsA("BasePart") then part.Transparency = 1 end
+			if part:IsA("BasePart") then
+				part.Transparency = 1
+			end
 		end
 	end
 end
@@ -47,11 +59,15 @@ local function fitWorkshopCauldron(model: Model, tier: string)
 	local equipment = model:FindFirstChild("Equipment")
 	local cauldron = equipment and equipment:FindFirstChild("Cauldron")
 	local marker = cauldron and cauldron:FindFirstChild("MountOrigin")
-	if not kit or not cauldron or not marker or not marker:IsA("BasePart") then return end
+	if not kit or not cauldron or not marker or not marker:IsA("BasePart") then
+		return
+	end
 
 	local modelTier = if tier == "Starter" or tier == "Established" then tier else "Master"
 	local template = kit:FindFirstChild(modelTier .. "Cauldron", true)
-	if not template or not template:IsA("MeshPart") then return end
+	if not template or not template:IsA("MeshPart") then
+		return
+	end
 
 	local visual = template:Clone()
 	visual.Name = "GuildCauldronVisual"
@@ -61,12 +77,16 @@ local function fitWorkshopCauldron(model: Model, tier: string)
 	visual.CanTouch = false
 	visual.CanQuery = false
 	local previous = cauldron:FindFirstChild(visual.Name)
-	if previous then previous:Destroy() end
-	for _, name in {"Hearth", "Body"} do
+	if previous then
+		previous:Destroy()
+	end
+	for _, name in { "Hearth", "Body" } do
 		local legacy = cauldron:FindFirstChild(name)
 		if legacy then
 			for _, part in legacy:GetDescendants() do
-				if part:IsA("BasePart") then part.Transparency = 1 end
+				if part:IsA("BasePart") then
+					part.Transparency = 1
+				end
 			end
 		end
 	end
@@ -74,10 +94,14 @@ local function fitWorkshopCauldron(model: Model, tier: string)
 end
 
 function CampDressing.apply(model: Model, origin: CFrame, tier: string): boolean
-	if model:GetAttribute("CampLayoutTier") == tier then return false end
+	if model:GetAttribute("CampLayoutTier") == tier then
+		return false
+	end
 	local layouts = ServerStorage:FindFirstChild("CampTierLayouts")
 	local source = layouts and layouts:FindFirstChild(tier)
-	if not source or not source:IsA("Model") then return false end
+	if not source or not source:IsA("Model") then
+		return false
+	end
 
 	local layout = source:Clone()
 	layout.Name = "GuildCampDressing"

@@ -28,16 +28,20 @@ local function isNear(player: Player, marker: BasePart): boolean
 end
 
 local function nearby(player: Player): boolean
- local folder=workspace:FindFirstChild("Dispensers")
- if not folder then return false end
- for _,post in folder:GetChildren() do
-  local marker=post:FindFirstChild("Interact")
-  if marker and marker:IsA("BasePart") and isNear(player,marker) then
-   local prompt=marker:FindFirstChild("Dispenser")
-   if prompt and prompt:IsA("ProximityPrompt") and prompt.Enabled then return true end
-  end
- end
- return false
+	local folder = workspace:FindFirstChild("Dispensers")
+	if not folder then
+		return false
+	end
+	for _, post in folder:GetChildren() do
+		local marker = post:FindFirstChild("Interact")
+		if marker and marker:IsA("BasePart") and isNear(player, marker) then
+			local prompt = marker:FindFirstChild("Dispenser")
+			if prompt and prompt:IsA("ProximityPrompt") and prompt.Enabled then
+				return true
+			end
+		end
+	end
+	return false
 end
 
 -- Load out: a list of recipe ids, one entry per dose, taken in order into the
@@ -49,8 +53,10 @@ local function loadOut(player: Player, list: unknown)
 	if not RateLimiter.allow(player, "loadout", 1, 2) then
 		return
 	end
-	if not nearby(player) then return end
- local ids: { string } = {}
+	if not nearby(player) then
+		return
+	end
+	local ids: { string } = {}
 	for i, id in list :: { unknown } do
 		if typeof(i) ~= "number" or typeof(id) ~= "string" or not Recipes.byId[id] then
 			return
@@ -73,20 +79,29 @@ function DispenserService.init()
 	Network.get("PotionAction").OnServerEvent
 		:Connect(function(player: Player, verb: unknown, arg: unknown)
 			if verb == "returnDose" then
-                local cfg=Config.Dispensers
-                if typeof(arg)=="string" and Recipes.byId[arg] and player.Parent==Players
-                    and RateLimiter.allow(player,"dispenser",cfg.ActionsPerSecond,cfg.ActionBurst)
-                    and nearby(player) then
-                    PotionService.putBack(player,arg)
-                end
-            elseif verb == "loadout" then
-                loadOut(player,arg)
-            end
-        end)
+				local cfg = Config.Dispensers
+				if
+					typeof(arg) == "string"
+					and Recipes.byId[arg]
+					and player.Parent == Players
+					and RateLimiter.allow(
+						player,
+						"dispenser",
+						cfg.ActionsPerSecond,
+						cfg.ActionBurst
+					)
+					and nearby(player)
+				then
+					PotionService.putBack(player, arg)
+				end
+			elseif verb == "loadout" then
+				loadOut(player, arg)
+			end
+		end)
 end
 
 function DispenserService.start()
- -- Physical posts and their prompts live in Workspace.Dispensers.
+	-- Physical posts and their prompts live in Workspace.Dispensers.
 end
 
 return DispenserService

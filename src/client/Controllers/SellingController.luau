@@ -77,7 +77,9 @@ local function makeGui(): (ScreenGui, UIScale, UIScale)
 	coinCorner.CornerRadius = UDim.new(1, 0)
 	coinCorner.Parent = coin
 	local coinArt = Skin.icon(coin, "EnchantedCoin", UDim2.fromScale(1, 1))
-	if coinArt then coin.BackgroundTransparency = 1 end
+	if coinArt then
+		coin.BackgroundTransparency = 1
+	end
 
 	coinsLabel = Instance.new("TextLabel")
 	coinsLabel.Name = "Amount"
@@ -148,7 +150,7 @@ local function onState(kind: unknown, a: unknown, b: unknown)
 	if kind == "state" and isView(a) then
 		local view = a :: SellTypes.SellView
 		coinsLabel.Text = tostring(math.floor(view.coins))
-		player:WaitForChild("PlayerGui"):SetAttribute("MarketCoins",view.coins)
+		player:WaitForChild("PlayerGui"):SetAttribute("MarketCoins", view.coins)
 		front = view.front
 	elseif kind == "toast" and typeof(a) == "string" then
 		local tone: SellTypes.ToastTone = if b == "good"

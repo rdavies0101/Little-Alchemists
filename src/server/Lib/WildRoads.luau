@@ -262,10 +262,10 @@ local packed = [==[
 76,16.28,792;80,16.28,792;84,16.28,792;88,16.28,796;92,16.28,796;96,16.28,792;100,16.28,788;104,16.28,784;108,16.28,780;108,16.28,776;108,16.28,772;112,16.28,768;112,16.28,764;112,16.28,760;112,16.28,756;112,16.28,752;112,16.28,748
 ]==]
 for line in packed:gmatch("[^\n]+") do
- local path = {}
- for x,y,z in line:gmatch("([%d%-]+),([%d%.%-]+),([%d%-]+)") do
-  table.insert(path,Vector3.new(tonumber(x),tonumber(y),tonumber(z)))
- end
- table.insert(paths,table.freeze(path))
+	local path = {}
+	for x, y, z in line:gmatch("([%d%-]+),([%d%.%-]+),([%d%-]+)") do
+		table.insert(path, Vector3.new(tonumber(x), tonumber(y), tonumber(z)))
+	end
+	table.insert(paths, table.freeze(path))
 end
 return table.freeze(paths)

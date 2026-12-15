@@ -57,7 +57,9 @@ function StirSweep.start(ctx: Context): () -> ()
 	overlay.BackgroundTransparency = 1
 	overlay.Parent = ctx.layer
 	local points = {}
-	for i, point in path.points do points[i] = point * scale end
+	for i, point in path.points do
+		points[i] = point * scale
+	end
 	local visual = Visual.new(ctx, ctx.pattern, points)
 	local target = spot(overlay, "NextPoint", 10, Color3.fromRGB(255, 195, 84))
 	target.ZIndex = 2
@@ -75,16 +77,29 @@ function StirSweep.start(ctx: Context): () -> ()
 
 	local function sample(screenPoint: Vector2)
 		local camera = Workspace.CurrentCamera
-		if not camera or not ctx.focus.Parent then return end
+		if not camera or not ctx.focus.Parent then
+			return
+		end
 		local centre = ctx.focus.Position
 		local ray = camera:ViewportPointToRay(screenPoint.X, screenPoint.Y)
-		if math.abs(ray.Direction.Y) < 0.0001 then return end
+		if math.abs(ray.Direction.Y) < 0.0001 then
+			return
+		end
 		local time = (centre.Y - ray.Origin.Y) / ray.Direction.Y
-		if time <= 0 then return end
+		if time <= 0 then
+			return
+		end
 		local offset = ray.Origin + ray.Direction * time - centre
 		local right, up = axes(camera)
-		local count, spin = SweepRules.sample(path, cycle, Vector2.new(offset:Dot(right), offset:Dot(up)) / scale, Config.Brewing.StrokesPerTurn)
-		if count > 0 then ctx.onStrokes(count) end
+		local count, spin = SweepRules.sample(
+			path,
+			cycle,
+			Vector2.new(offset:Dot(right), offset:Dot(up)) / scale,
+			Config.Brewing.StrokesPerTurn
+		)
+		if count > 0 then
+			ctx.onStrokes(count)
+		end
 		if spin ~= 0 then
 			visual:move(SweepRules.pointAt(path, cycle.distance) * scale)
 			ctx.onSpin(spin)
@@ -95,44 +110,69 @@ function StirSweep.start(ctx: Context): () -> ()
 		return Vector2.new(input.Position.X, input.Position.Y) + GuiService:GetGuiInset()
 	end
 
-	table.insert(connections, UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		if not processed and not finger and input.UserInputType == Enum.UserInputType.Touch then
-			finger = input
-			sample(touchPoint(input))
-		end
-	end))
-	table.insert(connections, UserInputService.InputChanged:Connect(function(input: InputObject, processed: boolean)
-		if input == finger then
-			sample(touchPoint(input))
-		elseif not finger and not processed and input.UserInputType == Enum.UserInputType.MouseMovement then
-			sample(UserInputService:GetMouseLocation())
-		end
-	end))
-	table.insert(connections, UserInputService.InputEnded:Connect(function(input: InputObject)
-		if input == finger then finger = nil end
-	end))
-	table.insert(connections, RunService.RenderStepped:Connect(function(dt: number)
-		local camera = Workspace.CurrentCamera
-		if not camera or not ctx.focus.Parent then return end
-		local centre = ctx.focus.Position
-		local right, up = axes(camera)
-		local inset = GuiService:GetGuiInset()
-		local origin = ctx.layer.AbsolutePosition
-		local function place(gui: GuiObject, p: Vector2)
-			local world = centre + (right * p.X + up * p.Y) * scale
-			local viewport = camera:WorldToViewportPoint(world)
-			gui.Position = UDim2.fromOffset(viewport.X - origin.X, viewport.Y - origin.Y - inset.Y)
-		end
-		local nextDistance = cycle.distance + cycle.direction * path.length * 0.12
-		if path.closed then nextDistance %= path.length end
-		target.Visible = cycle.started
-		place(target, SweepRules.pointAt(path, nextDistance))
-		visual:step(dt, camera, right, up, SweepRules.pointAt(path, cycle.distance) * scale)
-		place(hint, Vector2.new(0, -1.01))
-	end))
+	table.insert(
+		connections,
+		UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+			if not processed and not finger and input.UserInputType == Enum.UserInputType.Touch then
+				finger = input
+				sample(touchPoint(input))
+			end
+		end)
+	)
+	table.insert(
+		connections,
+		UserInputService.InputChanged:Connect(function(input: InputObject, processed: boolean)
+			if input == finger then
+				sample(touchPoint(input))
+			elseif
+				not finger
+				and not processed
+				and input.UserInputType == Enum.UserInputType.MouseMovement
+			then
+				sample(UserInputService:GetMouseLocation())
+			end
+		end)
+	)
+	table.insert(
+		connections,
+		UserInputService.InputEnded:Connect(function(input: InputObject)
+			if input == finger then
+				finger = nil
+			end
+		end)
+	)
+	table.insert(
+		connections,
+		RunService.RenderStepped:Connect(function(dt: number)
+			local camera = Workspace.CurrentCamera
+			if not camera or not ctx.focus.Parent then
+				return
+			end
+			local centre = ctx.focus.Position
+			local right, up = axes(camera)
+			local inset = GuiService:GetGuiInset()
+			local origin = ctx.layer.AbsolutePosition
+			local function place(gui: GuiObject, p: Vector2)
+				local world = centre + (right * p.X + up * p.Y) * scale
+				local viewport = camera:WorldToViewportPoint(world)
+				gui.Position =
+					UDim2.fromOffset(viewport.X - origin.X, viewport.Y - origin.Y - inset.Y)
+			end
+			local nextDistance = cycle.distance + cycle.direction * path.length * 0.12
+			if path.closed then
+				nextDistance %= path.length
+			end
+			target.Visible = cycle.started
+			place(target, SweepRules.pointAt(path, nextDistance))
+			visual:step(dt, camera, right, up, SweepRules.pointAt(path, cycle.distance) * scale)
+			place(hint, Vector2.new(0, -1.01))
+		end)
+	)
 
 	return function()
-		for _, connection in connections do connection:Disconnect() end
+		for _, connection in connections do
+			connection:Disconnect()
+		end
 		visual:destroy()
 		overlay:Destroy()
 	end

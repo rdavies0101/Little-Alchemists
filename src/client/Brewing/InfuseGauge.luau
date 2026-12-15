@@ -20,7 +20,15 @@ local RED = Color3.fromRGB(229, 139, 117)
 local GREEN = Color3.fromRGB(115, 190, 99)
 local TRACK_END = 1.55
 
-type Gauge = { root: Frame, marker: Frame, title: TextLabel, grade: TextLabel, gold: Frame, great: Frame, good: Frame }
+type Gauge = {
+	root: Frame,
+	marker: Frame,
+	title: TextLabel,
+	grade: TextLabel,
+	gold: Frame,
+	great: Frame,
+	good: Frame,
+}
 
 local function build(parent: Instance, width: number): Gauge
 	local root = Instance.new("Frame")
@@ -94,7 +102,15 @@ local function build(parent: Instance, width: number): Gauge
 	marker.Parent = root
 	-- The marker sits on the root so it can overhang the track.
 	marker.Position = UDim2.fromOffset(10, 41)
-	return { root = root, marker = marker, title = title, grade = grade, gold = gold, great = great, good = good }
+	return {
+		root = root,
+		marker = marker,
+		title = title,
+		grade = grade,
+		gold = gold,
+		great = great,
+		good = good,
+	}
 end
 
 local InfuseGauge = {}
@@ -162,7 +178,11 @@ local function draw(gauge: Gauge, name: string, fraction: number, grade: string)
 	gauge.marker.Position = UDim2.new(f, 10 - 20 * f, 0, 41)
 	gauge.title.Text = `Steeping {name}`
 	gauge.grade.Text = PrepRules.GRADE_LABEL[grade] or grade
-	gauge.grade.TextColor3 = if grade == "perfect" then GOLD elseif grade == "great" then GREEN elseif grade == "bitter" then RED else WHITE
+	gauge.grade.TextColor3 = if grade == "perfect"
+		then GOLD
+		elseif grade == "great" then GREEN
+		elseif grade == "bitter" then RED
+		else WHITE
 end
 
 -- Show the gauge for `name` steeping since server time `start` in the jar at

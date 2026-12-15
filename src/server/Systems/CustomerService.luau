@@ -257,8 +257,8 @@ local function makeRushSpots()
 	for index, route in MarketRush.routes(Config.Camps.HubCenter) do
 		local marker = Instance.new("Part")
 		marker.Name = "Rush_" .. index
-		marker.Size = Vector3.new(.5,.2,.5)
-		marker.Position = route.to + Vector3.yAxis * .1
+		marker.Size = Vector3.new(0.5, 0.2, 0.5)
+		marker.Position = route.to + Vector3.yAxis * 0.1
 		marker.Anchored = true
 		marker.Transparency = 1
 		marker.CanCollide = false
@@ -275,7 +275,10 @@ local function freeSpot(now: number, rush: boolean): Spot?
 	local free: { Spot } = {}
 	local hub = Config.Camps.HubCenter
 	for _, spot in spots do
-		local usable = (spot.approach ~= nil) == rush and not spot.occupied and now >= spot.freeAt and spot.marker.Parent ~= nil
+		local usable = (spot.approach ~= nil) == rush
+			and not spot.occupied
+			and now >= spot.freeAt
+			and spot.marker.Parent ~= nil
 		if usable and CROWD.Enabled then
 			-- The test crowd stays around the hub.
 			local d = spot.marker.Position - hub
@@ -381,7 +384,7 @@ local function buildBillboard(
 		PotionArtwork.mount(swatch, {
 			assets = EnchantedImages,
 			requestOnly = true,
-			data = {typeId = request.effect},
+			data = { typeId = request.effect },
 		})
 	end
 
@@ -427,10 +430,16 @@ end
 
 local function face(ground: Vector3, target: Vector3): CFrame
 	local flat = Vector3.new(target.X - ground.X, 0, target.Z - ground.Z)
-	return if flat.Magnitude > .1 then CFrame.lookAt(ground, ground + flat) else CFrame.new(ground)
+	return if flat.Magnitude > 0.1 then CFrame.lookAt(ground, ground + flat) else CFrame.new(ground)
 end
 
-local function buildModel(ground: Vector3, customerType: CustomerType, request: SellTypes.Request, id: number, rush: boolean): (Model, BasePart, TextLabel)
+local function buildModel(
+	ground: Vector3,
+	customerType: CustomerType,
+	request: SellTypes.Request,
+	id: number,
+	rush: boolean
+): (Model, BasePart, TextLabel)
 	local facing = face(ground, Config.Camps.HubCenter)
 	local model = Instance.new("Model")
 	model.Name = `Customer{id}`
@@ -438,8 +447,20 @@ local function buildModel(ground: Vector3, customerType: CustomerType, request: 
 	local seed = rng:NextInteger(1, 2147483646)
 	model:SetAttribute("VisualSeed", seed)
 	local height = CustomerLooks.mount(model, facing, seed)
-	local body = part(model, "Body", Vector3.new(2.2, 2.9, 1.4), facing * CFrame.new(0, 1.45, 0), customerType.color)
-	local head = part(model, "Head", Vector3.new(1.5, 1.5, 1.5), facing * CFrame.new(0, if height then height - .9 else 3.55, 0), GREY)
+	local body = part(
+		model,
+		"Body",
+		Vector3.new(2.2, 2.9, 1.4),
+		facing * CFrame.new(0, 1.45, 0),
+		customerType.color
+	)
+	local head = part(
+		model,
+		"Head",
+		Vector3.new(1.5, 1.5, 1.5),
+		facing * CFrame.new(0, if height then height - 0.9 else 3.55, 0),
+		GREY
+	)
 	head.Shape = Enum.PartType.Ball
 	if height then
 		body.Transparency = 1
@@ -447,14 +468,21 @@ local function buildModel(ground: Vector3, customerType: CustomerType, request: 
 	else
 		local random = Random.new(seed)
 		local hue, sat, value = customerType.color:ToHSV()
-		body.Color = Color3.fromHSV((hue + random:NextNumber(-.07,.07)) % 1, sat, value)
-		head.Color = Color3.fromRGB(154,104,76):Lerp(Color3.fromRGB(244,205,166),random:NextNumber())
-		if customerType.hat and random:NextNumber() < .8 then
-			local hat = part(model,"Hat",Vector3.new(.45,1.7,1.7),facing * CFrame.new(0,4.39,0),customerType.hat)
+		body.Color = Color3.fromHSV((hue + random:NextNumber(-0.07, 0.07)) % 1, sat, value)
+		head.Color = Color3.fromRGB(154, 104, 76)
+			:Lerp(Color3.fromRGB(244, 205, 166), random:NextNumber())
+		if customerType.hat and random:NextNumber() < 0.8 then
+			local hat = part(
+				model,
+				"Hat",
+				Vector3.new(0.45, 1.7, 1.7),
+				facing * CFrame.new(0, 4.39, 0),
+				customerType.hat
+			)
 			hat.Shape = Enum.PartType.Cylinder
 			hat.CFrame *= CFrame.Angles(0, 0, math.pi / 2)
 		end
-		model:ScaleTo(random:NextNumber(.72,.94))
+		model:ScaleTo(random:NextNumber(0.72, 0.94))
 	end
 	model:SetAttribute("CustomerType", customerType.id)
 	model:SetAttribute("Effect", request.effect)
@@ -564,11 +592,14 @@ local function trySell(player: Player, customer: Customer)
 	end
 
 	local combo = bumpCombo(player, effect)
-	local gold = math.min(SELL.MaxGoldPerSale,math.round(outcome.gold*(1+UpgradeService.getEffect(player,"saleBoost"))))
+	local gold = math.min(
+		SELL.MaxGoldPerSale,
+		math.round(outcome.gold * (1 + UpgradeService.getEffect(player, "saleBoost")))
+	)
 	if not DataService.addCoins(player, gold) then
 		warn(`[Selling] could not add {gold} coins for {player.Name}`)
 	else
-		UpgradeService.award(player,Config.Upgrades.XP.Sale)
+		UpgradeService.award(player, Config.Upgrades.XP.Sale)
 	end
 	local bonus = SaleRules.comboBonus(combo.points, SELL.Combo.StepBonus, SELL.Combo.MaxBonus)
 	local comboText = if bonus > 0
@@ -606,21 +637,28 @@ local function stockedEffects(): { string }
 		end
 		for _, item in PotionService.satchel(player) do
 			local effect = recipeEffect[item.recipeId]
-			if effect then available[effect] = true end
+			if effect then
+				available[effect] = true
+			end
 		end
 	end
 	local result = {}
 	for _, effect in effectIds do
-		if available[effect] then table.insert(result, effect) end
+		if available[effect] then
+			table.insert(result, effect)
+		end
 	end
 	return result
 end
 
 local function spawnCustomer(now: number, rush: boolean): boolean
 	local spot = freeSpot(now, rush)
-	if not spot or #effectIds == 0 then return false end
+	if not spot or #effectIds == 0 then
+		return false
+	end
 	local customerType = SaleRules.pickType(TYPES, rng:NextNumber())
-	local request = SaleRules.makeRequest(customerType, stockedEffects(), rng:NextNumber(), rng:NextNumber())
+	local request =
+		SaleRules.makeRequest(customerType, stockedEffects(), rng:NextNumber(), rng:NextNumber())
 	local hasPatience = customerType.leavesWhenImpatient or request.effect ~= "luck"
 	nextId += 1
 	local id = nextId
@@ -628,12 +666,17 @@ local function spawnCustomer(now: number, rush: boolean): boolean
 	local ground = spot.approach or finish
 	local model, body, speech = buildModel(ground, customerType, request, id, rush)
 	local customer: Customer = {
-		id = id, spot = spot, customerType = customerType, request = request,
+		id = id,
+		spot = spot,
+		customerType = customerType,
+		request = request,
 		state = if rush then "arriving" else "waiting",
 		leavesAt = if not rush and hasPatience then now + customerType.patience else math.huge,
 		arrivalStart = now,
-		arrivalDuration = (finish-ground).Magnitude / rng:NextNumber(8,11),
-		model = model, body = body, speech = speech,
+		arrivalDuration = (finish - ground).Magnitude / rng:NextNumber(8, 11),
+		model = model,
+		body = body,
+		speech = speech,
 	}
 	if not rush and hasPatience then
 		model:SetAttribute("LeavesAt", Workspace:GetServerTimeNow() + customerType.patience)
@@ -686,7 +729,7 @@ local function tick()
 	if remainingRush > 0 and now >= nextArrivalAt then
 		if spawnCustomer(now, true) then
 			remainingRush -= 1
-			nextArrivalAt = now + .35
+			nextArrivalAt = now + 0.35
 		else
 			remainingRush = 0
 		end
@@ -698,7 +741,8 @@ local function tick()
 			assert(from)
 			local marker = customer.spot.marker
 			local at = marker.Position - Vector3.yAxis * marker.Size.Y / 2
-			local progress = math.clamp((now - customer.arrivalStart) / customer.arrivalDuration, 0, 1)
+			local progress =
+				math.clamp((now - customer.arrivalStart) / customer.arrivalDuration, 0, 1)
 			if progress >= 1 then
 				customer.model:PivotTo(face(at, Config.Camps.HubCenter))
 				customer.state = "waiting"
@@ -707,17 +751,26 @@ local function tick()
 				customer.model:SetAttribute("LeavesAt", Workspace:GetServerTimeNow() + 65)
 				customer.model:SetAttribute("State", "waiting")
 				local gui = customer.speech.Parent
-				if gui and gui:IsA("BillboardGui") then gui.Enabled = true end
+				if gui and gui:IsA("BillboardGui") then
+					gui.Enabled = true
+				end
 				local prompt = customer.body:FindFirstChildOfClass("ProximityPrompt")
-				if prompt then prompt.Enabled = true end
+				if prompt then
+					prompt.Enabled = true
+				end
 			else
-				local position = from:Lerp(at, progress) + Vector3.yAxis * (.12 * math.sin(now * 12 + customer.id))
+				local position = from:Lerp(at, progress)
+					+ Vector3.yAxis * (0.12 * math.sin(now * 12 + customer.id))
 				customer.model:PivotTo(face(position, at))
 			end
 		elseif customer.state == "waiting" and now >= customer.leavesAt then
 			leave(customer, "Too slow!")
 		end
-		if customer.spot.approach and (customer.state == "arriving" or customer.state == "waiting") then rushActive = true end
+		if
+			customer.spot.approach and (customer.state == "arriving" or customer.state == "waiting")
+		then
+			rushActive = true
+		end
 	end
 	folder:SetAttribute("RushActive", rushActive)
 	if now >= nextSpawnAt and countWaiting() < MAX_CUSTOMERS then
@@ -772,7 +825,8 @@ function CustomerService.start()
 	collectSpots()
 	CustomerLooks.refresh()
 	makeRushSpots()
-	nextRushAt = os.clock() + MarketRush.secondsUntilNext(Config.Day.LengthSeconds, Config.Day.StartHour)
+	nextRushAt = os.clock()
+		+ MarketRush.secondsUntilNext(Config.Day.LengthSeconds, Config.Day.StartHour)
 
 	Players.PlayerAdded:Connect(function(player: Player)
 		task.delay(1, sendState, player)

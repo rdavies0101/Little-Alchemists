@@ -68,8 +68,8 @@ end
 local function snapshot(player: Player, message: string?): Types.UpgradeSnapshot
 	local profile = DataService.get(player)
 	local levels = if profile then profile.upgrades else nil
- local xp=if profile then profile.stats.xp else 0
- local level,points,progress,needed=UpgradeRules.progress(xp,levels)
+	local xp = if profile then profile.stats.xp else 0
+	local level, points, progress, needed = UpgradeRules.progress(xp, levels)
 	local rows: { Types.UpgradeView } = {}
 	for _, def in UpgradeRules.list do
 		local level = UpgradeRules.level(levels, def.id)
@@ -87,9 +87,15 @@ local function snapshot(player: Player, message: string?): Types.UpgradeSnapshot
 		})
 	end
 	return {
-		testTools=profile~=nil and game:GetService("RunService"):IsStudio() and not DataService.isPersistent(player),
-  level=level,points=points,xp=xp,progress=progress,needed=needed,
-  ready = profile ~= nil,
+		testTools = profile ~= nil
+			and game:GetService("RunService"):IsStudio()
+			and not DataService.isPersistent(player),
+		level = level,
+		points = points,
+		xp = xp,
+		progress = progress,
+		needed = needed,
+		ready = profile ~= nil,
 		open = openFor[player] == true,
 		coins = if profile then profile.coins else 0,
 		upgrades = rows,
@@ -99,22 +105,24 @@ end
 
 local function send(player: Player, message: string?)
 	if player.Parent == Players then
-		local s=snapshot(player,message)
-  player:SetAttribute("AlchemyLevel",s.level)
-  player:SetAttribute("SkillPoints",s.points)
-  player:SetAttribute("AlchemyXP",s.xp)
-  stateRemote:FireClient(player,s)
+		local s = snapshot(player, message)
+		player:SetAttribute("AlchemyLevel", s.level)
+		player:SetAttribute("SkillPoints", s.points)
+		player:SetAttribute("AlchemyXP", s.xp)
+		stateRemote:FireClient(player, s)
 	end
 end
 
-function UpgradeService.award(player:Player,amount:number)
- local profile=DataService.get(player)
- if not profile or amount<=0 then return end
- local stats=profile.stats
- local before=UpgradeRules.progress(stats.xp,profile.upgrades)
- stats.xp=math.min(1000000000,stats.xp+amount)
- local after=UpgradeRules.progress(stats.xp,profile.upgrades)
- send(player,if after>before then `Level {after}  ·  Skill point earned!` else nil)
+function UpgradeService.award(player: Player, amount: number)
+	local profile = DataService.get(player)
+	if not profile or amount <= 0 then
+		return
+	end
+	local stats = profile.stats
+	local before = UpgradeRules.progress(stats.xp, profile.upgrades)
+	stats.xp = math.min(1000000000, stats.xp + amount)
+	local after = UpgradeRules.progress(stats.xp, profile.upgrades)
+	send(player, if after > before then `Level {after}  ·  Skill point earned!` else nil)
 end
 
 local function buy(player: Player, upgradeId: unknown, expectedLevel: unknown)
@@ -133,9 +141,12 @@ local function buy(player: Player, upgradeId: unknown, expectedLevel: unknown)
 		send(player, "Still loading your saved data...")
 		return
 	end
-	local _,points=UpgradeRules.progress(profile.stats.xp,profile.upgrades)
- if points<1 then send(player,"Earn another skill point first") return end
- local check, cost =
+	local _, points = UpgradeRules.progress(profile.stats.xp, profile.upgrades)
+	if points < 1 then
+		send(player, "Earn another skill point first")
+		return
+	end
+	local check, cost =
 		UpgradeRules.canBuy(profile.upgrades, profile.coins, upgradeId, expectedLevel)
 	if check ~= "ok" or not cost then
 		local reason = REFUSALS[check]
@@ -151,8 +162,8 @@ local function buy(player: Player, upgradeId: unknown, expectedLevel: unknown)
 		send(player, REFUSALS.poor)
 		return
 	end
-	profile.stats.skillGold+=cost
- local def = UpgradeRules.byId[upgradeId]
+	profile.stats.skillGold += cost
+	local def = UpgradeRules.byId[upgradeId]
 	send(player, `{def.name} is now level {newLevel}!`)
 	for _, listener in changedListeners do
 		task.spawn(listener, player)
@@ -160,24 +171,41 @@ local function buy(player: Player, upgradeId: unknown, expectedLevel: unknown)
 end
 
 local function onAction(player: Player, verb: unknown, upgradeId: unknown, expectedLevel: unknown)
-	if verb=="testLevel" or verb=="testReset" then
-  if not game:GetService("RunService"):IsStudio() or DataService.isPersistent(player) or not RateLimiter.allow(player,"testSkills",2,3) then return end
-  local p=DataService.get(player)
-  if not p then return end
-  if verb=="testLevel" then
-   local _,_,progress,needed=UpgradeRules.progress(p.stats.xp,p.upgrades)
-   if needed>0 then UpgradeService.award(player,needed-progress) end
-   DataService.addCoins(player,500)
-  else
-   if #p.potions.satchel>UpgradeRules.satchelCapacity(nil) then send(player,"Empty extra satchel slots first") return end
-   for _,d in UpgradeRules.list do p.upgrades[d.id]=nil end
-   local gold=p.stats.skillGold
-   p.stats.skillGold=0
-   DataService.addCoins(player,gold)
-   for _,fn in changedListeners do task.spawn(fn,player) end
-   send(player,"Test ranks refunded")
-  end
- elseif verb == "buy" then
+	if verb == "testLevel" or verb == "testReset" then
+		if
+			not game:GetService("RunService"):IsStudio()
+			or DataService.isPersistent(player)
+			or not RateLimiter.allow(player, "testSkills", 2, 3)
+		then
+			return
+		end
+		local p = DataService.get(player)
+		if not p then
+			return
+		end
+		if verb == "testLevel" then
+			local _, _, progress, needed = UpgradeRules.progress(p.stats.xp, p.upgrades)
+			if needed > 0 then
+				UpgradeService.award(player, needed - progress)
+			end
+			DataService.addCoins(player, 500)
+		else
+			if #p.potions.satchel > UpgradeRules.satchelCapacity(nil) then
+				send(player, "Empty extra satchel slots first")
+				return
+			end
+			for _, d in UpgradeRules.list do
+				p.upgrades[d.id] = nil
+			end
+			local gold = p.stats.skillGold
+			p.stats.skillGold = 0
+			DataService.addCoins(player, gold)
+			for _, fn in changedListeners do
+				task.spawn(fn, player)
+			end
+			send(player, "Test ranks refunded")
+		end
+	elseif verb == "buy" then
 		if RateLimiter.allow(player, "upgradeBuy", CFG.BuyRate, CFG.BuyBurst) then
 			buy(player, upgradeId, expectedLevel)
 		end
@@ -306,7 +334,7 @@ local function buildStation(): BasePart
 		lastPrompt[player] = now
 		openFor[player] = true
 		send(player, nil)
-		openFor[player]=nil
+		openFor[player] = nil
 	end)
 
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
@@ -331,7 +359,7 @@ function UpgradeService.start()
 	UpgradeService.onChanged(PotionService.refresh)
 	-- Keep an open menu's gold in step with sales.
 	DataService.onCoinsChanged(function(player: Player)
-		send(player,nil)
+		send(player, nil)
 	end)
 	DataService.onLoaded(function(player: Player)
 		send(player, nil)

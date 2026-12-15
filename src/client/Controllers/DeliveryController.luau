@@ -202,14 +202,16 @@ local function build()
 	panel.BackgroundColor3 = COLORS.plum
 	panel.Visible = false
 	panel.Parent = gui
- local boardScale=Instance.new("UIScale")
- boardScale.Parent=panel
- local function fitBoard()
-  local size=gui.AbsoluteSize
-  if size.X>30 and size.Y>30 then boardScale.Scale=math.min(1.18,(size.X-16)/340,(size.Y-12)/300) end
- end
- gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitBoard)
- task.defer(fitBoard)
+	local boardScale = Instance.new("UIScale")
+	boardScale.Parent = panel
+	local function fitBoard()
+		local size = gui.AbsoluteSize
+		if size.X > 30 and size.Y > 30 then
+			boardScale.Scale = math.min(1.18, (size.X - 16) / 340, (size.Y - 12) / 300)
+		end
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitBoard)
+	task.defer(fitBoard)
 	corner(panel, 14)
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = COLORS.gold

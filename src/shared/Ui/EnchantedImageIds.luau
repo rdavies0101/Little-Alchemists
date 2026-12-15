@@ -1,5 +1,6 @@
 -- Little Alchemists Enchanted Master UI V4.2 image IDs.
-return table.freeze({	NavNormal = "rbxassetid://121141788009518",
+return table.freeze({
+	NavNormal = "rbxassetid://121141788009518",
 	NavSelected = "rbxassetid://104141721767941",
 	NavPressed = "rbxassetid://79642274633889",
 

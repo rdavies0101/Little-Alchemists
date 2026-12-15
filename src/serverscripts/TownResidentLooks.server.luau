@@ -9,7 +9,11 @@ end
 CustomerLooks.refresh()
 local random = Random.new()
 for _, preview in residents:GetDescendants() do
-	if not preview:IsA("Model") or not preview:GetAttribute("ResidentRole") or preview:GetAttribute("VisualVariant") then
+	if
+		not preview:IsA("Model")
+		or not preview:GetAttribute("ResidentRole")
+		or preview:GetAttribute("VisualVariant")
+	then
 		continue
 	end
 
@@ -25,7 +29,12 @@ for _, preview in residents:GetDescendants() do
 		resident:SetAttribute(name, value)
 	end
 
-	local height = CustomerLooks.mount(resident, facing, random:NextInteger(1, 2147483647), random:NextNumber(4.8, 5.3))
+	local height = CustomerLooks.mount(
+		resident,
+		facing,
+		random:NextInteger(1, 2147483647),
+		random:NextNumber(4.8, 5.3)
+	)
 	if not height then
 		resident:Destroy()
 		continue

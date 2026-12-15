@@ -283,7 +283,13 @@ end
 
 -- Show (or keep showing) the lane for a chop that started at server time
 -- `start`. `results` is the server's grade per note ("" = not played yet).
-function ChopLane.show(self: ChopLane, start: number, pattern: string, results: { string }, timeScale: number)
+function ChopLane.show(
+	self: ChopLane,
+	start: number,
+	pattern: string,
+	results: { string },
+	timeScale: number
+)
 	if start ~= self.start or pattern ~= self.pattern or timeScale ~= self.timeScale then
 		self.start = start
 		self.pattern = pattern

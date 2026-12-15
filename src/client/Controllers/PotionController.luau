@@ -76,12 +76,12 @@ local function makeSlot(i: number): Frame
 	slot.BackgroundColor3 = COLORS.slot
 	slot.Parent = strip
 	corner(slot, 14)
-	local rail = kitImage(slot,"Rail",Images.HeldSlotRail)
-	rail.Size = UDim2.fromOffset(88,94)
-	rail.Position = UDim2.fromOffset(-6,-4)
+	local rail = kitImage(slot, "Rail", Images.HeldSlotRail)
+	rail.Size = UDim2.fromOffset(88, 94)
+	rail.Position = UDim2.fromOffset(-6, -4)
 	rail.ScaleType = Enum.ScaleType.Stretch
 	slotBacks[slot] = kitImage(slot, "SlotArtwork", Images.HeldPotionSlot)
-	slotArt[slot] = Artwork.mount(slot, {assets = Images, size = UDim2.fromOffset(56, 70), z = 3})
+	slotArt[slot] = Artwork.mount(slot, { assets = Images, size = UDim2.fromOffset(56, 70), z = 3 })
 	local q = Instance.new("TextLabel")
 	q.Name = "Quality"
 	q.Size = UDim2.fromScale(1, 1)
@@ -122,9 +122,10 @@ local function layoutSlots(capacity: number)
 		slot:Destroy()
 	end
 	for i, slot in slots do
-		local cols=if capacity>=4 then 2 else 1
-		local col=(i-1)%cols
-		slot.Position=UDim2.fromOffset(44+88*col,4+math.floor((i-1)/cols)*94+4*col)
+		local cols = if capacity >= 4 then 2 else 1
+		local col = (i - 1) % cols
+		slot.Position =
+			UDim2.fromOffset(44 + 88 * col, 4 + math.floor((i - 1) / cols) * 94 + 4 * col)
 	end
 end
 
@@ -136,7 +137,7 @@ local function buildHud()
 	gui.DisplayOrder = 9
 
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	market = require(script.Parent.Parent.Ui.MarketHUD).new(gui,function()
+	market = require(script.Parent.Parent.Ui.MarketHUD).new(gui, function()
 		Net.waitFor("PotionAction"):FireServer("shuffle")
 	end)
 	strip = market.strip
@@ -144,9 +145,11 @@ local function buildHud()
 	toast.Name = "Toast"
 	toast.AnchorPoint = Vector2.new(0.5, 1)
 	toast.Position = UDim2.new(0.5, 0, 1, -150)
-	toast.Size = UDim2.new(.9,0,0,40)
-	toast.TextWrapped=true
-	local toastLimit=Instance.new("UISizeConstraint") toastLimit.MaxSize=Vector2.new(360,40) toastLimit.Parent=toast
+	toast.Size = UDim2.new(0.9, 0, 0, 40)
+	toast.TextWrapped = true
+	local toastLimit = Instance.new("UISizeConstraint")
+	toastLimit.MaxSize = Vector2.new(360, 40)
+	toastLimit.Parent = toast
 	toast.BackgroundColor3 = COLORS.panel
 	toast.BackgroundTransparency = 0.2
 	toast.Font = Enum.Font.FredokaOne
@@ -228,30 +231,34 @@ local function renderTab()
 	if not snap then
 		return
 	end
-	local seen: {[string]: boolean} = {}
- for index,item in snap.satchel do
-  local id=item.recipeId
-  if seen[id] then continue end
-  seen[id]=true
-  local recipe=Recipes.byId[id]
-  if not recipe then continue end
-  local row=Instance.new("TextButton")
-  row.Name="ReturnDose"
-  row.LayoutOrder=-100+index
-  row.Size=UDim2.new(1,-6,0,46)
-  row.BackgroundColor3=COLORS.slot
-  row.TextColor3=COLORS.gold
-  row.Font=Enum.Font.FredokaOne
-  row.TextSize=15
-  row.TextWrapped=true
-  row.Text="Return one  ·  "..recipe.name
-  corner(row,8)
-  row.Parent=tabList
-  row.Activated:Connect(function()
-   Net.waitFor("PotionAction"):FireServer("returnDose",id)
-  end)
- end
- local room = snap.capacity - #snap.satchel - #queue
+	local seen: { [string]: boolean } = {}
+	for index, item in snap.satchel do
+		local id = item.recipeId
+		if seen[id] then
+			continue
+		end
+		seen[id] = true
+		local recipe = Recipes.byId[id]
+		if not recipe then
+			continue
+		end
+		local row = Instance.new("TextButton")
+		row.Name = "ReturnDose"
+		row.LayoutOrder = -100 + index
+		row.Size = UDim2.new(1, -6, 0, 46)
+		row.BackgroundColor3 = COLORS.slot
+		row.TextColor3 = COLORS.gold
+		row.Font = Enum.Font.FredokaOne
+		row.TextSize = 15
+		row.TextWrapped = true
+		row.Text = "Return one  ·  " .. recipe.name
+		corner(row, 8)
+		row.Parent = tabList
+		row.Activated:Connect(function()
+			Net.waitFor("PotionAction"):FireServer("returnDose", id)
+		end)
+	end
+	local room = snap.capacity - #snap.satchel - #queue
 	for i, entry in snap.stock do
 		local left = entry.count - queued(entry.recipeId)
 		local recipe = Recipes.byId[entry.recipeId]
@@ -271,7 +278,7 @@ local function renderTab()
 		corner(dot, 12)
 		if recipe and Artwork.icon(Images, recipe.effect) then
 			dot.BackgroundTransparency = 1
-			Artwork.mount(dot, {assets = Images, data = Artwork.fromRecipe(entry.recipeId, nil)})
+			Artwork.mount(dot, { assets = Images, data = Artwork.fromRecipe(entry.recipeId, nil) })
 		end
 		local name = textLabel(row, entry.name, 15, COLORS.cream)
 		name.Position = UDim2.fromOffset(40, 2)
@@ -324,7 +331,7 @@ local function renderTab()
 		if recipe and Artwork.icon(Images, recipe.effect) then
 			chip.Text = ""
 			chip.BackgroundColor3 = COLORS.slot
-			Artwork.mount(chip, {assets = Images, data = Artwork.fromRecipe(id, nil)})
+			Artwork.mount(chip, { assets = Images, data = Artwork.fromRecipe(id, nil) })
 		end
 		chip.Activated:Connect(function()
 			table.remove(queue, i)
@@ -353,7 +360,7 @@ local function buildTab()
 	tabPanel = Instance.new("Frame")
 	tabPanel.Name = "DispenserTab"
 	tabPanel.AnchorPoint = Vector2.new(0.5, 0.5)
-	tabPanel.Position = UDim2.new(.5,0,.5,26)
+	tabPanel.Position = UDim2.new(0.5, 0, 0.5, 26)
 	tabPanel.Size = UDim2.fromOffset(320, 330)
 	tabPanel.BackgroundColor3 = COLORS.panel
 	tabPanel.Visible = false
@@ -369,9 +376,14 @@ local function buildTab()
 	local camera = Workspace.CurrentCamera
 	local function rescale()
 		local size = camera.ViewportSize
-		local safe=gui.AbsoluteSize
-		scale.Scale=math.min(math.max(1,math.min(size.X,size.Y)/400),1.4,(safe.X-12)/320,(safe.Y-70)/216)
-		tabPanel.Size=UDim2.fromOffset(320,math.clamp((safe.Y-70)/scale.Scale,216,360))
+		local safe = gui.AbsoluteSize
+		scale.Scale = math.min(
+			math.max(1, math.min(size.X, size.Y) / 400),
+			1.4,
+			(safe.X - 12) / 320,
+			(safe.Y - 70) / 216
+		)
+		tabPanel.Size = UDim2.fromOffset(320, math.clamp((safe.Y - 70) / scale.Scale, 216, 360))
 	end
 	rescale()
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
@@ -463,8 +475,14 @@ local function render(snap: Types.PotionSnapshot)
 		local recipe = item and Recipes.byId[item.recipeId]
 		local hasArt = recipe ~= nil and Artwork.icon(Images, recipe.effect) ~= nil
 		local back = slotBacks[slot]
-		back.Image = (if i == 1 and item then Images.HeldPotionSelected or Images.HeldPotionSlot else Images.HeldPotionSlot) or ""
-		slotArt[slot]:Set(if item and hasArt then Artwork.fromRecipe(item.recipeId, item.quality) else nil)
+		back.Image = (
+			if i == 1 and item
+				then Images.HeldPotionSelected or Images.HeldPotionSlot
+				else Images.HeldPotionSlot
+		) or ""
+		slotArt[slot]:Set(
+			if item and hasArt then Artwork.fromRecipe(item.recipeId, item.quality) else nil
+		)
 		q.Visible = not hasArt or not Images.StarGold or not Images.StarEmpty
 		tier.Visible = not hasArt
 		slot.BackgroundTransparency = if back.Image ~= "" then 1 else 0
@@ -493,7 +511,6 @@ function PotionController.start()
 		render(snap)
 	end)
 	Net.waitFor("PotionAction"):FireServer("hello")
-
 end
 
 return PotionController

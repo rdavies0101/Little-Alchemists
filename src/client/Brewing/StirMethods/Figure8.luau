@@ -88,7 +88,7 @@ function Figure8.start(ctx: Context): () -> ()
 
 	-- Opposite spin arrows: left loop anticlockwise, right loop clockwise.
 	local points = {}
-	for _, side in {-1, 1} do
+	for _, side in { -1, 1 } do
 		for i = (if side == -1 then 0 else 1), 32 do
 			local a = i * math.pi / 16
 			table.insert(points, Vector2.new(side * (1 - math.cos(a)), math.sin(a)) * lobeRadius)

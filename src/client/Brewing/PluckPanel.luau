@@ -7,12 +7,25 @@ local PlantAssets = Brewing:WaitForChild("PluckPlantAssets")
 local PluckPanel = {}
 PluckPanel.__index = PluckPanel
 
-type Leaf = { button: TextButton, body: ViewportFrame, pending: boolean, animating: boolean, removed: boolean }
-export type Panel = typeof(setmetatable({} :: {
-	frame: Frame, title: TextLabel, status: TextLabel, bed: Frame,
-	roundId: number?, leaves: { Leaf },
-	onPick: (number, number) -> (),
-}, PluckPanel))
+type Leaf = {
+	button: TextButton,
+	body: ViewportFrame,
+	pending: boolean,
+	animating: boolean,
+	removed: boolean,
+}
+export type Panel = typeof(setmetatable(
+	{} :: {
+		frame: Frame,
+		title: TextLabel,
+		status: TextLabel,
+		bed: Frame,
+		roundId: number?,
+		leaves: { Leaf },
+		onPick: (number, number) -> (),
+	},
+	PluckPanel
+))
 
 local function corners(parent: GuiObject, radius: number)
 	local c = Instance.new("UICorner")
@@ -60,7 +73,15 @@ function PluckPanel.new(parent: ScreenGui, callback: (number, number) -> ()): Pa
 	bed.Size = UDim2.new(1, -22, 1, -67)
 	bed.Position = UDim2.fromOffset(11, 65)
 	bed.Parent = frame
-	return setmetatable({ frame = frame, title = title, status = status, bed = bed, leaves = {}, roundId = nil, onPick = callback }, PluckPanel)
+	return setmetatable({
+		frame = frame,
+		title = title,
+		status = status,
+		bed = bed,
+		leaves = {},
+		roundId = nil,
+		onPick = callback,
+	}, PluckPanel)
 end
 
 local function leafView(button: TextButton, source: Model): (ViewportFrame, Model)
@@ -81,7 +102,11 @@ local function leafView(button: TextButton, source: Model): (ViewportFrame, Mode
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = 30
 	local elevation = math.max(size.X, size.Z) * 2.34
-	camera.CFrame = CFrame.lookAt(bounds.Position + Vector3.new(0, elevation, 0), bounds.Position, -Vector3.zAxis)
+	camera.CFrame = CFrame.lookAt(
+		bounds.Position + Vector3.new(0, elevation, 0),
+		bounds.Position,
+		-Vector3.zAxis
+	)
 	camera.Parent = viewport
 	viewport.CurrentCamera = camera
 	return viewport, model
@@ -105,15 +130,21 @@ function PluckPanel.render(self: Panel, round: PluckRules.Round?)
 					table.clear(self.leaves)
 				end
 			end
-			if animating then task.delay(0.42, hide) else hide() end
+			if animating then
+				task.delay(0.42, hide)
+			else
+				hide()
+			end
 		end
 		return
 	end
 	self.frame.Visible = true
-	self.status.Text = `{round.collected} / {round.goal} healthy   ·   {round.mistakes} damaged picked`
+	self.status.Text =
+		`{round.collected} / {round.goal} healthy   ·   {round.mistakes} damaged picked`
 	if self.roundId ~= round.id then
 		self.roundId = round.id
-		local plant = (round.ingredientId and PlantAssets:FindFirstChild(round.ingredientId)) or PlantAssets:FindFirstChild("sunbloom")
+		local plant = (round.ingredientId and PlantAssets:FindFirstChild(round.ingredientId))
+			or PlantAssets:FindFirstChild("sunbloom")
 		assert(plant, "Missing plucking plant art")
 		self.title.Text = `Pick the healthy {plant:GetAttribute("DisplayName")} leaves`
 		self.bed:ClearAllChildren()
@@ -121,7 +152,8 @@ function PluckPanel.render(self: Panel, round: PluckRules.Round?)
 		local grid = Instance.new("UIGridLayout")
 		local columns = if #round.leaves <= 9 then 3 else 4
 		grid.CellPadding = UDim2.fromScale(0.015, 0.025)
-		grid.CellSize = UDim2.fromScale(1 / columns - 0.015, 1 / math.ceil(#round.leaves / columns) - 0.025)
+		grid.CellSize =
+			UDim2.fromScale(1 / columns - 0.015, 1 / math.ceil(#round.leaves / columns) - 0.025)
 		grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 		grid.SortOrder = Enum.SortOrder.LayoutOrder
 		grid.Parent = self.bed
@@ -139,27 +171,38 @@ function PluckPanel.render(self: Panel, round: PluckRules.Round?)
 			assert(source and source:IsA("Model"), "Missing plucking leaf model")
 			local blade, model = leafView(hit, source)
 			local rest = model:GetPivot()
-			local leaf = { button = hit, body = blade, pending = false, animating = false, removed = false }
-			PrepVisuals.StartIdleSway(model, {rest = rest, degrees = 2, phase = index * 0.7})
+			local leaf =
+				{ button = hit, body = blade, pending = false, animating = false, removed = false }
+			PrepVisuals.StartIdleSway(model, { rest = rest, degrees = 2, phase = index * 0.7 })
 			self.leaves[index] = leaf
 			hit.Activated:Connect(function()
-				if self.roundId ~= round.id or leaf.pending or not hit.Interactable then return end
+				if self.roundId ~= round.id or leaf.pending or not hit.Interactable then
+					return
+				end
 				leaf.pending = true
 				leaf.animating = true
 				local function finished()
 					leaf.animating = false
-					if leaf.removed then blade.Visible = false end
+					if leaf.removed then
+						blade.Visible = false
+					end
 				end
 				if condition == "healthy" then
-					PrepVisuals.PlayPluck(model, {rest = rest, duration = 0.38, onFinished = finished})
+					PrepVisuals.PlayPluck(
+						model,
+						{ rest = rest, duration = 0.38, onFinished = finished }
+					)
 				else
-					PrepVisuals.PlayBadPull(model, {rest = rest, onFinished = finished})
+					PrepVisuals.PlayBadPull(model, { rest = rest, onFinished = finished })
 				end
 				self.onPick(round.id, index)
 				task.delay(0.6, function()
 					leaf.pending = false
 					if self.roundId == round.id and not leaf.removed and model.Parent then
-						PrepVisuals.StartIdleSway(model, {rest = rest, degrees = 2, phase = index * 0.7})
+						PrepVisuals.StartIdleSway(
+							model,
+							{ rest = rest, degrees = 2, phase = index * 0.7 }
+						)
 					end
 				end)
 			end)

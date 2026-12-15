@@ -117,12 +117,18 @@ local rawList: { RawRecipe } = {
 
 local function addRecipe(id: string, effectId: string, tier: number, steps: { Types.RecipeStep })
 	local effect = Effects.byId[effectId]
-	local color = if tier == 1 then effect.color:Lerp(Color3.fromRGB(255, 248, 214), 0.28)
+	local color = if tier == 1
+		then effect.color:Lerp(Color3.fromRGB(255, 248, 214), 0.28)
 		elseif tier == 3 then effect.color:Lerp(Color3.fromRGB(44, 38, 78), 0.22)
 		else effect.color
 	table.insert(rawList, {
-		id = id, name = `{effect.name} {Effects.tierName(tier)}`, effect = effectId,
-		tier = tier, color = color, batch = 3, steps = steps,
+		id = id,
+		name = `{effect.name} {Effects.tierName(tier)}`,
+		effect = effectId,
+		tier = tier,
+		color = color,
+		batch = 3,
+		steps = steps,
 	})
 end
 
@@ -246,42 +252,55 @@ for _, recipe in list do
 end
 
 -- Fixed, editable gold prices. The only prerequisite is the previous family tier.
-local shop=Config.RecipeShop
-local previous:{[string]:string}={}
-local costs:{[string]:number}={}
-for _,recipe in list do
- local amount=shop.Prices[recipe.tier]
- assert(amount and amount>0 and amount%1==0,recipe.id)
- costs[recipe.id]=if shop.Starters[recipe.id] then 0 else amount
- if recipe.tier>1 then
-  for _,other in list do
-   if other.effect==recipe.effect and other.tier==recipe.tier-1 then
-    previous[recipe.id]=other.id
-    break
-   end
-  end
-  assert(previous[recipe.id],recipe.id)
- end
+local shop = Config.RecipeShop
+local previous: { [string]: string } = {}
+local costs: { [string]: number } = {}
+for _, recipe in list do
+	local amount = shop.Prices[recipe.tier]
+	assert(amount and amount > 0 and amount % 1 == 0, recipe.id)
+	costs[recipe.id] = if shop.Starters[recipe.id] then 0 else amount
+	if recipe.tier > 1 then
+		for _, other in list do
+			if other.effect == recipe.effect and other.tier == recipe.tier - 1 then
+				previous[recipe.id] = other.id
+				break
+			end
+		end
+		assert(previous[recipe.id], recipe.id)
+	end
 end
-local function ownership(saved:{[string]:boolean}?):{[string]:boolean}
- local result:{[string]:boolean}={}
- for _,r in list do
-  if costs[r.id]==0 or (saved and saved[r.id]==true) then result[r.id]=true end
- end
- return result
+local function ownership(saved: { [string]: boolean }?): { [string]: boolean }
+	local result: { [string]: boolean } = {}
+	for _, r in list do
+		if costs[r.id] == 0 or (saved and saved[r.id] == true) then
+			result[r.id] = true
+		end
+	end
+	return result
 end
-local function quote(saved:{[string]:boolean},id:string,coins:number):(string,number)
- local cost=costs[id]
- if not cost then return "unknown",0 end
- local owned=ownership(saved)
- if owned[id] then return "owned",0 end
- local need=previous[id]
- if need and not owned[need] then return "locked",cost end
- if coins<cost then return "poor",cost end
- return "available",cost
+local function quote(saved: { [string]: boolean }, id: string, coins: number): (string, number)
+	local cost = costs[id]
+	if not cost then
+		return "unknown", 0
+	end
+	local owned = ownership(saved)
+	if owned[id] then
+		return "owned", 0
+	end
+	local need = previous[id]
+	if need and not owned[need] then
+		return "locked", cost
+	end
+	if coins < cost then
+		return "poor", cost
+	end
+	return "available", cost
 end
 return table.freeze({
-    ownership=ownership,quote=quote,previous=table.freeze(previous),prices=table.freeze(costs),
+	ownership = ownership,
+	quote = quote,
+	previous = table.freeze(previous),
+	prices = table.freeze(costs),
 	list = table.freeze(list),
 	byId = table.freeze(byId),
 })

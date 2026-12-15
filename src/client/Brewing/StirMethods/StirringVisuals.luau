@@ -4,9 +4,13 @@ local images = require(game.ReplicatedStorage.Shared.Ui.StirringImages)
 local Visual = {}
 
 local symbols = {
-	circle = "PatternCircle", reverse = "PatternReverseCircle", oval = "PatternWideOval",
-	figure8 = "PatternFigureEight", stir_half = "PatternHalfCircle",
-	stir_across = "PatternHalfCircleAndCross", stir_zigzag = "PatternZigzag",
+	circle = "PatternCircle",
+	reverse = "PatternReverseCircle",
+	oval = "PatternWideOval",
+	figure8 = "PatternFigureEight",
+	stir_half = "PatternHalfCircle",
+	stir_across = "PatternHalfCircleAndCross",
+	stir_zigzag = "PatternZigzag",
 	stir_spiral = "PatternSpiral",
 }
 
@@ -14,7 +18,7 @@ local function sprite(parent, name, asset, pixels, z)
 	local image = Instance.new("ImageLabel")
 	image.Name = name
 	image.BackgroundTransparency = 1
-	image.AnchorPoint = Vector2.new(.5, .5)
+	image.AnchorPoint = Vector2.new(0.5, 0.5)
 	image.Size = UDim2.fromOffset(pixels, pixels)
 	image.Image = asset
 	image.ZIndex = z
@@ -41,9 +45,9 @@ function Visual.new(ctx, pattern, points)
 	for i = 2, #points do
 		local line = Instance.new("Frame")
 		line.Name = "Guide"
-		line.AnchorPoint = Vector2.new(.5, .5)
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
 		line.BackgroundColor3 = Color3.fromRGB(255, 216, 138)
-		line.BackgroundTransparency = .17
+		line.BackgroundTransparency = 0.17
 		line.BorderSizePixel = 0
 		line.ZIndex = 2
 		line.Parent = root
@@ -58,7 +62,7 @@ function Visual.new(ctx, pattern, points)
 	local idle, age, pulse, rotation, velocity = 2, 0, 1, 0, 0
 	local view = {}
 	function view:move(point)
-		if idle > .22 then
+		if idle > 0.22 then
 			current = point
 			table.clear(tail)
 			pulse = 0
@@ -76,8 +80,13 @@ function Visual.new(ctx, pattern, points)
 		local function position(p)
 			return UDim2.fromOffset(p.X, p.Y)
 		end
-		if lastCamera ~= camera.CFrame or lastFocus ~= centre or lastOffset ~= offset
-			or lastSize ~= camera.ViewportSize or lastFov ~= camera.FieldOfView then
+		if
+			lastCamera ~= camera.CFrame
+			or lastFocus ~= centre
+			or lastOffset ~= offset
+			or lastSize ~= camera.ViewportSize
+			or lastFov ~= camera.FieldOfView
+		then
 			lastCamera, lastFocus, lastOffset = camera.CFrame, centre, offset
 			lastSize, lastFov = camera.ViewportSize, camera.FieldOfView
 			local a = project(points[1])
@@ -95,14 +104,14 @@ function Visual.new(ctx, pattern, points)
 			badge.Position = UDim2.fromOffset(math.max(20, left - 15), math.max(20, top - 10))
 			local origin = project(Vector2.zero)
 			swirl.Position = position(origin)
-			local radius = (project(Vector2.new(1,0)) - origin).Magnitude
+			local radius = (project(Vector2.new(1, 0)) - origin).Magnitude
 			local diameter = math.clamp(radius * 2, 36, 160)
 			swirl.Size = UDim2.fromOffset(diameter, diameter)
 		end
 		age += dt
 		idle += dt
-		pulse = math.min(1, pulse + dt / .34)
-		local visible = math.clamp(1 - (idle - .10) / .17, 0, 1)
+		pulse = math.min(1, pulse + dt / 0.34)
+		local visible = math.clamp(1 - (idle - 0.10) / 0.17, 0, 1)
 		local turn = 0
 		if current and goal then
 			local previous = current
@@ -116,19 +125,23 @@ function Visual.new(ctx, pattern, points)
 				previousTail = p
 			end
 		end
-		velocity += (math.clamp(turn / math.max(dt, .001), -8, 8) - velocity) * (1 - math.exp(-9 * dt))
+		velocity += (math.clamp(turn / math.max(dt, 0.001), -8, 8) - velocity) * (1 - math.exp(
+			-9 * dt
+		))
 		rotation -= velocity * dt * 32
 		swirl.Rotation = rotation
-		swirl.ImageTransparency = 1 - .32 * visible
-		for i, star in trail do star.ImageTransparency = 1 - visible * (1 - i / 7) end
+		swirl.ImageTransparency = 1 - 0.32 * visible
+		for i, star in trail do
+			star.ImageTransparency = 1 - visible * (1 - i / 7)
+		end
 		local point = if current and visible > 0 then current else nextPoint or points[1]
 		cursor.Position = position(project(point))
 		local size = 28 + (1 - visible) * 3 * math.sin(age * 5)
 		cursor.Size = UDim2.fromOffset(size, size)
 		ripple.Position = cursor.Position
-		local spread = 24 + 38 * (1 - (1 - pulse)^2)
+		local spread = 24 + 38 * (1 - (1 - pulse) ^ 2)
 		ripple.Size = UDim2.fromOffset(spread, spread)
-		ripple.ImageTransparency = .25 + .75 * pulse
+		ripple.ImageTransparency = 0.25 + 0.75 * pulse
 	end
 	function view:destroy()
 		root:Destroy()

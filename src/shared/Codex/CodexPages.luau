@@ -14,9 +14,9 @@ local Types = require(script.Parent.Parent.Types)
 
 -- What the server sends (CodexService). Stars, never raw quality numbers.
 export type Snapshot = {
-    learned:{[string]:boolean},
-    receipt:string?,
-    receiptId:string?,
+	learned: { [string]: boolean },
+	receipt: string?,
+	receiptId: string?,
 	ready: boolean, -- saved data has loaded
 	coins: number,
 	brewed: number,
@@ -49,10 +49,20 @@ export type Chapter = { id: string, title: string, pages: { Page } }
 local CodexPages = {}
 
 local MAX_STARS = 3
-local PREP_WORDS: { [string]: string } = { pluck = "plucked", infuse = "steeped", chop = "chopped", grind = "ground", crush = "crushed" }
+local PREP_WORDS: { [string]: string } =
+	{ pluck = "plucked", infuse = "steeped", chop = "chopped", grind = "ground", crush = "crushed" }
 
 function CodexPages.emptySnapshot(): Snapshot
-	return { learned = {}, ready = false, coins = 0, brewed = 0, stock = {}, best = {}, satchel = 0, capacity = 0 }
+	return {
+		learned = {},
+		ready = false,
+		coins = 0,
+		brewed = 0,
+		stock = {},
+		best = {},
+		satchel = 0,
+		capacity = 0,
+	}
 end
 
 local function stars(n: number?): string
@@ -157,7 +167,8 @@ local function recipes(snap: Snapshot): Chapter
 				color = if ing then ing.color else nil,
 			})
 			table.insert(rows, { label = "Heat", value = range(s.heat, "%d") })
-			local pattern = if s.stirPattern == "figure8" then " (figure of eight)"
+			local pattern = if s.stirPattern == "figure8"
+				then " (figure of eight)"
 				elseif s.stirPattern == "oval" then " (oval)"
 				elseif s.stirPattern == "reverse" then " (reverse each turn)"
 				elseif s.stirPattern == "stir_zigzag" then " (zigzag sweep)"
@@ -227,13 +238,17 @@ end
 
 -- All chapters, in tab order.
 function CodexPages.build(snap: Snapshot): { Chapter }
-	local skills:Chapter={id="skills",title="Skills",pages={
-        {title="Skill tree",skill="Overview",rows={}},
-        {title="Alchemy",skill="Alchemy",rows={}},
-        {title="Efficiency",skill="Efficiency",rows={}},
-        {title="Merchant",skill="Merchant",rows={}},
-    }}
-    return { alchemist(snap), skills, recipes(snap), ingredients(), firewood() }
+	local skills: Chapter = {
+		id = "skills",
+		title = "Skills",
+		pages = {
+			{ title = "Skill tree", skill = "Overview", rows = {} },
+			{ title = "Alchemy", skill = "Alchemy", rows = {} },
+			{ title = "Efficiency", skill = "Efficiency", rows = {} },
+			{ title = "Merchant", skill = "Merchant", rows = {} },
+		},
+	}
+	return { alchemist(snap), skills, recipes(snap), ingredients(), firewood() }
 end
 
 return CodexPages

@@ -31,7 +31,7 @@ function DayCycleService.start()
 		local fraction, day = DayCycleService.now()
 		Lighting.ClockTime = fraction * 24
 		ReplicatedStorage:SetAttribute("DayNumber", day)
-		ReplicatedStorage:SetAttribute("MarketHour", fraction*24)
+		ReplicatedStorage:SetAttribute("MarketHour", fraction * 24)
 	end)
 end
 

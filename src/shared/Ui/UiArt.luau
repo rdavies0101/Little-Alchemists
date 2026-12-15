@@ -18,11 +18,11 @@ local function art(id: string, slice: Rect?): Entry
 end
 
 local entries: { [string]: Entry } = {
-	EnchantedPanelPurple = art("rbxassetid://91319781618614", Rect.new(36,36,252,252)),
-	EnchantedPanelCream = art("rbxassetid://93179209153303", Rect.new(36,36,252,252)),
-	EnchantedButtonPrimary = art("rbxassetid://131866845801929", Rect.new(30,30,258,84)),
-	EnchantedButtonSecondary = art("rbxassetid://114347038063793", Rect.new(30,30,258,84)),
-	EnchantedToast = art("rbxassetid://83181441264308", Rect.new(36,36,504,108)),
+	EnchantedPanelPurple = art("rbxassetid://91319781618614", Rect.new(36, 36, 252, 252)),
+	EnchantedPanelCream = art("rbxassetid://93179209153303", Rect.new(36, 36, 252, 252)),
+	EnchantedButtonPrimary = art("rbxassetid://131866845801929", Rect.new(30, 30, 258, 84)),
+	EnchantedButtonSecondary = art("rbxassetid://114347038063793", Rect.new(30, 30, 258, 84)),
+	EnchantedToast = art("rbxassetid://83181441264308", Rect.new(36, 36, 504, 108)),
 	EnchantedCoin = art("rbxassetid://80812227529288"),
 	-- Pack01 foundations ----------------------------------------------------
 	Parchment_Texture = art(""),

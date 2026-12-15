@@ -487,9 +487,10 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 		UDim2.fromOffset(TOP_W, 94)
 	)
 	local function fitRecipe()
-		topScale.Scale=math.min(ScreenScale.value(),math.max(.65,(topGui.AbsoluteSize.X-14)/TOP_W))
+		topScale.Scale =
+			math.min(ScreenScale.value(), math.max(0.65, (topGui.AbsoluteSize.X - 14) / TOP_W))
 	end
-	
+
 	local title = label(top, "Title", "", UDim2.fromOffset(TOP_W, 16), 14, COLORS.white, true)
 	title.TextStrokeTransparency = 0.4
 	local cardsRow = frame(top, "Cards", UDim2.fromOffset(TOP_W, CARD_H))
@@ -521,18 +522,19 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 		UDim2.fromOffset(METER_W, 124)
 	)
 	local function fitMeters()
-		local w,h=gui.AbsoluteSize.X,gui.AbsoluteSize.Y
-		local s=math.min(ScreenScale.value(),math.max(.64,(w-24)/(TOP_W+METER_W)))
-		if w>=480 then
-			metersScale.Scale=s
-			topScale.Scale=s
-			top.Position=UDim2.fromOffset(math.floor(math.min(w/2,w-16-(METER_W+TOP_W/2)*s)),2)
-			meters.Position=UDim2.new(1,-6,0,6)
+		local w, h = gui.AbsoluteSize.X, gui.AbsoluteSize.Y
+		local s = math.min(ScreenScale.value(), math.max(0.64, (w - 24) / (TOP_W + METER_W)))
+		if w >= 480 then
+			metersScale.Scale = s
+			topScale.Scale = s
+			top.Position =
+				UDim2.fromOffset(math.floor(math.min(w / 2, w - 16 - (METER_W + TOP_W / 2) * s)), 2)
+			meters.Position = UDim2.new(1, -6, 0, 6)
 		else
 			fitRecipe()
-			top.Position=UDim2.new(.5,0,0,2)
-			metersScale.Scale=math.clamp(w/460,.68,.9)
-			meters.Position=UDim2.new(1,-5,0,math.ceil(94*topScale.Scale)+8)
+			top.Position = UDim2.new(0.5, 0, 0, 2)
+			metersScale.Scale = math.clamp(w / 460, 0.68, 0.9)
+			meters.Position = UDim2.new(1, -5, 0, math.ceil(94 * topScale.Scale) + 8)
 		end
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitMeters)
@@ -645,7 +647,8 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 		UDim2.fromOffset(420, 36)
 	)
 	local function fitCarry()
-		carryScale.Scale=math.min(ScreenScale.value(),math.max(.6,(gui.AbsoluteSize.X-16)/420))
+		carryScale.Scale =
+			math.min(ScreenScale.value(), math.max(0.6, (gui.AbsoluteSize.X - 16) / 420))
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitCarry)
 	task.defer(fitCarry)
@@ -688,8 +691,10 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 		blurb.Position = UDim2.fromOffset(4, 86)
 	end
 
-	local recipePicker = RecipePicker.new(playerGui, callbacks.onSelectRecipe, callbacks.onCloseRecipeMenu)
-	local resultLabel = label(gui, "CollectedPotion", "", UDim2.new(0.85, 0, 0, 42), 17, COLORS.cream, true)
+	local recipePicker =
+		RecipePicker.new(playerGui, callbacks.onSelectRecipe, callbacks.onCloseRecipeMenu)
+	local resultLabel =
+		label(gui, "CollectedPotion", "", UDim2.new(0.85, 0, 0, 42), 17, COLORS.cream, true)
 	resultLabel.AnchorPoint = Vector2.new(0.5, 1)
 	resultLabel.Position = UDim2.new(0.5, 0, 1, -15)
 	resultLabel.BackgroundColor3 = COLORS.plum
@@ -702,7 +707,8 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 	resultPadding.PaddingRight = UDim.new(0, 10)
 	resultPadding.Parent = resultLabel
 	local resultArtwork = PotionArtwork.mount(resultLabel, {
-		assets = EnchantedImages, size = UDim2.fromOffset(37, 40),
+		assets = EnchantedImages,
+		size = UDim2.fromOffset(37, 40),
 		position = UDim2.new(0, 26, 0.5, 0),
 	})
 
@@ -774,7 +780,11 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 		gestureLayer = gestureLayer,
 		prepBillboard = prepBillboard,
 		chopLane = chopLane,
-		cutPanel = require(ReplicatedStorage.Shared.Brewing.CutPanel).new(gui,callbacks.onTrace,callbacks.onBack),
+		cutPanel = require(ReplicatedStorage.Shared.Brewing.CutPanel).new(
+			gui,
+			callbacks.onTrace,
+			callbacks.onBack
+		),
 		pluckPanel = PluckPanel.new(gui, callbacks.onPluck),
 		infuseGauge = infuseGauge,
 		prepFill = prepFill,
@@ -862,7 +872,11 @@ function BrewHUD._renderCards(self: BrewHUD, recipe: Types.RecipeView)
 			local done = recipe.complete or i < recipe.activeStep
 			local active = not recipe.complete and i == recipe.activeStep
 			c.name.Text = step.name
-			c.action.Text = if done then "Done" elseif active then step.action elseif step.prep == "infuse" then "Steep early" else "Later"
+			c.action.Text = if done
+				then "Done"
+				elseif active then step.action
+				elseif step.prep == "infuse" then "Steep early"
+				else "Later"
 			c.swatch.BackgroundColor3 = step.color
 			if c.iconFor ~= step.ingredient then
 				if c.icon then
@@ -914,18 +928,27 @@ function BrewHUD._renderCards(self: BrewHUD, recipe: Types.RecipeView)
 	end
 end
 
-function BrewHUD._renderStock(self: BrewHUD, stock: { Types.StockView }, recipe: Types.RecipeView?, jar: string?)
- local priority: {[string]: number} = {}
- local parts = {jar or ""}
- if recipe and not recipe.complete then
-  for i,step in recipe.steps do
-   if i>=recipe.activeStep and not (i==recipe.activeStep and recipe.added) and step.ingredient~=jar then
-    local rank=if step.prep=="infuse" then 0 else i
-    priority[step.ingredient]=rank
-    table.insert(parts,step.ingredient..rank)
-   end
-  end
- end
+function BrewHUD._renderStock(
+	self: BrewHUD,
+	stock: { Types.StockView },
+	recipe: Types.RecipeView?,
+	jar: string?
+)
+	local priority: { [string]: number } = {}
+	local parts = { jar or "" }
+	if recipe and not recipe.complete then
+		for i, step in recipe.steps do
+			if
+				i >= recipe.activeStep
+				and not (i == recipe.activeStep and recipe.added)
+				and step.ingredient ~= jar
+			then
+				local rank = if step.prep == "infuse" then 0 else i
+				priority[step.ingredient] = rank
+				table.insert(parts, step.ingredient .. rank)
+			end
+		end
+	end
 	for _, s in stock do
 		table.insert(parts, `{s.id}={s.count}`)
 	end
@@ -934,7 +957,7 @@ function BrewHUD._renderStock(self: BrewHUD, stock: { Types.StockView }, recipe:
 		return
 	end
 	self.lastStockKey = key
-	self.cupboardTiles.CanvasPosition=Vector2.zero
+	self.cupboardTiles.CanvasPosition = Vector2.zero
 	for _, child in self.cupboardTiles:GetChildren() do
 		if child:IsA("GuiObject") then
 			child:Destroy()
@@ -946,8 +969,8 @@ function BrewHUD._renderStock(self: BrewHUD, stock: { Types.StockView }, recipe:
 				self.callbacks.onPick(s.id)
 			end
 		end)
-		local rank=priority[s.id]
-		tile.LayoutOrder = if rank then rank else 100+i
+		local rank = priority[s.id]
+		tile.LayoutOrder = if rank then rank else 100 + i
 		Skin.setEnabled(tile, s.count > 0)
 		if not Skin.isSkinned(tile) then
 			tile.BackgroundTransparency = if s.count > 0 then 0 else 0.5
@@ -971,10 +994,17 @@ function BrewHUD._renderStock(self: BrewHUD, stock: { Types.StockView }, recipe:
 		local countLabel =
 			label(tile, "Count", `×{s.count}`, UDim2.fromOffset(104, 20), 14, COLORS.ink, false)
 		countLabel.Position = UDim2.fromOffset(4, 86)
-  if rank then
-   countLabel.Text=(if rank==0 then "Steep" elseif recipe and rank==recipe.activeStep then "Next" else "Needed").."  ×"..s.count
-   stroke(tile,COLORS.gold,2)
-  end
+		if rank then
+			countLabel.Text = (
+				if rank == 0
+					then "Steep"
+					elseif recipe and rank == recipe.activeStep then "Next"
+					else "Needed"
+			)
+				.. "  ×"
+				.. s.count
+			stroke(tile, COLORS.gold, 2)
+		end
 	end
 end
 
@@ -982,7 +1012,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	local recipe = snap.recipe
 	local choosing = snap.recipeMenuOpen and snap.mode == "arena"
 	local cupboardOpen = snap.cupboardOpen and not choosing
-	self.recipePicker:render(choosing, snap.stock, snap.hint,snap.unlocked,snap.guide=="choose")
+	self.recipePicker:render(choosing, snap.stock, snap.hint, snap.unlocked, snap.guide == "choose")
 	local result = snap.lastResult
 	local resultKey = if result
 		then `{result.name}:{result.doses}:{result.quality}:{result.seconds}`
@@ -991,8 +1021,13 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 		self.lastResultKey = resultKey
 		if result and self.renderedOnce then
 			Feedback.play("PotionReveal")
-			self.resultLabel.Text = if snap.guide=="serve" then "One bottle set aside for your customer" else `Collected {result.name} ×{result.doses}  ·  {QualityStars.text(result.quality)}`
-			local data = result.recipeId and PotionArtwork.fromRecipe(result.recipeId, result.quality)
+			self.resultLabel.Text = if snap.guide == "serve"
+				then "One bottle set aside for your customer"
+				else `Collected {result.name} ×{result.doses}  ·  {QualityStars.text(
+					result.quality
+				)}`
+			local data = result.recipeId
+				and PotionArtwork.fromRecipe(result.recipeId, result.quality)
 			self.resultArtwork:Set(data)
 			local hasArt = data ~= nil and PotionArtwork.icon(EnchantedImages, data.typeId) ~= nil
 			self.resultPadding.PaddingLeft = UDim.new(0, if hasArt then 54 else 10)
@@ -1012,12 +1047,18 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	-- potion waits to be collected.
 	local brewing = recipe ~= nil and not recipe.complete
 	local trayOpen = cupboardOpen or (snap.woodOpen and not choosing)
-	if self.gui.Parent then self.gui.Parent:SetAttribute("ActiveBrew",brewing or snap.potionReady or choosing or trayOpen or false) end
+	if self.gui.Parent then
+		self.gui.Parent:SetAttribute(
+			"ActiveBrew",
+			brewing or snap.potionReady or choosing or trayOpen or false
+		)
+	end
 	self.top.Visible = brewing or snap.potionReady
 	self.meters.Visible = brewing and not trayOpen
-	self.hint.Text = if snap.guide=="chopping" then "Swipe along the gold line to cut."
-  elseif snap.guide=="stirring" then "Trace the pattern. Keep your speed in the gold."
-  else snap.hint
+	self.hint.Text = if snap.guide == "chopping"
+		then "Swipe along the gold line to cut."
+		elseif snap.guide == "stirring" then "Trace the pattern. Keep your speed in the gold."
+		else snap.hint
 	if recipe and (brewing or snap.potionReady) then
 		self:_renderCards(recipe)
 		-- An ingredient went in: plop.
@@ -1055,13 +1096,15 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 
 	-- Trays.
 	if cupboardOpen ~= self.lastCupboardOpen then
-		if cupboardOpen then self.cupboardTiles.CanvasPosition=Vector2.zero end
+		if cupboardOpen then
+			self.cupboardTiles.CanvasPosition = Vector2.zero
+		end
 		Feedback.play(if cupboardOpen then "PanelOpen" else "PanelClose")
 		self.lastCupboardOpen = cupboardOpen
 	end
 	self.cupboard.Visible = cupboardOpen
 	if cupboardOpen then
-		self:_renderStock(snap.stock,recipe,snap.jarId)
+		self:_renderStock(snap.stock, recipe, snap.jarId)
 	end
 	self.wood.Visible = snap.woodOpen and not choosing
 
@@ -1069,7 +1112,11 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	local inPrep = snap.mode == "prep" and workspace:GetServerTimeNow() >= (snap.prepGo or 0)
 	self.pluckPanel:render(if inPrep and not trayOpen then snap.pluckRound else nil)
 	self.actions.Visible = (brewing or snap.potionReady) and not trayOpen and not choosing
-	if inPrep and snap.station=="chop" and not trayOpen then self.cutPanel:show(snap) else self.cutPanel:hide() end
+	if inPrep and snap.station == "chop" and not trayOpen then
+		self.cutPanel:show(snap)
+	else
+		self.cutPanel:hide()
+	end
 	self.chopButton.Visible = inPrep and snap.station == "grind"
 	if inPrep and snap.station == "grind" and not trayOpen then
 		self.chopLane:show(snap.chopStart, snap.chopPattern, snap.chopResults, snap.chopTimeScale)
@@ -1100,8 +1147,10 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	if inPrep then
 		self.prepBillboard.Visible = true
 		local percent = math.floor(math.clamp(snap.prepProgress, 0, 1) * 100 + 0.5)
-		self.prepLabel.Text =
-			`{if snap.station == "chop" then "Chopping" elseif snap.station == "pluck" then "Plucking" else "Crushing"}  {percent}%`
+		self.prepLabel.Text = `{if snap.station == "chop"
+			then "Chopping"
+			elseif snap.station == "pluck" then "Plucking"
+			else "Crushing"}  {percent}%`
 		TweenService:Create(
 			self.prepFill,
 			POP,

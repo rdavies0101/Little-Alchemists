@@ -90,14 +90,19 @@ function Circle.start(ctx: Context): () -> ()
 	hint.TextSize = 20
 	hint.TextColor3 = Color3.fromRGB(255, 248, 232)
 	hint.TextStrokeTransparency = 0.3
-	hint.Text = if oval then "Keep a steady oval" elseif reverse then "Circle, then reverse each turn" else "Circle around the pot"
+	hint.Text = if oval
+		then "Keep a steady oval"
+		elseif reverse then "Circle, then reverse each turn"
+		else "Circle around the pot"
 	hint.Parent = ring
 	ringStroke.Enabled = false
 	local points = {}
 	for i = 0, 48 do
 		local angle = i / 48 * math.pi * 2
-		points[i + 1] = Vector2.new(math.cos(angle) * (if oval then semiMajor else guideRadius),
-			math.sin(angle) * (if oval then semiMinor else guideRadius))
+		points[i + 1] = Vector2.new(
+			math.cos(angle) * (if oval then semiMajor else guideRadius),
+			math.sin(angle) * (if oval then semiMinor else guideRadius)
+		)
 	end
 	local visual = Visual.new(ctx, ctx.pattern or "circle", points)
 
@@ -130,8 +135,13 @@ function Circle.start(ctx: Context): () -> ()
 			local delta = hit - centre
 			local x = delta:Dot(right)
 			local y = delta:Dot(up)
-			offset = if oval then Vector2.new(x * guideRadius / semiMajor, y * guideRadius / semiMinor) else Vector2.new(x, y)
-			if math.abs(offset.Magnitude - guideRadius) > guideRadius * (if oval then 0.23 else 0.36) then
+			offset = if oval
+				then Vector2.new(x * guideRadius / semiMajor, y * guideRadius / semiMinor)
+				else Vector2.new(x, y)
+			if
+				math.abs(offset.Magnitude - guideRadius)
+				> guideRadius * (if oval then 0.23 else 0.36)
+			then
 				previous = nil
 				return
 			end
@@ -162,11 +172,16 @@ function Circle.start(ctx: Context): () -> ()
 			return
 		end
 		if guided then
-			local count, switched = StirCycle.advance(cycle, diff, Config.Brewing.StrokesPerTurn, reverse)
+			local count, switched =
+				StirCycle.advance(cycle, diff, Config.Brewing.StrokesPerTurn, reverse)
 			ctx.onSpin(diff)
-			if count > 0 then ctx.onStrokes(count) end
+			if count > 0 then
+				ctx.onStrokes(count)
+			end
 			if reverse and (switched or cycle.direction ~= 0) then
-				hint.Text = if cycle.direction > 0 then "↺  Keep a steady circle" else "↻  Keep a steady circle"
+				hint.Text = if cycle.direction > 0
+					then "↺  Keep a steady circle"
+					else "↻  Keep a steady circle"
 			end
 			return
 		end

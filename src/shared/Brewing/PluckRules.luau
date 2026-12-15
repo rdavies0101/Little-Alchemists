@@ -12,20 +12,44 @@ export type Round = {
 	mistakes: number,
 	attempts: number,
 }
-local planner=require(script.Parent.RandomSprig)
-local layouts=require(script.Parent.PlantLayout)
-local assembly=require(script.Parent.SprigAssembly)
-function PluckRules.new(id: number, rarity: string?, rng: Random, ingredientId: string?, recipeTier: number?, previousMask: string?): Round
- local key=assembly.key(ingredientId or "sunbloom")
- local plan=planner.generate(layouts[key],rng,{previousMask=previousMask})
- local leaves={}
- for i,slot in plan.slots do leaves[i]=slot.state:lower() end
- return {id=id,ingredientId=ingredientId,leaves=leaves,picked=table.create(#leaves,false),goal=plan.requiredHealthy,collected=0,mistakes=0,attempts=0}
+local planner = require(script.Parent.RandomSprig)
+local layouts = require(script.Parent.PlantLayout)
+local assembly = require(script.Parent.SprigAssembly)
+function PluckRules.new(
+	id: number,
+	rarity: string?,
+	rng: Random,
+	ingredientId: string?,
+	recipeTier: number?,
+	previousMask: string?
+): Round
+	local key = assembly.key(ingredientId or "sunbloom")
+	local plan = planner.generate(layouts[key], rng, { previousMask = previousMask })
+	local leaves = {}
+	for i, slot in plan.slots do
+		leaves[i] = slot.state:lower()
+	end
+	return {
+		id = id,
+		ingredientId = ingredientId,
+		leaves = leaves,
+		picked = table.create(#leaves, false),
+		goal = plan.requiredHealthy,
+		collected = 0,
+		mistakes = 0,
+		attempts = 0,
+	}
 end
 
 function PluckRules.pick(round: Round, index: unknown): boolean
-	if typeof(index) ~= "number" or index < 1 or index > #round.leaves
-		or index ~= math.floor(index) or round.picked[index] or round.collected >= round.goal then
+	if
+		typeof(index) ~= "number"
+		or index < 1
+		or index > #round.leaves
+		or index ~= math.floor(index)
+		or round.picked[index]
+		or round.collected >= round.goal
+	then
 		return false
 	end
 	round.picked[index] = true

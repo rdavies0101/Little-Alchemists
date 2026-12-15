@@ -462,7 +462,9 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 	applyArenaScale(model, Config.Camps.ArenaScale)
 	placeCupboard(model, Config.Camps.ArenaScale)
 	local equipment = model:FindFirstChild("Equipment")
-	if equipment then ArenaStationAppearance.fitPreparation(equipment) end
+	if equipment then
+		ArenaStationAppearance.fitPreparation(equipment)
+	end
 	local binMarker = buildBin(model, Config.Camps.BinOffset, Config.Camps.ArenaScale)
 	local sandMarker = buildSandPile(model, Config.Camps.SandOffset, Config.Camps.ArenaScale)
 	local exitMarker = buildExit(model, Config.Camps.ArenaScale)
@@ -476,7 +478,11 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 		end
 	end
 	local profile = if owner then DataService.get(owner) else nil
-	CampDressing.apply(model, CFrame.identity, CampDressing.tierFor(if profile then profile.stats.brewed else 0))
+	CampDressing.apply(
+		model,
+		CFrame.identity,
+		CampDressing.tierFor(if profile then profile.stats.brewed else 0)
+	)
 	model:PivotTo(cframe)
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	model:SetAttribute("CampSlot", slot)
@@ -622,14 +628,20 @@ end
 function CampService.refreshLayout(player: Player): string?
 	local camp = campsByPlayer[player]
 	local profile = DataService.get(player)
-	if not camp or not profile then return nil end
+	if not camp or not profile then
+		return nil
+	end
 	local tier = player:GetAttribute("PreviewCamp") or CampDressing.tierFor(profile.stats.brewed)
-	if CampDressing.apply(camp.model, camp.cframe, tier) then return tier end
+	if CampDressing.apply(camp.model, camp.cframe, tier) then
+		return tier
+	end
 	return nil
 end
 
 function CampService.start()
-	DataService.onLoaded(function(player) CampService.refreshLayout(player) end)
+	DataService.onLoaded(function(player)
+		CampService.refreshLayout(player)
+	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(CampService.release)
 	for _, player in Players:GetPlayers() do

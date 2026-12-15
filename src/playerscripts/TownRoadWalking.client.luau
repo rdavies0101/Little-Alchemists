@@ -29,10 +29,14 @@ end
 
 RunService.Heartbeat:Connect(function()
 	local camera = workspace.CurrentCamera
-	if not camera then return end
+	if not camera then
+		return
+	end
 	local now = workspace:GetServerTimeNow()
 	for model, route in walkers do
-		if now < route.nextUpdate then continue end
+		if now < route.nextUpdate then
+			continue
+		end
 		local distance = (camera.CFrame.Position - route.origin.Position).Magnitude
 		route.nextUpdate = now + (if distance > 210 then 0.2 elseif distance > 100 then 0.05 else 0)
 
@@ -46,7 +50,7 @@ RunService.Heartbeat:Connect(function()
 		local yaw = (if returning then math.pi else 0) + math.pi * turn * turn * (3 - 2 * turn)
 		local stride = progress * route.length * 4.5
 		local weight = math.clamp(math.min(elapsed, route.duration - elapsed) * 3, 0, 1)
-		local bob = math.sin(stride)^2 * 0.045 * weight
+		local bob = math.sin(stride) ^ 2 * 0.045 * weight
 		local lean = math.sin(stride) * 0.035 * weight
 		model:PivotTo(route.origin * CFrame.new(0, bob, -along) * CFrame.Angles(0, yaw, lean))
 	end

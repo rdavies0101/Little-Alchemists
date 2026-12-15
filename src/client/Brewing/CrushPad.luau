@@ -228,10 +228,7 @@ function CrushPad.start(
 			local ds = (nextS - s) / total
 			local weight = if distance <= onLine
 				then 1
-				else 1
-					- 0.8
-						* (distance - onLine)
-						/ (tolerance - onLine)
+				else 1 - 0.8 * (distance - onLine) / (tolerance - onLine)
 			pendingD += ds
 			pendingW += ds * weight
 			totalD += ds
@@ -319,7 +316,9 @@ function CrushPad.start(
 			-- Grinding sound follows how fast the pestle moves along the line.
 			local speed = (s - lastS) / math.max(dt, 1e-3) / math.max(total, 1)
 			lastS = s
-			if onMotion then onMotion(held() and not done, slipping and not done, speed) end
+			if onMotion then
+				onMotion(held() and not done, slipping and not done, speed)
+			end
 			grind.set(
 				if held() and not done then math.clamp(speed * 2, 0, 1) else 0,
 				0.9 + speed * 0.3

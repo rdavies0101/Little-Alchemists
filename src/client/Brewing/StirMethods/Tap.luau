@@ -76,11 +76,16 @@ function Tap.start(ctx: Context): () -> ()
 	local tapScale = Instance.new("UIScale")
 	tapScale.Parent = tap
 
-	local compress = TweenService:Create(tapScale, POP, { Scale = .93 })
+	local compress = TweenService:Create(tapScale, POP, { Scale = 0.93 })
 	local release = TweenService:Create(tapScale, SETTLE, { Scale = 1 })
-	table.insert(connections, compress.Completed:Connect(function(state)
-		if state == Enum.PlaybackState.Completed then release:Play() end
-	end))
+	table.insert(
+		connections,
+		compress.Completed:Connect(function(state)
+			if state == Enum.PlaybackState.Completed then
+				release:Play()
+			end
+		end)
+	)
 	local function press()
 		ctx.onStrokes(strokesPerTap)
 		ctx.onSpin(-2 * math.pi * turnsPerTap)

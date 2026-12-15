@@ -28,7 +28,7 @@ local PotionService = require(script.Parent.PotionService)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 local UpgradeService = require(script.Parent.UpgradeService)
 local SkillRules = require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
-local skillRandom=Random.new()
+local skillRandom = Random.new()
 
 type Camp = CampService.Camp
 type StationKey =
@@ -52,7 +52,13 @@ type Carry = {
 }
 
 -- What is steeping in the infusing jar.
-type Infusion = { ingredientId: string, start: number, seconds: number, goldStart: number, goldEnd: number }
+type Infusion = {
+	ingredientId: string,
+	start: number,
+	seconds: number,
+	goldStart: number,
+	goldEnd: number,
+}
 type ReadyInfusion = { ingredientId: string, score: number, grade: Types.PrepGrade }
 
 type Session = {
@@ -64,7 +70,7 @@ type Session = {
 	prepProgress: number,
 	prepGo: number,
 	pluckRound: PluckRules.Round?,
-	lastMasks: {[string]:string},
+	lastMasks: { [string]: string },
 	cupboardOpen: boolean,
 	woodOpen: boolean,
 	potionReady: boolean, -- brew finished; potion waits at the cauldron
@@ -78,7 +84,8 @@ type Session = {
 	carryVisual: Model?,
 	prepVisual: Model?,
 	connections: { RBXScriptConnection },
-	guest: Model?, arrival: number?,
+	guest: Model?,
+	arrival: number?,
 	dirty: boolean,
 	lastSent: number,
 	stirSpeed: StirSpeed.StirSpeed,
@@ -112,8 +119,8 @@ local PROMPT_DEBOUNCE = 0.15
 
 -- Per-verb rate limits (per second, burst). Stroke verbs also pay per stroke.
 local VERB_LIMITS: { [string]: { rate: number, burst: number } } = {
-	skipIntro = { rate=1,burst=1 },
- hello = { rate = 1, burst = 3 },
+	skipIntro = { rate = 1, burst = 1 },
+	hello = { rate = 1, burst = 3 },
 	selectRecipe = { rate = 2, burst = 3 },
 	pick = { rate = 4, burst = 4 },
 	closeCupboard = { rate = 4, burst = 4 },
@@ -303,34 +310,50 @@ local function showPrepVisual(session: Session, kind: Types.PrepKind, ingredient
 	if kind == "infuse" then
 		return
 	end
-	local stationName = if kind == "chop" or kind == "pluck" then "ChoppingStation" else "GrindingStation"
+	local stationName = if kind == "chop" or kind == "pluck"
+		then "ChoppingStation"
+		else "GrindingStation"
 	local equipment = session.camp.model:FindFirstChild("Equipment")
 	local station = equipment and equipment:FindFirstChild(stationName)
 	local socket = station and station:FindFirstChild("IngredientSocket")
-	local shared=ReplicatedStorage.Shared.Brewing
-	if kind=="chop" and station and socket and socket:IsA("BasePart") then
-		local set=require(shared.ExtraCuts)[session.chopPattern]
+	local shared = ReplicatedStorage.Shared.Brewing
+	if kind == "chop" and station and socket and socket:IsA("BasePart") then
+		local set = require(shared.ExtraCuts)[session.chopPattern]
 		if set then
-			local board=socket.CFrame*CFrame.new(0,.05,0)*CFrame.Angles(0,math.rad(set.poses.main.yaw),0)
-			local model=Instance.new("Model")
-			model.Name="PreparingIngredient"
-			model:SetAttribute("BoardSet",session.chopPattern)
-			model.WorldPivot=board
-			for _,piece in set.pieces do
-				local fragment=shared.CutMeshes[session.chopPattern][piece.name]:Clone()
-				fragment:PivotTo(board*CFrame.new(unpack(piece.position)) )
-				fragment.Parent=model
+			local board = socket.CFrame
+				* CFrame.new(0, 0.05, 0)
+				* CFrame.Angles(0, math.rad(set.poses.main.yaw), 0)
+			local model = Instance.new("Model")
+			model.Name = "PreparingIngredient"
+			model:SetAttribute("BoardSet", session.chopPattern)
+			model.WorldPivot = board
+			for _, piece in set.pieces do
+				local fragment = shared.CutMeshes[session.chopPattern][piece.name]:Clone()
+				fragment:PivotTo(board * CFrame.new(unpack(piece.position)))
+				fragment.Parent = model
 			end
-			model:ScaleTo(.58)
-			model.Parent=station
-			session.prepVisual=model
+			model:ScaleTo(0.58)
+			model.Parent = station
+			session.prepVisual = model
 			return
 		end
 	end
-	if kind=="pluck" and session.pluckRound and station and socket and socket:IsA("BasePart") and shared:FindFirstChild("SprigModels") then
-		local model=require(shared.SprigAssembly).assemble(session.pluckRound,station,socket.CFrame*CFrame.new(0,.1,0),.58)
-		model.Name="PreparingIngredient"
-		session.prepVisual=model
+	if
+		kind == "pluck"
+		and session.pluckRound
+		and station
+		and socket
+		and socket:IsA("BasePart")
+		and shared:FindFirstChild("SprigModels")
+	then
+		local model = require(shared.SprigAssembly).assemble(
+			session.pluckRound,
+			station,
+			socket.CFrame * CFrame.new(0, 0.1, 0),
+			0.58
+		)
+		model.Name = "PreparingIngredient"
+		session.prepVisual = model
 		return
 	end
 	local plantAssets = ReplicatedStorage.Shared.Brewing:FindFirstChild("PluckPlantAssets")
@@ -338,10 +361,15 @@ local function showPrepVisual(session: Session, kind: Types.PrepKind, ingredient
 		then plantAssets:FindFirstChild(ingredientId) or plantAssets:FindFirstChild("sunbloom")
 		else nil
 	local sprig = plant and plant:FindFirstChild("Sprig")
-	local staged = if kind == "chop" and ingredientId == "moonberry" then prepArtwork("MoonberryChop")
-		elseif kind == "grind" and ingredientId == "emberroot" then prepArtwork("EmberrootGrind")
+	local staged = if kind == "chop" and ingredientId == "moonberry"
+		then prepArtwork("MoonberryChop")
+		elseif kind == "grind" and ingredientId == "emberroot" then prepArtwork(
+			"EmberrootGrind"
+		)
 		else nil
-	local source = if sprig and sprig:IsA("Model") then sprig else staged or carryTemplate("HerbBundle")
+	local source = if sprig and sprig:IsA("Model")
+		then sprig
+		else staged or carryTemplate("HerbBundle")
 	if not station or not socket or not socket:IsA("BasePart") or not source then
 		return
 	end
@@ -364,7 +392,11 @@ local function showPrepVisual(session: Session, kind: Types.PrepKind, ingredient
 				local height = 1.55 - math.floor((index - 1) / 2) * (2.75 / math.max(1, pairs - 1))
 				local scale = if pairs >= 5 then 0.46 else 0.63
 				leaf:ScaleTo(scale)
-				leaf:PivotTo(CFrame.new(0, 0.04, height) * CFrame.Angles(0, 1.02 * side, 0) * CFrame.new(0, 0, -scale * 0.9))
+				leaf:PivotTo(
+					CFrame.new(0, 0.04, height)
+						* CFrame.Angles(0, 1.02 * side, 0)
+						* CFrame.new(0, 0, -scale * 0.9)
+				)
 				leaf.Parent = model
 			end
 		end
@@ -392,7 +424,10 @@ local function showPrepVisual(session: Session, kind: Types.PrepKind, ingredient
 	if staged then
 		for _, stage in model:GetChildren() do
 			if stage:IsA("Model") then
-				artworkPieceVisible(stage, stage.Name:match("^Raw_") ~= nil or stage.Name == "Stage_0")
+				artworkPieceVisible(
+					stage,
+					stage.Name:match("^Raw_") ~= nil or stage.Name == "Stage_0"
+				)
 			end
 		end
 	end
@@ -413,18 +448,22 @@ local function updatePrepVisual(session: Session)
 	if not model then
 		return
 	end
-	local boardSet=model:GetAttribute("BoardSet")
+	local boardSet = model:GetAttribute("BoardSet")
 	if boardSet then
-		local set=require(ReplicatedStorage.Shared.Brewing.ExtraCuts)[boardSet]
-		local completed=math.round(session.prepProgress*#set.steps)
-		for _,piece in set.pieces do
-			local pos=Vector3.new(unpack(piece.position))
-			for i=1,completed do
-				local delta=set.steps[i].offsets[piece.name]
-				if delta then pos+=Vector3.new(unpack(delta)) end
+		local set = require(ReplicatedStorage.Shared.Brewing.ExtraCuts)[boardSet]
+		local completed = math.round(session.prepProgress * #set.steps)
+		for _, piece in set.pieces do
+			local pos = Vector3.new(unpack(piece.position))
+			for i = 1, completed do
+				local delta = set.steps[i].offsets[piece.name]
+				if delta then
+					pos += Vector3.new(unpack(delta))
+				end
 			end
-			local fragment=model:FindFirstChild(piece.name)
-			if fragment and fragment:IsA("Model") then fragment:PivotTo(model:GetPivot()*CFrame.new(pos*model:GetScale())) end
+			local fragment = model:FindFirstChild(piece.name)
+			if fragment and fragment:IsA("Model") then
+				fragment:PivotTo(model:GetPivot() * CFrame.new(pos * model:GetScale()))
+			end
 		end
 		return
 	end
@@ -441,12 +480,17 @@ local function updatePrepVisual(session: Session)
 		return
 	end
 	if model:FindFirstChild("Stage_0") then
-		local stage = if session.prepProgress >= 0.75 then 2 elseif session.prepProgress >= 0.33 then 1 else 0
+		local stage = if session.prepProgress >= 0.75
+			then 2
+			elseif session.prepProgress >= 0.33 then 1
+			else 0
 		if model:GetAttribute("GrindArtStage") ~= stage then
 			model:SetAttribute("GrindArtStage", stage)
 			for index = 0, 2 do
 				local group = model:FindFirstChild("Stage_" .. index)
-				if group and group:IsA("Model") then artworkPieceVisible(group, stage == index) end
+				if group and group:IsA("Model") then
+					artworkPieceVisible(group, stage == index)
+				end
 			end
 		end
 		return
@@ -523,7 +567,9 @@ local function pendingInfuseStep(brew: Types.BrewState?): Types.RecipeStep?
 	local first = brew.stepIndex + (if brew.added then 1 else 0)
 	for index = first, #brew.recipe.steps do
 		local step = brew.recipe.steps[index]
-		if step.prep == "infuse" then return step end
+		if step.prep == "infuse" then
+			return step
+		end
 	end
 	return nil
 end
@@ -552,7 +598,9 @@ local function hint(session: Session): string
 	if session.mode == "prep" then
 		return if session.station == "chop"
 			then "Swipe along the gold line to cut"
-			elseif session.station == "pluck" then "Pick healthy pieces and leave damaged ones on the plant."
+			elseif
+				session.station == "pluck"
+			then "Pick healthy pieces and leave damaged ones on the plant."
 			else "Tap as each note crosses the mortar marker"
 	end
 	local carry = session.carry
@@ -567,7 +615,13 @@ local function hint(session: Session): string
 			return `Take {ingredientName(carry.ingredientId)} to the steeping jar`
 		end
 	end
-	if not carry and not session.infusion and not session.readyInfusion and brew.stepIndex == 1 and not brew.added then
+	if
+		not carry
+		and not session.infusion
+		and not session.readyInfusion
+		and brew.stepIndex == 1
+		and not brew.added
+	then
 		local plannedSteep = pendingInfuseStep(brew)
 		if plannedSteep then
 			return `Start steeping {ingredientName(plannedSteep.ingredientId)} from the cupboard`
@@ -599,7 +653,11 @@ local function hint(session: Session): string
 	if infusion and not brew.added and infusion.ingredientId == step.ingredientId then
 		return `{name} is steeping: pull it from the jar while the marker is in gold`
 	end
-	if session.readyInfusion and not brew.added and session.readyInfusion.ingredientId == step.ingredientId then
+	if
+		session.readyInfusion
+		and not brew.added
+		and session.readyInfusion.ingredientId == step.ingredientId
+	then
 		return `Collect the steeped {name} at the jar`
 	end
 	if not brew.added then
@@ -693,7 +751,13 @@ local function nextStation(session: Session): string?
 	if jarIngredient and not brew.added and jarIngredient.ingredientId == step.ingredientId then
 		return "infuse"
 	end
-	if not session.infusion and not session.readyInfusion and brew.stepIndex == 1 and not brew.added and pendingInfuseStep(brew) then
+	if
+		not session.infusion
+		and not session.readyInfusion
+		and brew.stepIndex == 1
+		and not brew.added
+		and pendingInfuseStep(brew)
+	then
 		return "cupboard"
 	end
 	if not brew.lit then
@@ -711,114 +775,162 @@ local function nextStation(session: Session): string?
 	return "cauldron"
 end
 
-local DataService=require(script.Parent.DataService)
+local DataService = require(script.Parent.DataService)
 local Looks = require(script.Parent.Parent.Lib.CustomerLooks)
 local intro = Config.FirstOrder
 local function order(player: Player): number
- local profile = DataService.get(player)
- return if profile then profile.firstOrder else -1
+	local profile = DataService.get(player)
+	return if profile then profile.firstOrder else -1
 end
 
 local function serveFirst(session: Session, who: Player, marker: BasePart)
- if who ~= session.player or sessions[who] ~= session or marker.Parent ~= session.guest then return end
- local root = rootOf(who)
- local p = DataService.get(who)
- if not root or (root.Position-marker.Position).Magnitude > 9 or not p or p.firstOrder <= 0 then return end
- local quality = p.firstOrder
- p.firstOrder = -1
- session.message=nil
- local prompt=marker:FindFirstChildOfClass("ProximityPrompt")
- if prompt then prompt.Enabled=false end
- session.dirty = true
- local xp = Config.Upgrades.XP
- DataService.addCoins(who, intro.Gold)
- UpgradeService.award(who, math.max(xp.First,xp.Batch+xp.Sale)+(if quality==100 then xp.Perfect else 0))
- InventoryService.toast(who,"Thank you!   +"..intro.Gold.." gold  ·  First order served!","good")
- cue(session,"Collect")
+	if who ~= session.player or sessions[who] ~= session or marker.Parent ~= session.guest then
+		return
+	end
+	local root = rootOf(who)
+	local p = DataService.get(who)
+	if
+		not root
+		or (root.Position - marker.Position).Magnitude > 9
+		or not p
+		or p.firstOrder <= 0
+	then
+		return
+	end
+	local quality = p.firstOrder
+	p.firstOrder = -1
+	session.message = nil
+	local prompt = marker:FindFirstChildOfClass("ProximityPrompt")
+	if prompt then
+		prompt.Enabled = false
+	end
+	session.dirty = true
+	local xp = Config.Upgrades.XP
+	DataService.addCoins(who, intro.Gold)
+	UpgradeService.award(
+		who,
+		math.max(xp.First, xp.Batch + xp.Sale) + (if quality == 100 then xp.Perfect else 0)
+	)
+	InventoryService.toast(
+		who,
+		"Thank you!   +" .. intro.Gold .. " gold  ·  First order served!",
+		"good"
+	)
+	cue(session, "Collect")
 end
 
 local function updateGuest(session: Session, dt: number)
- local who = session.player
- local status = order(who)
- local guest = session.guest
- if status < 0 and not guest then return end
- local origin = session.camp.cframe * CFrame.new(4,0,20)
- if not guest then
-  if not session.active or not rootOf(who) then return end
-  guest = Instance.new("Model")
-  guest.Name = "FirstCustomer"
-  local start = origin * CFrame.new(0,0,16)
-  guest.WorldPivot = start
-  local marker = Instance.new("Part")
-  marker.Name = "Handoff"
-  marker.Size = Vector3.one
-  marker.Anchored = true
-  marker.CanTouch,marker.CanQuery,marker.CanCollide = false,false,false
-  marker.Transparency = 1
-  marker.CFrame = start*CFrame.new(0,1.6,0)
-  marker.Parent = guest
-  if not Looks.mount(guest,start,who.UserId) then
-   marker.Transparency = 0
-   marker.Shape = Enum.PartType.Ball
-   marker.Material = Enum.Material.Neon
-   marker.Color = Color3.fromRGB(255,190,73)
-  end
-  guest.Parent = session.camp.model
-  session.guest,session.arrival,session.dirty = guest,0,true
- end
- local t = session.arrival or 0
- if status < 0 then
-  if t < 1 then t=1 end
-  t += dt/1.5
-  if t>=2 then
-   guest:Destroy()
-   session.guest=nil
-   return
-  end
- elseif t<1 then
-  t=math.min(1,t+dt/1.65)
- else
-  local marker=guest:FindFirstChild("Handoff") :: BasePart
-  if status>0 and not marker:FindFirstChild("FirstSale") then
-   local prompt=Instance.new("ProximityPrompt")
-   prompt.Name="FirstSale"
-   prompt.ActionText="Serve"
-   prompt.ObjectText="Healing I"
-   prompt.RequiresLineOfSight=false
-   prompt.MaxActivationDistance=8
-   prompt:SetAttribute("OwnerUserId",who.UserId)
-   table.insert(session.connections,prompt.Triggered:Connect(function(p) serveFirst(session,p,marker) end))
-   prompt.Parent=marker
-  end
-  return
- end
- session.arrival=t
- local phase=t*math.pi*8
- local walk=math.abs(1-t)
- guest:PivotTo(origin*CFrame.new(0,.23*math.abs(math.sin(phase)),16*walk)
-  *CFrame.Angles(0,if t>1 then math.pi else math.clamp((t-.8)*5,0,1)*1.22,0)
-  *CFrame.Angles(0,0,.09*math.sin(phase)))
+	local who = session.player
+	local status = order(who)
+	local guest = session.guest
+	if status < 0 and not guest then
+		return
+	end
+	local origin = session.camp.cframe * CFrame.new(4, 0, 20)
+	if not guest then
+		if not session.active or not rootOf(who) then
+			return
+		end
+		guest = Instance.new("Model")
+		guest.Name = "FirstCustomer"
+		local start = origin * CFrame.new(0, 0, 16)
+		guest.WorldPivot = start
+		local marker = Instance.new("Part")
+		marker.Name = "Handoff"
+		marker.Size = Vector3.one
+		marker.Anchored = true
+		marker.CanTouch, marker.CanQuery, marker.CanCollide = false, false, false
+		marker.Transparency = 1
+		marker.CFrame = start * CFrame.new(0, 1.6, 0)
+		marker.Parent = guest
+		if not Looks.mount(guest, start, who.UserId) then
+			marker.Transparency = 0
+			marker.Shape = Enum.PartType.Ball
+			marker.Material = Enum.Material.Neon
+			marker.Color = Color3.fromRGB(255, 190, 73)
+		end
+		guest.Parent = session.camp.model
+		session.guest, session.arrival, session.dirty = guest, 0, true
+	end
+	local t = session.arrival or 0
+	if status < 0 then
+		if t < 1 then
+			t = 1
+		end
+		t += dt / 1.5
+		if t >= 2 then
+			guest:Destroy()
+			session.guest = nil
+			return
+		end
+	elseif t < 1 then
+		t = math.min(1, t + dt / 1.65)
+	else
+		local marker = guest:FindFirstChild("Handoff") :: BasePart
+		if status > 0 and not marker:FindFirstChild("FirstSale") then
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.Name = "FirstSale"
+			prompt.ActionText = "Serve"
+			prompt.ObjectText = "Healing I"
+			prompt.RequiresLineOfSight = false
+			prompt.MaxActivationDistance = 8
+			prompt:SetAttribute("OwnerUserId", who.UserId)
+			table.insert(
+				session.connections,
+				prompt.Triggered:Connect(function(p)
+					serveFirst(session, p, marker)
+				end)
+			)
+			prompt.Parent = marker
+		end
+		return
+	end
+	session.arrival = t
+	local phase = t * math.pi * 8
+	local walk = math.abs(1 - t)
+	guest:PivotTo(
+		origin
+			* CFrame.new(0, 0.23 * math.abs(math.sin(phase)), 16 * walk)
+			* CFrame.Angles(0, if t > 1 then math.pi else math.clamp((t - 0.8) * 5, 0, 1) * 1.22, 0)
+			* CFrame.Angles(0, 0, 0.09 * math.sin(phase))
+	)
 end
 
-local function guidance(session: Session): (string?,Vector3?,string?)
- local n = order(session.player)
- if n<0 then return nil,nil,nil end
- if n>0 then return "serve",session.camp.cframe:PointToWorldSpace(Vector3.new(4,2,20)),nil end
- if session.recipeMenuOpen then return "choose",nil,nil end
- if session.cupboardOpen then return "pick",nil,nil end
- if session.mode=="prep" then return "chopping",nil,nil end
- if session.mode=="stir" then return "stirring",nil,nil end
- local key=(nextStation(session) or "cauldron") :: StationKey
- local stage:string=key
- if key=="cauldron" then
-  stage=if session.potionReady then "collect" elseif not brewLocked(session) then "start" elseif session.carry then "add" else "stir"
- end
- return stage,session.camp.markers[key].Position,key
+local function guidance(session: Session): (string?, Vector3?, string?)
+	local n = order(session.player)
+	if n < 0 then
+		return nil, nil, nil
+	end
+	if n > 0 then
+		return "serve", session.camp.cframe:PointToWorldSpace(Vector3.new(4, 2, 20)), nil
+	end
+	if session.recipeMenuOpen then
+		return "choose", nil, nil
+	end
+	if session.cupboardOpen then
+		return "pick", nil, nil
+	end
+	if session.mode == "prep" then
+		return "chopping", nil, nil
+	end
+	if session.mode == "stir" then
+		return "stirring", nil, nil
+	end
+	local key = (nextStation(session) or "cauldron") :: StationKey
+	local stage: string = key
+	if key == "cauldron" then
+		stage = if session.potionReady
+			then "collect"
+			elseif not brewLocked(session) then "start"
+			elseif session.carry then "add"
+			else "stir"
+	end
+	return stage, session.camp.markers[key].Position, key
 end
 
-local function unlockedRecipes(player:Player):{[string]:boolean}
- local profile=DataService.get(player)
- return Recipes.ownership(if profile then profile.learnedRecipes else nil)
+local function unlockedRecipes(player: Player): { [string]: boolean }
+	local profile = DataService.get(player)
+	return Recipes.ownership(if profile then profile.learnedRecipes else nil)
 end
 
 local function send(session: Session)
@@ -836,17 +948,26 @@ local function send(session: Session)
 	end
 	local infusion = session.infusion
 	local infusing = infusion and Ingredients.byId[infusion.ingredientId]
-	local guide,guideAt,guideStation=guidance(session)
- local snapshot: Types.BrewSnapshot = {
-  guide=guide,guideAt=guideAt,guideStation=guideStation,
+	local guide, guideAt, guideStation = guidance(session)
+	local snapshot: Types.BrewSnapshot = {
+		guide = guide,
+		guideAt = guideAt,
+		guideStation = guideStation,
 		camp = session.camp.model,
 		active = session.active,
 		mode = session.mode,
 		station = session.station,
 		prepProgress = session.prepProgress,
-  prepGo = session.prepGo,
-  unlocked = if session.recipeMenuOpen then (if guide=="choose" then {[intro.Recipe]=true} else unlockedRecipes(session.player)) else nil,
-  jarId = if infusion then infusion.ingredientId elseif session.readyInfusion then session.readyInfusion.ingredientId else nil,
+		prepGo = session.prepGo,
+		unlocked = if session.recipeMenuOpen
+			then (if guide == "choose"
+				then { [intro.Recipe] = true }
+				else unlockedRecipes(session.player))
+			else nil,
+		jarId = if infusion
+			then infusion.ingredientId
+			elseif session.readyInfusion then session.readyInfusion.ingredientId
+			else nil,
 		pluckRound = session.pluckRound,
 		cupboardOpen = session.cupboardOpen,
 		woodOpen = session.woodOpen,
@@ -854,7 +975,9 @@ local function send(session: Session)
 		carrying = carrying,
 		hint = hint(session),
 		recipe = if brew then recipeView(brew) else nil,
-		nextStation = if Config.Brewing.StationGlow then (guideStation or nextStation(session)) else nil,
+		nextStation = if Config.Brewing.StationGlow
+			then (guideStation or nextStation(session))
+			else nil,
 		chopStart = session.chopStart,
 		chopPattern = session.chopPattern,
 		chopTimeScale = session.chopTimeScale,
@@ -999,36 +1122,52 @@ local function collectPotion(session: Session)
 		say(session, "Still loading your saved potions: try again in a moment")
 		return
 	end
-	local profile=DataService.get(session.player)
- local first=profile~=nil and profile.firstOrder==0 and brew.recipe.id==intro.Recipe
- local stored=result.doses-(if first then 1 else 0)
- if PotionService.stockRoom(session.player, brew.recipe.id) < stored then
+	local profile = DataService.get(session.player)
+	local first = profile ~= nil and profile.firstOrder == 0 and brew.recipe.id == intro.Recipe
+	local stored = result.doses - (if first then 1 else 0)
+	if PotionService.stockRoom(session.player, brew.recipe.id) < stored then
 		say(session, `Your {brew.recipe.name} stock is full: take some from its dispenser`)
 		return
 	end
-	local added=PotionService.addToStock(session.player, brew.recipe.id, stored, result.quality)
- if first and profile then profile.firstOrder=math.max(1,result.quality) profile.stats.brewed+=1 end
+	local added = PotionService.addToStock(session.player, brew.recipe.id, stored, result.quality)
+	if first and profile then
+		profile.firstOrder = math.max(1, result.quality)
+		profile.stats.brewed += 1
+	end
 	session.lastResult = result
 	session.finished = nil
 	session.potionReady = false
- if added>0 and not first then
-  local xp=Config.Upgrades.XP
-  UpgradeService.award(session.player,xp.Batch+(if result.quality==100 then xp.Perfect else 0))
-  if added>brew.recipe.batch then InventoryService.toast(session.player,"Master’s Touch  ·  +1 dose!","good") end
-  if skillRandom:NextNumber()<(brew.saveChance or 0) and #brew.recipe.steps>0 then
-   local id=brew.recipe.steps[skillRandom:NextInteger(1,#brew.recipe.steps)].ingredientId
-   if id and InventoryService.add(session.player,id,1)>0 then
-    InventoryService.toast(session.player,"Recovered 1 "..InventoryService.name(id),"good")
-   end
-  end
- end
- cue(session, "Collect")
+	if added > 0 and not first then
+		local xp = Config.Upgrades.XP
+		UpgradeService.award(
+			session.player,
+			xp.Batch + (if result.quality == 100 then xp.Perfect else 0)
+		)
+		if added > brew.recipe.batch then
+			InventoryService.toast(session.player, "Master’s Touch  ·  +1 dose!", "good")
+		end
+		if skillRandom:NextNumber() < (brew.saveChance or 0) and #brew.recipe.steps > 0 then
+			local id =
+				brew.recipe.steps[skillRandom:NextInteger(1, #brew.recipe.steps)].ingredientId
+			if id and InventoryService.add(session.player, id, 1) > 0 then
+				InventoryService.toast(
+					session.player,
+					"Recovered 1 " .. InventoryService.name(id),
+					"good"
+				)
+			end
+		end
+	end
+	cue(session, "Collect")
 	local tier = CampService.refreshLayout(session.player)
 	if tier and tier ~= "Starter" then
 		InventoryService.toast(session.player, `Your camp is now {tier}!`, "good")
 	end
-	if first then say(session,"One bottle for your customer!") return end
- say(session, "Potion collected! It is waiting at the dispenser in the hub")
+	if first then
+		say(session, "One bottle for your customer!")
+		return
+	end
+	say(session, "Potion collected! It is waiting at the dispenser in the hub")
 	session.dirty = true
 end
 
@@ -1042,18 +1181,27 @@ local function interactCauldron(session: Session)
 		return
 	end
 	if not brewLocked(session) then
-		if order(session.player)==0 and InventoryService.count(session.player,"coppercarrot")<1 then
-   InventoryService.add(session.player,"coppercarrot",1)
-  elseif InventoryService.tryRescue(session.player) then
-   InventoryService.toast(session.player,"The guild left starter ingredients in your cupboard.","good")
-  end
-  session.recipeMenuOpen = true
+		if
+			order(session.player) == 0
+			and InventoryService.count(session.player, "coppercarrot") < 1
+		then
+			InventoryService.add(session.player, "coppercarrot", 1)
+		elseif InventoryService.tryRescue(session.player) then
+			InventoryService.toast(
+				session.player,
+				"The guild left starter ingredients in your cupboard.",
+				"good"
+			)
+		end
+		session.recipeMenuOpen = true
 		session.cupboardOpen = false
 		session.woodOpen = false
 		session.dirty = true
 		return
 	end
-	if not brew or not BrewRules.current(brew) then return end
+	if not brew or not BrewRules.current(brew) then
+		return
+	end
 	session.cupboardOpen = false
 	session.woodOpen = false
 	local carry = session.carry
@@ -1145,16 +1293,20 @@ local function interactPrep(session: Session, kind: Types.PrepKind)
 		return
 	end
 	session.mode = "prep"
-	session.prepGo = Workspace:GetServerTimeNow()+1.2
+	session.prepGo = Workspace:GetServerTimeNow() + 1.2
 	session.station = kind
 	session.prepProgress = 0
 	session.lastPrepGrade = nil
 	if kind == "chop" or kind == "grind" then
 		session.chopStart = session.prepGo
 		local rarity = Ingredients.rarityById[step.ingredientId]
-		session.chopTimeScale = PrepRules.timedScale(rarity, session.brew and session.brew.prepTempo)
+		session.chopTimeScale =
+			PrepRules.timedScale(rarity, session.brew and session.brew.prepTempo)
 		if kind == "chop" then
-			session.chopPattern = assert(CutTrace.names[(step.ingredientId:gsub("_","")):lower()], "No cut set for "..step.ingredientId)
+			session.chopPattern = assert(
+				CutTrace.names[(step.ingredientId:gsub("_", "")):lower()],
+				"No cut set for " .. step.ingredientId
+			)
 			session.chopTimes = {}
 			session.chopResults = table.create(#CutTrace.paths[session.chopPattern], "")
 		else
@@ -1164,10 +1316,19 @@ local function interactPrep(session: Session, kind: Types.PrepKind)
 		end
 	elseif kind == "pluck" then
 		nextPluckId += 1
-		local round = PluckRules.new(nextPluckId, Ingredients.rarityById[step.ingredientId], Random.new(), step.ingredientId, if session.brew then session.brew.recipe.tier else 1,session.lastMasks[step.ingredientId])
-		local mask={}
-		for i,state in round.leaves do mask[i]=if state=="healthy" then "1" else "0" end
-		session.lastMasks[step.ingredientId]=table.concat(mask)
+		local round = PluckRules.new(
+			nextPluckId,
+			Ingredients.rarityById[step.ingredientId],
+			Random.new(),
+			step.ingredientId,
+			if session.brew then session.brew.recipe.tier else 1,
+			session.lastMasks[step.ingredientId]
+		)
+		local mask = {}
+		for i, state in round.leaves do
+			mask[i] = if state == "healthy" then "1" else "0"
+		end
+		session.lastMasks[step.ingredientId] = table.concat(mask)
 		session.pluckRound = round
 	end
 	session.cupboardOpen = false
@@ -1213,11 +1374,21 @@ local function chopTap(session: Session, claimed: unknown)
 		tapTime = math.clamp(claimed, now - Config.Prep.ChopMaxTapLag, now)
 	end
 	local t = tapTime - session.chopStart
-	local index = PrepRules.chopTarget(session.chopTimes, session.chopResults, t, session.chopTimeScale, session.chopPattern)
+	local index = PrepRules.chopTarget(
+		session.chopTimes,
+		session.chopResults,
+		t,
+		session.chopTimeScale,
+		session.chopPattern
+	)
 	if not index then
 		return -- a stray tap between notes
 	end
-	local grade: Types.PrepGrade = PrepRules.gradeChop(t - session.chopTimes[index], session.chopTimeScale, session.chopPattern) or "miss"
+	local grade: Types.PrepGrade = PrepRules.gradeChop(
+		t - session.chopTimes[index],
+		session.chopTimeScale,
+		session.chopPattern
+	) or "miss"
 	session.chopResults[index] = grade
 	cue(session, if grade == "miss" then "Miss" else "Grind")
 	afterChopNote(session)
@@ -1227,7 +1398,8 @@ end
 local function expireChopNotes(session: Session)
 	local t = Workspace:GetServerTimeNow() - session.chopStart
 	local changed = false
-	local expireAfter = PrepRules.chopMissSeconds(session.chopPattern, session.chopTimeScale) + Config.Prep.ChopMaxTapLag
+	local expireAfter = PrepRules.chopMissSeconds(session.chopPattern, session.chopTimeScale)
+		+ Config.Prep.ChopMaxTapLag
 	for i, noteTime in session.chopTimes do
 		if session.chopResults[i] == "" and t > noteTime + expireAfter then
 			session.chopResults[i] = "miss"
@@ -1291,18 +1463,31 @@ local function setJarColor(session: Session, color: Color3?)
 		session.infusionTint = nil
 	end
 	local liquid = jarLiquid(session)
-	if not liquid then return end
+	if not liquid then
+		return
+	end
 	local jar = liquid.Parent
 	local previous = jar and jar:FindFirstChild("InfusionArtwork")
-	if previous then previous:Destroy() end
+	if previous then
+		previous:Destroy()
+	end
 	local water = Color3.fromRGB(196, 224, 232)
 	liquid.Color = water
 	liquid.Transparency = 0.55
-	if not color then return end
-	local tween = TweenService:Create(liquid, TweenInfo.new(if session.infusion then session.infusion.seconds else Config.Prep.InfuseSeconds, Enum.EasingStyle.Linear), {
-		Color = color,
-		Transparency = 0.33,
-	})
+	if not color then
+		return
+	end
+	local tween = TweenService:Create(
+		liquid,
+		TweenInfo.new(
+			if session.infusion then session.infusion.seconds else Config.Prep.InfuseSeconds,
+			Enum.EasingStyle.Linear
+		),
+		{
+			Color = color,
+			Transparency = 0.33,
+		}
+	)
 	session.infusionTint = tween
 	tween:Play()
 	if jar and session.infusion and session.infusion.ingredientId == "frostmint" then
@@ -1319,7 +1504,9 @@ end
 -- Empty the jar, giving the raw ingredient back (brew abandoned or restarted).
 local function clearInfusion(session: Session)
 	local infusion = session.infusion or session.readyInfusion
-	if not infusion then return end
+	if not infusion then
+		return
+	end
 	InventoryService.refund(session.player, infusion.ingredientId)
 	session.infusion = nil
 	session.readyInfusion = nil
@@ -1338,7 +1525,8 @@ local function interactInfuse(session: Session)
 	local infusion = session.infusion
 	local ready = session.readyInfusion
 	if infusion then
-		local grade = PrepRules.gradeInfuse(steepFraction(infusion), infusion.goldStart, infusion.goldEnd)
+		local grade =
+			PrepRules.gradeInfuse(steepFraction(infusion), infusion.goldStart, infusion.goldEnd)
 		ready = {
 			ingredientId = infusion.ingredientId,
 			score = PrepRules.GRADE_SCORE[grade],
@@ -1351,8 +1539,16 @@ local function interactInfuse(session: Session)
 		session.dirty = true
 	end
 	if ready then
-		if session.carry or brew.added or step.prep ~= "infuse" or step.ingredientId ~= ready.ingredientId then
-			say(session, `{PrepRules.GRADE_LABEL[ready.grade]} {ingredientName(ready.ingredientId)} is ready at the jar`)
+		if
+			session.carry
+			or brew.added
+			or step.prep ~= "infuse"
+			or step.ingredientId ~= ready.ingredientId
+		then
+			say(
+				session,
+				`{PrepRules.GRADE_LABEL[ready.grade]} {ingredientName(ready.ingredientId)} is ready at the jar`
+			)
 			return
 		end
 		local grade = ready.grade
@@ -1371,16 +1567,24 @@ local function interactInfuse(session: Session)
 		return
 	end
 	local carry = session.carry
-	local id = if carry and carry.kind == "ingredient" and not carry.prepared then carry.ingredientId else nil
+	local id = if carry
+			and carry.kind == "ingredient"
+			and not carry.prepared
+		then carry.ingredientId
+		else nil
 	local planned = pendingInfuseStep(brew)
 	if not id or not planned or planned.ingredientId ~= id then
 		say(session, "Bring the ingredient marked Steep on your recipe")
 		return
 	end
-	local seconds, goldStart, goldEnd = PrepRules.infuseWindow(id, Ingredients.rarityById[id], brew.recipe.tier, brew.prepTempo)
+	local seconds, goldStart, goldEnd =
+		PrepRules.infuseWindow(id, Ingredients.rarityById[id], brew.recipe.tier, brew.prepTempo)
 	session.infusion = {
-		ingredientId = id, start = Workspace:GetServerTimeNow(), seconds = seconds,
-		goldStart = goldStart, goldEnd = goldEnd,
+		ingredientId = id,
+		start = Workspace:GetServerTimeNow(),
+		seconds = seconds,
+		goldStart = goldStart,
+		goldEnd = goldEnd,
 	}
 	session.carry = nil
 	session.lastPrepGrade = nil
@@ -1427,12 +1631,14 @@ local STATION_PROMPTS: { { key: StationKey, object: string, action: string } } =
 }
 
 local function onStation(session: Session, key: StationKey)
- if not DataService.get(session.player) then
-  say(session,"Loading your ingredients…")
-  return
- end
- local n=order(session.player)
- if n>0 or (n==0 and key~=(nextStation(session) or "cauldron")) then return end
+	if not DataService.get(session.player) then
+		say(session, "Loading your ingredients…")
+		return
+	end
+	local n = order(session.player)
+	if n > 0 or (n == 0 and key ~= (nextStation(session) or "cauldron")) then
+		return
+	end
 	if not session.active or (not brewLocked(session) and key ~= "cauldron") then
 		return
 	end
@@ -1486,17 +1692,22 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		return
 	end
 
-	if verb=="skipIntro" then
-  local p=DataService.get(player)
-  if p and p.firstOrder==0 and not brewLocked(session) then
-   p.firstOrder=-1
-   session.recipeMenuOpen=false
-   session.dirty=true
-  end
-  return
- end
- if (verb=="chop" or verb=="crush" or verb=="pluck") and Workspace:GetServerTimeNow()<session.prepGo then return end
- if verb == "back" then
+	if verb == "skipIntro" then
+		local p = DataService.get(player)
+		if p and p.firstOrder == 0 and not brewLocked(session) then
+			p.firstOrder = -1
+			session.recipeMenuOpen = false
+			session.dirty = true
+		end
+		return
+	end
+	if
+		(verb == "chop" or verb == "crush" or verb == "pluck")
+		and Workspace:GetServerTimeNow() < session.prepGo
+	then
+		return
+	end
+	if verb == "back" then
 		if session.mode == "prep" and session.carry then
 			session.carry.prepared = false
 			refreshCarryVisual(session)
@@ -1530,23 +1741,31 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		cue(session, "Pickup")
 		session.dirty = true
 	elseif verb == "selectRecipe" then
-		if typeof(arg) ~= "string" or session.mode ~= "arena" or not session.recipeMenuOpen
-			or not near(session, "cauldron") or brewLocked(session)
+		if
+			typeof(arg) ~= "string"
+			or session.mode ~= "arena"
+			or not session.recipeMenuOpen
+			or not near(session, "cauldron")
+			or brewLocked(session)
 		then
 			return
 		end
-		if order(player)>0 or (order(player)==0 and arg~=intro.Recipe) then return end
-  local recipe = Recipes.byId[arg]
-		if not recipe then return end
+		if order(player) > 0 or (order(player) == 0 and arg ~= intro.Recipe) then
+			return
+		end
+		local recipe = Recipes.byId[arg]
+		if not recipe then
+			return
+		end
 		if not PotionService.isReady(player) then
 			say(session, "Your potion stock is loading. Try again in a moment.")
 			return
 		end
 		if not unlockedRecipes(player)[recipe.id] then
-   say(session,"That potion is locked")
-   return
-  end
-  if PotionService.stockRoom(player, recipe.id) < recipe.batch then
+			say(session, "That potion is locked")
+			return
+		end
+		if PotionService.stockRoom(player, recipe.id) < recipe.batch then
 			say(session, `Make room at the dispenser for {recipe.batch} more {recipe.name}.`)
 			return
 		end
@@ -1581,28 +1800,28 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 			return
 		end
 		-- Copy heat ranges so only this batch benefits and gauges agree.
-        local tuned=table.clone(recipe)
-        local margin=UpgradeService.getEffect(player,"heatMargin")
-        tuned.steps=table.clone(recipe.steps)
-        for i,step in recipe.steps do
-         local copy=table.clone(step)
-         copy.heat={math.max(0,step.heat[1]-margin),math.min(100,step.heat[2]+margin)}
-         tuned.steps[i]=copy
-        end
-        local newBrew = BrewRules.new(tuned, TUNING)
-        newBrew.masterChance=UpgradeService.getEffect(player,"masterChance")
-        newBrew.saveChance=UpgradeService.getEffect(player,"saveChance")
+		local tuned = table.clone(recipe)
+		local margin = UpgradeService.getEffect(player, "heatMargin")
+		tuned.steps = table.clone(recipe.steps)
+		for i, step in recipe.steps do
+			local copy = table.clone(step)
+			copy.heat = { math.max(0, step.heat[1] - margin), math.min(100, step.heat[2] + margin) }
+			tuned.steps[i] = copy
+		end
+		local newBrew = BrewRules.new(tuned, TUNING)
+		newBrew.masterChance = UpgradeService.getEffect(player, "masterChance")
+		newBrew.saveChance = UpgradeService.getEffect(player, "saveChance")
 		-- Upgrade effects are fixed for the whole brew when it starts.
 		newBrew.progressRate = UpgradeService.getEffect(player, "brewSpeed")
 		newBrew.stirLeeway = UpgradeService.getEffect(player, "stirLeeway")
 		newBrew.prepTempo = UpgradeService.getEffect(player, "prepTempo")
 		session.brew = newBrew
-  if order(player)==0 then
-   newBrew.lit=true
-   local band=tuned.steps[1].heat
-   newBrew.heat=(band[1]+band[2])/2
-   cue(session,"Ignite")
-  end
+		if order(player) == 0 then
+			newBrew.lit = true
+			local band = tuned.steps[1].heat
+			newBrew.heat = (band[1] + band[2]) / 2
+			cue(session, "Ignite")
+		end
 		session.recipeMenuOpen = false
 		session.lastResult = nil
 		session.message = nil
@@ -1646,19 +1865,32 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		session.dirty = true
 	elseif verb == "chop" then
 		if session.mode == "prep" and session.station == "chop" and near(session, "chop") then
-			if typeof(arg)~="table" or arg.start~=session.chopStart then return end
-			local i=table.find(session.chopResults,"")
-			if not i or arg.index~=i then return end
-			local grade=CutTrace.grade(session.chopPattern,i,arg.points)
-			if not grade then return end
-			session.chopResults[i]=grade
-			cue(session,if grade=="miss" then "Miss" else "Chop")
+			if typeof(arg) ~= "table" or arg.start ~= session.chopStart then
+				return
+			end
+			local i = table.find(session.chopResults, "")
+			if not i or arg.index ~= i then
+				return
+			end
+			local grade = CutTrace.grade(session.chopPattern, i, arg.points)
+			if not grade then
+				return
+			end
+			session.chopResults[i] = grade
+			cue(session, if grade == "miss" then "Miss" else "Chop")
 			afterChopNote(session)
 		end
 	elseif verb == "pluck" then
 		local round = session.pluckRound
-		if session.mode == "prep" and session.station == "pluck" and round and near(session, "chop")
-			and typeof(arg) == "table" and arg.roundId == round.id and PluckRules.pick(round, arg.index) then
+		if
+			session.mode == "prep"
+			and session.station == "pluck"
+			and round
+			and near(session, "chop")
+			and typeof(arg) == "table"
+			and arg.roundId == round.id
+			and PluckRules.pick(round, arg.index)
+		then
 			session.prepProgress = round.collected / round.goal
 			local model = session.prepVisual
 			local leaf = model and model:FindFirstChild("Leaf_" .. tostring(arg.index))
@@ -1672,7 +1904,9 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		end
 	elseif verb == "crush" then
 		if session.mode == "prep" and session.station == "grind" and near(session, "grind") then
-			if typeof(arg)=="number" then chopTap(session, arg) end
+			if typeof(arg) == "number" then
+				chopTap(session, arg)
+			end
 		end
 	elseif verb == "stir" then
 		if not isStrokeCount(arg) then
@@ -1792,8 +2026,10 @@ local function onCampReleased(camp: Camp)
 	if not player or not session or session.camp ~= camp then
 		return
 	end
-	if session.guest then session.guest:Destroy() end
- sessions[player] = nil
+	if session.guest then
+		session.guest:Destroy()
+	end
+	sessions[player] = nil
 	for _, connection in session.connections do
 		connection:Disconnect()
 	end
@@ -1829,8 +2065,8 @@ local function step(session: Session, dt: number)
 		end
 	end
 
-	updateGuest(session,dt)
- if session.active then
+	updateGuest(session, dt)
+	if session.active then
 		if session.mode == "stir" and not near(session, "cauldron") then
 			toArena(session)
 		elseif
@@ -1865,11 +2101,11 @@ local function step(session: Session, dt: number)
 			session.stirSpeed:clear()
 		end
 		BrewRules.setStirSpeed(brew, session.stirSpeed:measure(os.clock()))
-		if order(session.player)==0 then
-   local band=brew.recipe.steps[1].heat
-   brew.heat=(band[1]+band[2])/2
-  end
-  local result = BrewRules.tick(brew, dt, TUNING)
+		if order(session.player) == 0 then
+			local band = brew.recipe.steps[1].heat
+			brew.heat = (band[1] + band[2]) / 2
+		end
+		local result = BrewRules.tick(brew, dt, TUNING)
 		if result == "completed" then
 			local quality = BrewRules.quality(brew, TUNING)
 			local label, stars = qualityBand(quality)
@@ -1877,7 +2113,13 @@ local function step(session: Session, dt: number)
 			session.finished = {
 				recipeId = brew.recipe.id,
 				name = brew.recipe.name,
-				doses = brew.recipe.batch + SkillRules.extraDose(quality,brew.masterChance or 0,skillRandom:NextNumber(),PotionService.stockRoom(session.player,brew.recipe.id),brew.recipe.batch),
+				doses = brew.recipe.batch + SkillRules.extraDose(
+					quality,
+					brew.masterChance or 0,
+					skillRandom:NextNumber(),
+					PotionService.stockRoom(session.player, brew.recipe.id),
+					brew.recipe.batch
+				),
 				quality = quality,
 				label = label,
 				stars = stars,
@@ -1901,15 +2143,19 @@ local function step(session: Session, dt: number)
 
 	local live = brew ~= nil and not brew.complete
 	local interval = 1 / Config.Network.StateHz
-	if session.dirty or (session.recipeMenuOpen and session.active and os.clock()-session.lastSent>=.6) or (live and session.active and os.clock() - session.lastSent >= interval) then
+	if
+		session.dirty
+		or (session.recipeMenuOpen and session.active and os.clock() - session.lastSent >= 0.6)
+		or (live and session.active and os.clock() - session.lastSent >= interval)
+	then
 		send(session)
 	end
 end
 
 -- Station games lock movement. Between stations, a live brew keeps the player in camp.
 function BrewingService.canRide(player: Player): boolean
- local session = sessions[player]
- return not session or (session.mode == "arena" and not brewLocked(session))
+	local session = sessions[player]
+	return not session or (session.mode == "arena" and not brewLocked(session))
 end
 
 function BrewingService.allowsMove(player: Player, destination: Vector3?): boolean

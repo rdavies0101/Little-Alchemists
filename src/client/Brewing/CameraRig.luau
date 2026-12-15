@@ -51,15 +51,17 @@ local function characterRoot(): BasePart?
 end
 
 local function rememberView(camera: Camera)
- if view ~= "Free" or returnFrame or camera.CameraType == Enum.CameraType.Scriptable then return end
- returnFrame = camera.CFrame
- returnFocus = camera.Focus
- local root = characterRoot()
- returnOrigin = if root then root.Position else nil
+	if view ~= "Free" or returnFrame or camera.CameraType == Enum.CameraType.Scriptable then
+		return
+	end
+	returnFrame = camera.CFrame
+	returnFocus = camera.Focus
+	local root = characterRoot()
+	returnOrigin = if root then root.Position else nil
 end
 
 local function forgetView()
- returnFrame, returnFocus, returnOrigin = nil, nil, nil
+	returnFrame, returnFocus, returnOrigin = nil, nil, nil
 end
 
 local function humanoid(): Humanoid?
@@ -82,23 +84,32 @@ local function stopTween()
 end
 
 -- Use elapsed time so the camera always reaches its destination after a frame stall.
-local function glide(camera: Camera, goal: CFrame, focus: CFrame, fov: number, info: TweenInfo, done: (() -> ())?)
- stopTween()
- local from, startFocus, startFov = camera.CFrame, camera.Focus, camera.FieldOfView
- local started = os.clock()
- tween = RunService.Heartbeat:Connect(function()
-  local t = math.clamp((os.clock()-started)/info.Time,0,1)
-  local a = TweenService:GetValue(t,info.EasingStyle,info.EasingDirection)
-  if camera==Workspace.CurrentCamera then
-   camera.CFrame=from:Lerp(goal,a)
-   camera.Focus=startFocus:Lerp(focus,a)
-   camera.FieldOfView=startFov+(fov-startFov)*a
-  end
-  if t>=1 then
-   stopTween()
-   if done then done() end
-  end
- end)
+local function glide(
+	camera: Camera,
+	goal: CFrame,
+	focus: CFrame,
+	fov: number,
+	info: TweenInfo,
+	done: (() -> ())?
+)
+	stopTween()
+	local from, startFocus, startFov = camera.CFrame, camera.Focus, camera.FieldOfView
+	local started = os.clock()
+	tween = RunService.Heartbeat:Connect(function()
+		local t = math.clamp((os.clock() - started) / info.Time, 0, 1)
+		local a = TweenService:GetValue(t, info.EasingStyle, info.EasingDirection)
+		if camera == Workspace.CurrentCamera then
+			camera.CFrame = from:Lerp(goal, a)
+			camera.Focus = startFocus:Lerp(focus, a)
+			camera.FieldOfView = startFov + (fov - startFov) * a
+		end
+		if t >= 1 then
+			stopTween()
+			if done then
+				done()
+			end
+		end
+	end)
 end
 
 local function restoreDefaultCamera()
@@ -124,7 +135,7 @@ local function tweenTo(goal: CFrame, fov: number, focus: Vector3)
 	end
 	stopTween()
 	camera.CameraType = Enum.CameraType.Scriptable
-	glide(camera,goal,CFrame.new(focus),fov,MOVE,nil)
+	glide(camera, goal, CFrame.new(focus), fov, MOVE, nil)
 end
 
 -- Camp orientation: +Z points away from the hub (template convention).
@@ -176,7 +187,9 @@ function CameraRig.focusFor(camp: Model, mode: Types.Mode, station: Types.PrepKi
 	if mode == "stir" then
 		return part(camp, { "Equipment", "Cauldron", "StirCameraFocus" })
 	elseif mode == "prep" then
-		local stationName = if station == "chop" or station == "pluck" then "ChoppingStation" else "GrindingStation"
+		local stationName = if station == "chop" or station == "pluck"
+			then "ChoppingStation"
+			else "GrindingStation"
 		return part(camp, { "Equipment", stationName, "CameraFocus" })
 	end
 	return nil
@@ -201,35 +214,49 @@ end
 
 -- Match CampEffectsController's hover centre, leaving room for the cork and bob.
 function CameraRig.reveal(camp: Model): boolean
- local camera = Workspace.CurrentCamera
- local anchor = CameraRig.focusFor(camp, "stir", nil)
- if not camera or not anchor then return false end
- rememberView(camera)
- stopFollow()
- local target = anchor.Position + Vector3.yAxis * 4.75
- local outward = outwardOf(camp)
- local side = camp:GetPivot().RightVector
- local root = characterRoot()
- if root and (root.Position-target):Dot(side)>0 then side = -side end
- local direction = (outward*.64 + side*.77).Unit
- local distance = 8.4 / math.clamp(camera.ViewportSize.X/math.max(1,camera.ViewportSize.Y),.6,1)
- local eye = target + direction*distance + Vector3.yAxis*2.1
- tweenTo(CFrame.lookAt(eye,target),40,target)
- return true
+	local camera = Workspace.CurrentCamera
+	local anchor = CameraRig.focusFor(camp, "stir", nil)
+	if not camera or not anchor then
+		return false
+	end
+	rememberView(camera)
+	stopFollow()
+	local target = anchor.Position + Vector3.yAxis * 4.75
+	local outward = outwardOf(camp)
+	local side = camp:GetPivot().RightVector
+	local root = characterRoot()
+	if root and (root.Position - target):Dot(side) > 0 then
+		side = -side
+	end
+	local direction = (outward * 0.64 + side * 0.77).Unit
+	local distance = 8.4
+		/ math.clamp(camera.ViewportSize.X / math.max(1, camera.ViewportSize.Y), 0.6, 1)
+	local eye = target + direction * distance + Vector3.yAxis * 2.1
+	tweenTo(CFrame.lookAt(eye, target), 40, target)
+	return true
 end
 
 local function resumeFree(camera: Camera)
- stopTween()
- local cf, focus, origin = returnFrame, returnFocus, returnOrigin
- if not cf or not focus then restoreDefaultCamera() return end
- local root=characterRoot()
- local offset=if root and origin then root.Position-origin else Vector3.zero
- local s=saved
- glide(camera,cf+offset,focus+offset,if s then s.fov else 70,
-  TweenInfo.new(.32,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut),function()
-   forgetView()
-   restoreDefaultCamera()
-  end)
+	stopTween()
+	local cf, focus, origin = returnFrame, returnFocus, returnOrigin
+	if not cf or not focus then
+		restoreDefaultCamera()
+		return
+	end
+	local root = characterRoot()
+	local offset = if root and origin then root.Position - origin else Vector3.zero
+	local s = saved
+	glide(
+		camera,
+		cf + offset,
+		focus + offset,
+		if s then s.fov else 70,
+		TweenInfo.new(0.32, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+		function()
+			forgetView()
+			restoreDefaultCamera()
+		end
+	)
 end
 
 function CameraRig.aim(camp: Model, mode: Types.Mode, station: Types.PrepKind?)

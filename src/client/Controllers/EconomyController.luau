@@ -41,7 +41,7 @@ local toastLabel: TextLabel
 local toastToken = 0
 local shopPanel: Frame
 local shopRows: { [string]: ShopRow } = {}
-local Art=require(game.ReplicatedStorage.Shared.Ui.UiArt)
+local Art = require(game.ReplicatedStorage.Shared.Ui.UiArt)
 local shopList: ScrollingFrame
 local nodeReadyAt: { [string]: number } = {}
 local stock: Types.EconomyStock? = nil
@@ -124,14 +124,14 @@ local function renderShop(view: Types.ShopView)
 			frame.LayoutOrder = i
 			frame.Parent = shopList
 			corner(frame, 12)
-			local icon=Instance.new("ImageLabel")
-   icon.Name="Ingredient"
-   icon.Size=UDim2.fromOffset(40,40)
-   icon.Position=UDim2.fromOffset(6,13)
-   icon.Image=Art.ingredient(item.id) or ""
-   icon.BackgroundTransparency=1
-   icon.ScaleType=Enum.ScaleType.Fit
-   icon.Parent=frame
+			local icon = Instance.new("ImageLabel")
+			icon.Name = "Ingredient"
+			icon.Size = UDim2.fromOffset(40, 40)
+			icon.Position = UDim2.fromOffset(6, 13)
+			icon.Image = Art.ingredient(item.id) or ""
+			icon.BackgroundTransparency = 1
+			icon.ScaleType = Enum.ScaleType.Fit
+			icon.Parent = frame
 			local name =
 				text(frame, "Name", `{item.name}  ·  {item.price} coins`, 17, COLORS.white)
 			name.Position = UDim2.fromOffset(50, 8)
@@ -139,12 +139,14 @@ local function renderShop(view: Types.ShopView)
 			local info = text(frame, "Info", "", 14, COLORS.cream)
 			info.Position = UDim2.fromOffset(50, 34)
 			info.Size = UDim2.new(1, -147, 0, 20)
-			for _,l in {name,info} do
-    l.TextScaled=true
-    local cap=Instance.new("UITextSizeConstraint")
-    cap.MaxTextSize=l.TextSize cap.MinTextSize=8 cap.Parent=l
-   end
-   local buy = Instance.new("TextButton")
+			for _, l in { name, info } do
+				l.TextScaled = true
+				local cap = Instance.new("UITextSizeConstraint")
+				cap.MaxTextSize = l.TextSize
+				cap.MinTextSize = 8
+				cap.Parent = l
+			end
+			local buy = Instance.new("TextButton")
 			buy.Name = "Buy"
 			buy.AnchorPoint = Vector2.new(1, 0.5)
 			buy.Position = UDim2.new(1, -10, 0.5, 0)
@@ -176,8 +178,10 @@ local function renderShop(view: Types.ShopView)
 			elseif capacity > 0 and have >= capacity then "Full"
 			else "Buy 1"
 	end
-	shopList.CanvasSize=UDim2.fromOffset(0,74*#view.items)
- if not shopPanel.Visible then shopList.CanvasPosition=Vector2.zero end
+	shopList.CanvasSize = UDim2.fromOffset(0, 74 * #view.items)
+	if not shopPanel.Visible then
+		shopList.CanvasPosition = Vector2.zero
+	end
 	shopPanel.Visible = true
 end
 
@@ -239,12 +243,12 @@ local function makeGui(): { UIScale }
 	corner(close, 10)
 	close.Activated:Connect(closeShop)
 	shopList = Instance.new("ScrollingFrame")
- shopList.ClipsDescendants=true
- shopList.Active=true
- shopList.ScrollingDirection=Enum.ScrollingDirection.Y
- shopList.ScrollBarThickness=5
- shopList.ScrollBarImageColor3=COLORS.gold
- shopList.BorderSizePixel=0
+	shopList.ClipsDescendants = true
+	shopList.Active = true
+	shopList.ScrollingDirection = Enum.ScrollingDirection.Y
+	shopList.ScrollBarThickness = 5
+	shopList.ScrollBarImageColor3 = COLORS.gold
+	shopList.BorderSizePixel = 0
 	shopList.Name = "Items"
 	shopList.BackgroundTransparency = 1
 	shopList.Position = UDim2.fromOffset(10, 50)
@@ -257,15 +261,18 @@ local function makeGui(): { UIScale }
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 	local function fit()
-  local w,h=gui.AbsoluteSize.X,gui.AbsoluteSize.Y
-  if w<50 or h<50 then return end
-  local unit=math.min(1.12,(w-16)/366,(h-12)/156)
-  shopScale.Scale=unit
-  shopPanel.Size=UDim2.fromOffset(math.min(460,(w-16)/unit),math.min(432,(h-14)/unit))
- end
- gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
- fit()
- return {toastScale}
+		local w, h = gui.AbsoluteSize.X, gui.AbsoluteSize.Y
+		if w < 50 or h < 50 then
+			return
+		end
+		local unit = math.min(1.12, (w - 16) / 366, (h - 12) / 156)
+		shopScale.Scale = unit
+		shopPanel.Size =
+			UDim2.fromOffset(math.min(460, (w - 16) / unit), math.min(432, (h - 14) / unit))
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+	return { toastScale }
 end
 
 -- Gather points ---------------------------------------------------------------

@@ -8,7 +8,7 @@ export type PotionItem = { recipeId: string, quality: number }
 -- Saved player data (DataService). JSON-safe only: strings, numbers, arrays
 -- and string-keyed tables. Bump version and add a migration when it changes.
 export type PlayerProfile = {
-	learnedRecipes: {[string]:boolean},
+	learnedRecipes: { [string]: boolean },
 	version: number,
 	coins: number,
 	firstOrder: number,
@@ -68,8 +68,12 @@ export type UpgradeView = {
 }
 
 export type UpgradeSnapshot = {
-	testTools:boolean,
-	level:number, xp:number, progress:number, needed:number, points:number,
+	testTools: boolean,
+	level: number,
+	xp: number,
+	progress: number,
+	needed: number,
+	points: number,
 	ready: boolean, -- saved data has loaded
 	open: boolean, -- show the menu (the player used the station)
 	coins: number,
@@ -146,7 +150,15 @@ export type PrepKind = "chop" | "grind" | "infuse" | "pluck"
 export type PrepGrade = "perfect" | "great" | "good" | "miss" | "weak" | "bitter"
 -- How a step must be stirred. Only "circle" exists today; patterns such as
 -- Stir patterns are continuous motions measured in turns per second.
-export type StirPattern = "circle" | "figure8" | "oval" | "reverse" | "stir_zigzag" | "stir_spiral" | "stir_half" | "stir_across"
+export type StirPattern =
+	"circle"
+	| "figure8"
+	| "oval"
+	| "reverse"
+	| "stir_zigzag"
+	| "stir_spiral"
+	| "stir_half"
+	| "stir_across"
 export type Range = { number } -- { low, high }, 0-100
 
 export type Ingredient = {
@@ -289,16 +301,27 @@ export type BrewResult = {
 }
 
 export type BrewSnapshot = {
-	guide: string?, guideAt: Vector3?, guideStation: string?,
+	guide: string?,
+	guideAt: Vector3?,
+	guideStation: string?,
 	camp: Model?,
 	active: boolean, -- inside own camp: overhead camera + HUD
 	mode: Mode,
 	station: PrepKind?,
 	prepProgress: number,
- prepGo: number?,
- unlocked: {[string]:boolean}?,
- jarId: string?,
-	pluckRound: { id: number, ingredientId: string?, leaves: { string }, picked: { [number]: boolean }, goal: number, collected: number, mistakes: number, attempts: number }?,
+	prepGo: number?,
+	unlocked: { [string]: boolean }?,
+	jarId: string?,
+	pluckRound: {
+		id: number,
+		ingredientId: string?,
+		leaves: { string },
+		picked: { [number]: boolean },
+		goal: number,
+		collected: number,
+		mistakes: number,
+		attempts: number,
+	}?,
 	cupboardOpen: boolean,
 	woodOpen: boolean, -- woodpile panel (choose a log)
 	potionReady: boolean, -- finished potion waits at the cauldron to be collected

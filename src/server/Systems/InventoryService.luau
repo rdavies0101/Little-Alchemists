@@ -232,12 +232,18 @@ function InventoryService.tryRescue(player: Player): boolean
 	if economy.rescues >= rescue.MaxPerDay then
 		return false
 	end
-	local profile=DataService.get(player)
-    if not profile then return false end
-    local owned=Recipes.ownership(profile.learnedRecipes)
-    local usable={}
-    for _,r in Recipes.list do if owned[r.id] then table.insert(usable,r) end end
-    if IngredientLedger.canBrewAny(stock, usable) then
+	local profile = DataService.get(player)
+	if not profile then
+		return false
+	end
+	local owned = Recipes.ownership(profile.learnedRecipes)
+	local usable = {}
+	for _, r in Recipes.list do
+		if owned[r.id] then
+			table.insert(usable, r)
+		end
+	end
+	if IngredientLedger.canBrewAny(stock, usable) then
 		return false
 	end
 	if DataService.getCoins(player) >= cheapestPrice() then

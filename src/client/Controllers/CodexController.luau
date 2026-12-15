@@ -18,7 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
-local Recipes=require(ReplicatedStorage.Shared.Brewing.Recipes)
+local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local CodexArt = require(ReplicatedStorage.Shared.Codex.CodexArt)
 local CodexPages = require(ReplicatedStorage.Shared.Codex.CodexPages)
 local PotionArtwork = require(ReplicatedStorage.Shared.Ui.PotionArtwork)
@@ -58,7 +58,7 @@ local snap: CodexPages.Snapshot = CodexPages.emptySnapshot()
 local chapters: { CodexPages.Chapter } = CodexPages.build(snap)
 local chapterIndex = 1
 local pageIndex = 1 -- first page on show (odd in spread mode)
-local indexOpen=false
+local indexOpen = false
 local perView = 1
 local isOpen = false
 local openRequest = 0
@@ -187,154 +187,347 @@ local function dot(parent: Instance, color: Color3, size: number, order: number?
 	return d
 end
 
-local skills:any=nil
-local skillPending=0
+local skills: any = nil
+local skillPending = 0
 local relayout: (boolean?) -> ()
-local branchColors:{[string]:Color3}={Alchemy=Color3.fromHex("65438C"),Efficiency=Color3.fromHex("96402E"),Merchant=Color3.fromHex("20605C")}
-local branchOrder={"Alchemy","Efficiency","Merchant"}
-local branches=require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
-local function drawSkills(scroll:ScrollingFrame,which:string,body:number)
- local state=skills
- if not state or not state.ready then
-  textLabel(scroll,"Loading your guild record…",FONT_BODY,body,COLORS.ink,5)
-  return
- end
- local xp=if state.needed==0 then "Master" else `{state.progress} / {state.needed} XP`
- textLabel(scroll,`Level {state.level}   ·   {xp}`,FONT_BODY,body+1,COLORS.plum,5)
- local track=make("Frame",{BackgroundColor3=COLORS.paperDark,BorderSizePixel=0,Size=UDim2.new(1,0,0,8),LayoutOrder=6},scroll)
- corner(track,UDim.new(1,0))
- local fill=make("Frame",{BackgroundColor3=Color3.fromHex("8651A5"),BorderSizePixel=0,Size=UDim2.fromScale(if state.needed==0 then 1 else state.progress/state.needed,1)},track)
- corner(fill,UDim.new(1,0))
- textLabel(scroll,`{state.points} skill point{if state.points==1 then "" else "s"}   ·   {state.coins} gold`,FONT_BODY,body,COLORS.ink,7)
- if state.message then textLabel(scroll,state.message,FONT_BODY,body,COLORS.plum,8) end
- local function action(parent:Instance,name:string,label:string,col:Color3,order:number)
-  local b=make("TextButton",{Name=name,BackgroundColor3=col,Text=label,Font=FONT_BODY,TextColor3=COLORS.cream,TextSize=body,TextWrapped=true,
-   BorderSizePixel=0,Size=UDim2.new(1,0,0,46),LayoutOrder=order},parent)
-  corner(b,UDim.new(0,9)) stroke(b,COLORS.gold,1.5)
-  return b
- end
- if which=="Overview" then
-  textLabel(scroll,"Choose a path. Each rank costs one point and gold.",FONT_NOTE,body,COLORS.inkSoft,9)
-  for j,branch in branchOrder do
-   local ranks=0 local cap=0 local nodes={}
-   for _,row in state.upgrades do
-    if branches.byId[row.id].branch==branch then
-     ranks+=row.level cap+=row.maxLevel table.insert(nodes,row)
-    end
-   end
-   local b=action(scroll,branch,"",branchColors[branch],10+j)
-   b.Size=UDim2.new(1,0,0,72)
-   make("TextLabel",{Text=`{branch}   ·   {ranks}/{cap}    ›`,BackgroundTransparency=1,Font=FONT_TITLE,TextSize=23,TextColor3=COLORS.cream,Size=UDim2.new(1,0,0,36)},b)
-   make("Frame",{Size=UDim2.new(.66,0,0,2),Position=UDim2.new(.17,0,0,50),BackgroundColor3=COLORS.gold,BorderSizePixel=0},b)
-   for k,row in nodes do
-    local bead=make("Frame",{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(19,19),Rotation=45,
-     Position=UDim2.new(.17+(k-1)*.33,0,0,51),BorderSizePixel=0,BackgroundColor3=if row.level>0 then COLORS.gold elseif row.locked then COLORS.plum else COLORS.cream},b)
-    stroke(bead,COLORS.gold,1)
-    make("TextLabel",{Rotation=-45,Text=if row.locked then "" else tostring(row.level),TextSize=15,Font=FONT_BODY,TextColor3=COLORS.plum,BackgroundTransparency=1,Size=UDim2.fromScale(1,1)},bead)
-   end
-   b.Activated:Connect(function() pageIndex=j+1 indexOpen=false relayout() end)
-  end
-  if state.testTools then
-   textLabel(scroll,"Studio only  ·  Unsaved session",FONT_NOTE,body,COLORS.inkSoft,101)
-   local grant=action(scroll,"TestLevel","+1 level and 500 gold",COLORS.leather,102)
-   grant.Activated:Connect(function() Net.waitFor("UpgradeAction"):FireServer("testLevel") end)
-   local reset=action(scroll,"TestReset","Refund test ranks",COLORS.leather,103)
-   reset.Activated:Connect(function() Net.waitFor("UpgradeAction"):FireServer("testReset") end)
-  end
-  local rules=require(ReplicatedStorage.Shared.Config).Upgrades.XP
-  textLabel(scroll,`Collect a batch for {rules.Batch} XP. Quality 100 earns {rules.Perfect} extra XP. Each customer sale earns {rules.Sale} XP.`,FONT_BODY,body,COLORS.ink,99)
-  textLabel(scroll,`Camp progress  ·  {snap.brewed} doses collected. Established at 24 and Master at 75.`,FONT_NOTE,body,COLORS.inkSoft,100)
-  return
- end
- local k=0
- for _,row in state.upgrades do
-  if branches.byId[row.id].branch~=which then continue end
-  k+=1
-  local slot=10+k*10
-  if k>1 then
-   local link=make("Frame",{Size=UDim2.new(1,0,0,16),LayoutOrder=slot-1,BackgroundTransparency=1},scroll)
-   local node=make("Frame",{Size=UDim2.fromOffset(10,10),Rotation=45,Position=UDim2.new(.5,-5,.5,-5),BorderSizePixel=0,BackgroundColor3=if row.locked then COLORS.gold else branchColors[which]},link)
-   stroke(node,COLORS.gold,1)
-  end
-  textLabel(scroll,`{row.name}   {row.level}/{row.maxLevel}`,FONT_TITLE,body+4,branchColors[which],slot)
-  textLabel(scroll,row.blurb,FONT_BODY,body,COLORS.ink,slot+1)
-  textLabel(scroll,if row.nextText then `{row.now}  →  {row.nextText}` else row.now,FONT_BODY,body-1,COLORS.inkSoft,slot+2)
-  local reason=if not row.cost then "Mastered" elseif row.locked then row.locked elseif state.points<1 then `Need 1 point  ·  {row.cost} gold` elseif state.coins<row.cost then `Need {row.cost-state.coins} more gold` else nil
-  local b=action(scroll,row.id,reason or `Learn  ·  1 point + {row.cost} gold`,if reason then COLORS.leatherDark else branchColors[which],slot+3)
-  b.AutoButtonColor=not reason
-  if not reason then
-   b.Activated:Connect(function()
-    if os.clock()<skillPending then return end
-    skillPending=os.clock()+.45
-    Net.waitFor("UpgradeAction"):FireServer("buy",row.id,row.level)
-   end)
-  end
- end
- local back=action(scroll,"Branches","View all paths",COLORS.plum,90)
- back.Activated:Connect(function() pageIndex=1 relayout() end)
+local branchColors: { [string]: Color3 } = {
+	Alchemy = Color3.fromHex("65438C"),
+	Efficiency = Color3.fromHex("96402E"),
+	Merchant = Color3.fromHex("20605C"),
+}
+local branchOrder = { "Alchemy", "Efficiency", "Merchant" }
+local branches = require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
+local function drawSkills(scroll: ScrollingFrame, which: string, body: number)
+	local state = skills
+	if not state or not state.ready then
+		textLabel(scroll, "Loading your guild record…", FONT_BODY, body, COLORS.ink, 5)
+		return
+	end
+	local xp = if state.needed == 0 then "Master" else `{state.progress} / {state.needed} XP`
+	textLabel(scroll, `Level {state.level}   ·   {xp}`, FONT_BODY, body + 1, COLORS.plum, 5)
+	local track = make("Frame", {
+		BackgroundColor3 = COLORS.paperDark,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 8),
+		LayoutOrder = 6,
+	}, scroll)
+	corner(track, UDim.new(1, 0))
+	local fill = make("Frame", {
+		BackgroundColor3 = Color3.fromHex("8651A5"),
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(if state.needed == 0 then 1 else state.progress / state.needed, 1),
+	}, track)
+	corner(fill, UDim.new(1, 0))
+	textLabel(
+		scroll,
+		`{state.points} skill point{if state.points == 1 then "" else "s"}   ·   {state.coins} gold`,
+		FONT_BODY,
+		body,
+		COLORS.ink,
+		7
+	)
+	if state.message then
+		textLabel(scroll, state.message, FONT_BODY, body, COLORS.plum, 8)
+	end
+	local function action(parent: Instance, name: string, label: string, col: Color3, order: number)
+		local b = make("TextButton", {
+			Name = name,
+			BackgroundColor3 = col,
+			Text = label,
+			Font = FONT_BODY,
+			TextColor3 = COLORS.cream,
+			TextSize = body,
+			TextWrapped = true,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, 46),
+			LayoutOrder = order,
+		}, parent)
+		corner(b, UDim.new(0, 9))
+		stroke(b, COLORS.gold, 1.5)
+		return b
+	end
+	if which == "Overview" then
+		textLabel(
+			scroll,
+			"Choose a path. Each rank costs one point and gold.",
+			FONT_NOTE,
+			body,
+			COLORS.inkSoft,
+			9
+		)
+		for j, branch in branchOrder do
+			local ranks = 0
+			local cap = 0
+			local nodes = {}
+			for _, row in state.upgrades do
+				if branches.byId[row.id].branch == branch then
+					ranks += row.level
+					cap += row.maxLevel
+					table.insert(nodes, row)
+				end
+			end
+			local b = action(scroll, branch, "", branchColors[branch], 10 + j)
+			b.Size = UDim2.new(1, 0, 0, 72)
+			make("TextLabel", {
+				Text = `{branch}   ·   {ranks}/{cap}    ›`,
+				BackgroundTransparency = 1,
+				Font = FONT_TITLE,
+				TextSize = 23,
+				TextColor3 = COLORS.cream,
+				Size = UDim2.new(1, 0, 0, 36),
+			}, b)
+			make("Frame", {
+				Size = UDim2.new(0.66, 0, 0, 2),
+				Position = UDim2.new(0.17, 0, 0, 50),
+				BackgroundColor3 = COLORS.gold,
+				BorderSizePixel = 0,
+			}, b)
+			for k, row in nodes do
+				local bead = make("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Size = UDim2.fromOffset(19, 19),
+					Rotation = 45,
+					Position = UDim2.new(0.17 + (k - 1) * 0.33, 0, 0, 51),
+					BorderSizePixel = 0,
+					BackgroundColor3 = if row.level > 0
+						then COLORS.gold
+						elseif row.locked then COLORS.plum
+						else COLORS.cream,
+				}, b)
+				stroke(bead, COLORS.gold, 1)
+				make("TextLabel", {
+					Rotation = -45,
+					Text = if row.locked then "" else tostring(row.level),
+					TextSize = 15,
+					Font = FONT_BODY,
+					TextColor3 = COLORS.plum,
+					BackgroundTransparency = 1,
+					Size = UDim2.fromScale(1, 1),
+				}, bead)
+			end
+			b.Activated:Connect(function()
+				pageIndex = j + 1
+				indexOpen = false
+				relayout()
+			end)
+		end
+		if state.testTools then
+			textLabel(
+				scroll,
+				"Studio only  ·  Unsaved session",
+				FONT_NOTE,
+				body,
+				COLORS.inkSoft,
+				101
+			)
+			local grant = action(scroll, "TestLevel", "+1 level and 500 gold", COLORS.leather, 102)
+			grant.Activated:Connect(function()
+				Net.waitFor("UpgradeAction"):FireServer("testLevel")
+			end)
+			local reset = action(scroll, "TestReset", "Refund test ranks", COLORS.leather, 103)
+			reset.Activated:Connect(function()
+				Net.waitFor("UpgradeAction"):FireServer("testReset")
+			end)
+		end
+		local rules = require(ReplicatedStorage.Shared.Config).Upgrades.XP
+		textLabel(
+			scroll,
+			`Collect a batch for {rules.Batch} XP. Quality 100 earns {rules.Perfect} extra XP. Each customer sale earns {rules.Sale} XP.`,
+			FONT_BODY,
+			body,
+			COLORS.ink,
+			99
+		)
+		textLabel(
+			scroll,
+			`Camp progress  ·  {snap.brewed} doses collected. Established at 24 and Master at 75.`,
+			FONT_NOTE,
+			body,
+			COLORS.inkSoft,
+			100
+		)
+		return
+	end
+	local k = 0
+	for _, row in state.upgrades do
+		if branches.byId[row.id].branch ~= which then
+			continue
+		end
+		k += 1
+		local slot = 10 + k * 10
+		if k > 1 then
+			local link = make("Frame", {
+				Size = UDim2.new(1, 0, 0, 16),
+				LayoutOrder = slot - 1,
+				BackgroundTransparency = 1,
+			}, scroll)
+			local node = make("Frame", {
+				Size = UDim2.fromOffset(10, 10),
+				Rotation = 45,
+				Position = UDim2.new(0.5, -5, 0.5, -5),
+				BorderSizePixel = 0,
+				BackgroundColor3 = if row.locked then COLORS.gold else branchColors[which],
+			}, link)
+			stroke(node, COLORS.gold, 1)
+		end
+		textLabel(
+			scroll,
+			`{row.name}   {row.level}/{row.maxLevel}`,
+			FONT_TITLE,
+			body + 4,
+			branchColors[which],
+			slot
+		)
+		textLabel(scroll, row.blurb, FONT_BODY, body, COLORS.ink, slot + 1)
+		textLabel(
+			scroll,
+			if row.nextText then `{row.now}  →  {row.nextText}` else row.now,
+			FONT_BODY,
+			body - 1,
+			COLORS.inkSoft,
+			slot + 2
+		)
+		local reason = if not row.cost
+			then "Mastered"
+			elseif row.locked then row.locked
+			elseif state.points < 1 then `Need 1 point  ·  {row.cost} gold`
+			elseif state.coins < row.cost then `Need {row.cost - state.coins} more gold`
+			else nil
+		local b = action(
+			scroll,
+			row.id,
+			reason or `Learn  ·  1 point + {row.cost} gold`,
+			if reason then COLORS.leatherDark else branchColors[which],
+			slot + 3
+		)
+		b.AutoButtonColor = not reason
+		if not reason then
+			b.Activated:Connect(function()
+				if os.clock() < skillPending then
+					return
+				end
+				skillPending = os.clock() + 0.45
+				Net.waitFor("UpgradeAction"):FireServer("buy", row.id, row.level)
+			end)
+		end
+	end
+	local back = action(scroll, "Branches", "View all paths", COLORS.plum, 90)
+	back.Activated:Connect(function()
+		pageIndex = 1
+		relayout()
+	end)
 end
 
-local confirmRecipe:string?=nil
-local pendingRecipe:string?=nil
-local function recipeButton(scroll:ScrollingFrame,id:string,body:number)
- local r=Recipes.byId[id]
- if not r then return end
- local status,cost=Recipes.quote(snap.learned,id,snap.coins)
- local previous=Recipes.previous[id]
- local caption=""
- local color=COLORS.leatherDark
- local enabled=false
- if not snap.ready then caption="Loading recipes…"
- elseif status=="owned" then
-  caption=if Recipes.prices[id]==0 then "Starter recipe" elseif snap.receiptId==id and snap.receipt=="Recipe learned!" then "Recipe learned!" else "Learned"
-  color=Color3.fromHex("39634E")
- elseif status=="locked" then
-  caption="Learn "..Recipes.byId[previous].name.." first  ›"
-  enabled=true
- elseif pendingRecipe then caption="Checking purchase…"
- elseif status=="poor" then caption=`Need {cost-snap.coins} more gold`
- else
-  enabled=true
-  color=if confirmRecipe==id then Color3.fromHex("386149") else Color3.fromHex("593671")
-  caption=if confirmRecipe==id then `Confirm  ·  {cost} gold` else `Buy recipe  ·  {cost} gold`
- end
- if snap.ready then
-  local line=if status=="owned" then `Your gold  ·  {snap.coins}` else `Price {cost}   ·   Your gold {snap.coins}`
-  textLabel(scroll,line,FONT_BODY,body,COLORS.ink,4)
- end
- local b=make("TextButton",{Name="RecipeAction",Size=UDim2.new(1,0,0,48),LayoutOrder=5,BorderSizePixel=0,
-  BackgroundColor3=color,Text=caption,TextWrapped=true,TextSize=math.min(body,18),Font=FONT_BODY,TextColor3=COLORS.cream,
-  AutoButtonColor=enabled,Selectable=enabled},scroll)
- corner(b,UDim.new(0,10)) stroke(b,COLORS.gold,1.6)
- if enabled then
-  b.Activated:Connect(function()
-   if not b.Parent or pendingRecipe then return end
-   if status=="locked" then
-    for i,entry in chapters[chapterIndex].pages do
-     if entry.recipeId==previous then pageIndex=i confirmRecipe=nil relayout() return end
-    end
-   elseif confirmRecipe~=id then
-    confirmRecipe=id relayout(true)
-   else
-    confirmRecipe=nil pendingRecipe=id
-    stateRemote:FireServer("buyRecipe",id,cost)
-    relayout(true)
-    task.delay(4,function()
-     if pendingRecipe==id then
-      pendingRecipe=nil
-      if isOpen then stateRemote:FireServer("open") relayout(true) end
-     end
-    end)
-   end
-  end)
- end
- if confirmRecipe==id and status=="available" then
-  local cancel=make("TextButton",{Name="CancelRecipe",Text="Cancel",Size=UDim2.new(1,0,0,44),LayoutOrder=6,Font=FONT_BODY,TextSize=body,TextColor3=COLORS.plum,BackgroundColor3=COLORS.paperDark,BorderSizePixel=0},scroll)
-  corner(cancel,UDim.new(0,8))
-  cancel.Activated:Connect(function() confirmRecipe=nil relayout(true) end)
- elseif snap.receiptId==id and snap.receipt and status~="owned" then
-  textLabel(scroll,snap.receipt,FONT_NOTE,body,COLORS.inkSoft,6)
- end
+local confirmRecipe: string? = nil
+local pendingRecipe: string? = nil
+local function recipeButton(scroll: ScrollingFrame, id: string, body: number)
+	local r = Recipes.byId[id]
+	if not r then
+		return
+	end
+	local status, cost = Recipes.quote(snap.learned, id, snap.coins)
+	local previous = Recipes.previous[id]
+	local caption = ""
+	local color = COLORS.leatherDark
+	local enabled = false
+	if not snap.ready then
+		caption = "Loading recipes…"
+	elseif status == "owned" then
+		caption = if Recipes.prices[id] == 0
+			then "Starter recipe"
+			elseif snap.receiptId == id and snap.receipt == "Recipe learned!" then "Recipe learned!"
+			else "Learned"
+		color = Color3.fromHex("39634E")
+	elseif status == "locked" then
+		caption = "Learn " .. Recipes.byId[previous].name .. " first  ›"
+		enabled = true
+	elseif pendingRecipe then
+		caption = "Checking purchase…"
+	elseif status == "poor" then
+		caption = `Need {cost - snap.coins} more gold`
+	else
+		enabled = true
+		color = if confirmRecipe == id then Color3.fromHex("386149") else Color3.fromHex("593671")
+		caption = if confirmRecipe == id
+			then `Confirm  ·  {cost} gold`
+			else `Buy recipe  ·  {cost} gold`
+	end
+	if snap.ready then
+		local line = if status == "owned"
+			then `Your gold  ·  {snap.coins}`
+			else `Price {cost}   ·   Your gold {snap.coins}`
+		textLabel(scroll, line, FONT_BODY, body, COLORS.ink, 4)
+	end
+	local b = make("TextButton", {
+		Name = "RecipeAction",
+		Size = UDim2.new(1, 0, 0, 48),
+		LayoutOrder = 5,
+		BorderSizePixel = 0,
+		BackgroundColor3 = color,
+		Text = caption,
+		TextWrapped = true,
+		TextSize = math.min(body, 18),
+		Font = FONT_BODY,
+		TextColor3 = COLORS.cream,
+		AutoButtonColor = enabled,
+		Selectable = enabled,
+	}, scroll)
+	corner(b, UDim.new(0, 10))
+	stroke(b, COLORS.gold, 1.6)
+	if enabled then
+		b.Activated:Connect(function()
+			if not b.Parent or pendingRecipe then
+				return
+			end
+			if status == "locked" then
+				for i, entry in chapters[chapterIndex].pages do
+					if entry.recipeId == previous then
+						pageIndex = i
+						confirmRecipe = nil
+						relayout()
+						return
+					end
+				end
+			elseif confirmRecipe ~= id then
+				confirmRecipe = id
+				relayout(true)
+			else
+				confirmRecipe = nil
+				pendingRecipe = id
+				stateRemote:FireServer("buyRecipe", id, cost)
+				relayout(true)
+				task.delay(4, function()
+					if pendingRecipe == id then
+						pendingRecipe = nil
+						if isOpen then
+							stateRemote:FireServer("open")
+							relayout(true)
+						end
+					end
+				end)
+			end
+		end)
+	end
+	if confirmRecipe == id and status == "available" then
+		local cancel = make("TextButton", {
+			Name = "CancelRecipe",
+			Text = "Cancel",
+			Size = UDim2.new(1, 0, 0, 44),
+			LayoutOrder = 6,
+			Font = FONT_BODY,
+			TextSize = body,
+			TextColor3 = COLORS.plum,
+			BackgroundColor3 = COLORS.paperDark,
+			BorderSizePixel = 0,
+		}, scroll)
+		corner(cancel, UDim.new(0, 8))
+		cancel.Activated:Connect(function()
+			confirmRecipe = nil
+			relayout(true)
+		end)
+	elseif snap.receiptId == id and snap.receipt and status ~= "owned" then
+		textLabel(scroll, snap.receipt, FONT_NOTE, body, COLORS.inkSoft, 6)
+	end
 end
 
 local function drawPage(parent: Frame, page: CodexPages.Page?)
@@ -385,10 +578,13 @@ local function drawPage(parent: Frame, page: CodexPages.Page?)
 	if data and PotionArtwork.icon(EnchantedImages, data.typeId) then
 		markerWidth = math.floor(title * 1.8)
 		local iconRoot = make("Frame", {
-			Name = "RecipeIllustration", Size = UDim2.fromOffset(markerWidth, markerWidth),
-			BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = head.ZIndex,
+			Name = "RecipeIllustration",
+			Size = UDim2.fromOffset(markerWidth, markerWidth),
+			BackgroundTransparency = 1,
+			LayoutOrder = 1,
+			ZIndex = head.ZIndex,
 		}, head)
-		PotionArtwork.mount(iconRoot, {assets = EnchantedImages, data = data})
+		PotionArtwork.mount(iconRoot, { assets = EnchantedImages, data = data })
 	elseif page.color then
 		markerWidth = math.floor(title * 0.7)
 		dot(head, page.color, markerWidth, 1)
@@ -425,7 +621,9 @@ local function drawPage(parent: Frame, page: CodexPages.Page?)
 		}, divider)
 	end
 
-	if page.recipeId then recipeButton(scroll,page.recipeId,body) end
+	if page.recipeId then
+		recipeButton(scroll, page.recipeId, body)
+	end
 	if page.progress then
 		local track = make("Frame", {
 			Size = UDim2.new(1, 0, 0, math.floor(body * 0.7)),
@@ -467,35 +665,52 @@ local function drawPage(parent: Frame, page: CodexPages.Page?)
 			label.Size = UDim2.new(1, if row.color then -math.floor(body * 0.8) - 6 else 0, 0, 0)
 		else
 			local indent = if row.color then 22 else 8
-			local room=math.max(110,math.floor(width)-34-indent)
-			local function metric(value:string,w:number)
-				return game:GetService("TextService"):GetTextSize(value,body,FONT_BODY,Vector2.new(w,4096))
+			local room = math.max(110, math.floor(width) - 34 - indent)
+			local function metric(value: string, w: number)
+				return game:GetService("TextService")
+					:GetTextSize(value, body, FONT_BODY, Vector2.new(w, 4096))
 			end
-			local value=row.value or ""
-			local vw=metric(value,2200).X+6
-			local stacked=value~="" and metric(row.label,2200).X+vw+18>room
-			local lw=if stacked or value=="" then room else room-vw-12
-			local lh=math.max(body+4,metric(row.label,lw).Y+5)
-			local vh=if stacked then metric(value,room).Y+6 else 0
-			local line=make("Frame",{Name="Entry",Size=UDim2.new(1,0,0,lh+vh+10),BackgroundColor3=COLORS.paperDark,
-				BackgroundTransparency=if i%2==0 then .65 else .93,BorderSizePixel=0,LayoutOrder=order},scroll)
-			corner(line,UDim.new(0,6))
-			if row.color then dot(line,row.color,10).Position=UDim2.fromOffset(6,lh/2) end
-			local key=textLabel(line,row.label,FONT_BODY,body,COLORS.ink,1)
-			key.AutomaticSize=Enum.AutomaticSize.None
-			key.Position=UDim2.fromOffset(indent,4)
-			key.Size=UDim2.fromOffset(lw,lh)
-			if value~="" then
-				local val=textLabel(line,value,FONT_BODY,body,COLORS.plum,2)
-				val.AutomaticSize=Enum.AutomaticSize.None
-				val.TextXAlignment=if stacked then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
-				val.Position=UDim2.fromOffset(if stacked then indent else indent+lw+12,if stacked then 4+lh else 4)
-				val.Size=UDim2.fromOffset(if stacked then room else vw,if stacked then vh else lh)
+			local value = row.value or ""
+			local vw = metric(value, 2200).X + 6
+			local stacked = value ~= "" and metric(row.label, 2200).X + vw + 18 > room
+			local lw = if stacked or value == "" then room else room - vw - 12
+			local lh = math.max(body + 4, metric(row.label, lw).Y + 5)
+			local vh = if stacked then metric(value, room).Y + 6 else 0
+			local line = make("Frame", {
+				Name = "Entry",
+				Size = UDim2.new(1, 0, 0, lh + vh + 10),
+				BackgroundColor3 = COLORS.paperDark,
+				BackgroundTransparency = if i % 2 == 0 then 0.65 else 0.93,
+				BorderSizePixel = 0,
+				LayoutOrder = order,
+			}, scroll)
+			corner(line, UDim.new(0, 6))
+			if row.color then
+				dot(line, row.color, 10).Position = UDim2.fromOffset(6, lh / 2)
+			end
+			local key = textLabel(line, row.label, FONT_BODY, body, COLORS.ink, 1)
+			key.AutomaticSize = Enum.AutomaticSize.None
+			key.Position = UDim2.fromOffset(indent, 4)
+			key.Size = UDim2.fromOffset(lw, lh)
+			if value ~= "" then
+				local val = textLabel(line, value, FONT_BODY, body, COLORS.plum, 2)
+				val.AutomaticSize = Enum.AutomaticSize.None
+				val.TextXAlignment = if stacked
+					then Enum.TextXAlignment.Left
+					else Enum.TextXAlignment.Right
+				val.Position = UDim2.fromOffset(
+					if stacked then indent else indent + lw + 12,
+					if stacked then 4 + lh else 4
+				)
+				val.Size =
+					UDim2.fromOffset(if stacked then room else vw, if stacked then vh else lh)
 			end
 		end
 	end
 
-	if page.skill then drawSkills(scroll,page.skill,body) end
+	if page.skill then
+		drawSkills(scroll, page.skill, body)
+	end
 	if page.note then
 		local note = textLabel(scroll, page.note, FONT_NOTE, body - 2, COLORS.inkSoft, 1000)
 		make("UIPadding", { PaddingTop = UDim.new(0, math.floor(body * 0.6)) }, note)
@@ -504,8 +719,6 @@ end
 
 -- Layout ---------------------------------------------------------------------
 
-
-
 local function pageCount(): number
 	local chapter = chapters[chapterIndex]
 	return if chapter then #chapter.pages else 0
@@ -513,7 +726,9 @@ end
 
 local function turn(direction: number)
 	local count = pageCount()
-	if indexOpen then return end
+	if indexOpen then
+		return
+	end
 	local nextIndex = pageIndex + direction * perView
 	if nextIndex < 1 or nextIndex > count then
 		return
@@ -526,7 +741,7 @@ local function selectChapter(index: number)
 	if chapterIndex == index then
 		return
 	end
-	indexOpen=false
+	indexOpen = false
 	chapterIndex = index
 	pageIndex = 1
 	relayout()
@@ -582,12 +797,24 @@ local function navRow(parent: Instance, position: UDim2, size: UDim2)
 	local text = if last > pageIndex
 		then `Pages {pageIndex}-{last} of {count}`
 		else `Page {pageIndex} of {count}`
-	local jump=make("TextButton",{Name="Index",AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),
-		Size=UDim2.new(1,-102,0,44),BackgroundColor3=COLORS.leather,Text="Index  ·  "..pageIndex.." / "..count,
-		Font=FONT_BODY,TextSize=17,TextColor3=COLORS.cream,BorderSizePixel=0},row)
-	corner(jump,UDim.new(0,11))
-	stroke(jump,COLORS.gold,1)
-	jump.Activated:Connect(function() indexOpen=true relayout() end)
+	local jump = make("TextButton", {
+		Name = "Index",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -102, 0, 44),
+		BackgroundColor3 = COLORS.leather,
+		Text = "Index  ·  " .. pageIndex .. " / " .. count,
+		Font = FONT_BODY,
+		TextSize = 17,
+		TextColor3 = COLORS.cream,
+		BorderSizePixel = 0,
+	}, row)
+	corner(jump, UDim.new(0, 11))
+	stroke(jump, COLORS.gold, 1)
+	jump.Activated:Connect(function()
+		indexOpen = true
+		relayout()
+	end)
 end
 
 local function rectFrame(parent: Instance, rect: Rect, z: number, name: string): Frame
@@ -701,20 +928,39 @@ local function drawSingle(area: Frame, areaWidth: number)
 	detail("BrassCorner_BL", Vector2.yAxis, UDim2.fromScale(0, 1), Vector2.new(fitting, fitting))
 	detail("BrassCorner_BR", Vector2.one, UDim2.fromScale(1, 1), Vector2.new(fitting, fitting))
 	local botanical = math.clamp(math.floor(width * 0.065), 17, 33)
-	detail("Botanical_Lower_Left", Vector2.yAxis, UDim2.new(0, 10, 1, -50), Vector2.new(botanical, botanical * 1.85))
-	detail("Botanical_Lower_Right", Vector2.one, UDim2.new(1, -10, 1, -50), Vector2.new(botanical, botanical * 1.85))
+	detail(
+		"Botanical_Lower_Left",
+		Vector2.yAxis,
+		UDim2.new(0, 10, 1, -50),
+		Vector2.new(botanical, botanical * 1.85)
+	)
+	detail(
+		"Botanical_Lower_Right",
+		Vector2.one,
+		UDim2.new(1, -10, 1, -50),
+		Vector2.new(botanical, botanical * 1.85)
+	)
 	detail("Ribbon_Bookmark", Vector2.new(0.5, 1), UDim2.new(0.79, 0, 1, 5), Vector2.new(19, 38))
 
-	local inset = if areaWidth<410 then 22 else 34
+	local inset = if areaWidth < 410 then 22 else 34
 	local inner = make("Frame", {
 		Position = UDim2.fromOffset(inset, 16),
-		Size = UDim2.new(1, -2 * inset, 1, -28 - (if pageCount()>1 then TOUCH_TARGET+11 else 8)),
+		Size = UDim2.new(
+			1,
+			-2 * inset,
+			1,
+			-28 - (if pageCount() > 1 then TOUCH_TARGET + 11 else 8)
+		),
 		BackgroundTransparency = 1,
 		ZIndex = 5,
 	}, panel)
 	local chapter = chapters[chapterIndex]
 	drawPage(inner, chapter and chapter.pages[pageIndex])
-	navRow(panel, UDim2.new(0, inset, 1, -TOUCH_TARGET - 11), UDim2.new(1, -2 * inset, 0, TOUCH_TARGET))
+	navRow(
+		panel,
+		UDim2.new(0, inset, 1, -TOUCH_TARGET - 11),
+		UDim2.new(1, -2 * inset, 0, TOUCH_TARGET)
+	)
 end
 
 local function drawTabs(bar: Frame, height: number)
@@ -738,10 +984,14 @@ local function drawTabs(bar: Frame, height: number)
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, tabs)
 	local textSize = math.clamp(math.floor(height * 0.37), 17, 22)
-	local x=0
+	local x = 0
 	for i, chapter in chapters do
 		local selected = i == chapterIndex
-		local tabW=math.max(72,game:GetService("TextService"):GetTextSize(chapter.title,textSize,FONT_TITLE,Vector2.new(1000,100)).X+30)
+		local tabW = math.max(
+			72,
+			game:GetService("TextService")
+				:GetTextSize(chapter.title, textSize, FONT_TITLE, Vector2.new(1000, 100)).X + 30
+		)
 		local b = make("TextButton", {
 			Name = chapter.id,
 			Size = UDim2.new(0, tabW, 1, -5),
@@ -758,54 +1008,116 @@ local function drawTabs(bar: Frame, height: number)
 		stroke(b, COLORS.gold, if selected then 3 else 1)
 		skin(b, if selected then "Tab_Active" else "Tab_Inactive", 0.4)
 		b.Activated:Connect(function()
-			if selected and pageCount()>1 then indexOpen=not indexOpen relayout() else selectChapter(i) end
+			if selected and pageCount() > 1 then
+				indexOpen = not indexOpen
+				relayout()
+			else
+				selectChapter(i)
+			end
 		end)
 		if selected then
-			local at=x
+			local at = x
 			task.defer(function()
-				if tabs.Parent then tabs.CanvasPosition=Vector2.new(math.max(0,at-(tabs.AbsoluteSize.X-tabW)/2),0) end
+				if tabs.Parent then
+					tabs.CanvasPosition =
+						Vector2.new(math.max(0, at - (tabs.AbsoluteSize.X - tabW) / 2), 0)
+				end
 			end)
 		end
-		x+=tabW+6
+		x += tabW + 6
 	end
 end
 
-local function drawIndex(area:Frame)
- local chapter=chapters[chapterIndex]
- local panel=make("Frame",{Name="Directory",BackgroundColor3=COLORS.paper,Size=UDim2.fromScale(1,1),BorderSizePixel=0},area)
- corner(panel,UDim.new(0,10))
- skin(panel,"Panel_Parchment",.5)
- local list=make("ScrollingFrame",{Name="Contents",Position=UDim2.fromOffset(14,10),Size=UDim2.new(1,-28,1,-64),
-  CanvasSize=UDim2.fromOffset(0,#chapter.pages*50),ScrollBarThickness=6,ScrollBarImageColor3=COLORS.leather,
-  BackgroundTransparency=1,BorderSizePixel=0,ScrollingDirection=Enum.ScrollingDirection.Y},panel)
- for i,p in chapter.pages do
-  local active=i==pageIndex
-  local badge=""
-  if p.recipeId and snap.ready then
-   local status=Recipes.quote(snap.learned,p.recipeId,snap.coins)
-   badge=if status=="owned" then "Known" elseif status=="locked" then "Locked" else `{Recipes.prices[p.recipeId]} gold`
-  end
-  local b=make("TextButton",{Name="Entry"..i,Text="   "..i.."    "..p.title,Font=FONT_BODY,TextSize=18,TextXAlignment=Enum.TextXAlignment.Left,
-   BackgroundColor3=if active then COLORS.plum else COLORS.paperDark,TextColor3=if active then COLORS.cream else COLORS.ink,
-   BorderSizePixel=0,Size=UDim2.new(1,-10,0,46),Position=UDim2.fromOffset(0,(i-1)*50)},list)
-  corner(b,UDim.new(0,7))
-  if badge~="" then
-   b.TextScaled=true
-   make("UITextSizeConstraint",{MinTextSize=12,MaxTextSize=18},b)
-   make("UIPadding",{PaddingRight=UDim.new(0,81)},b)
-   make("TextLabel",{Name="Ownership",Text=badge,Size=UDim2.fromOffset(78,44),Position=UDim2.new(1,1,0,0),BackgroundTransparency=1,TextSize=16,Font=FONT_BODY,TextColor3=if active then COLORS.cream elseif badge=="Known" then Color3.fromHex("23523D") else COLORS.plum},b)
-  end
-  b.Activated:Connect(function() pageIndex=i indexOpen=false relayout() end)
- end
- list.CanvasPosition=Vector2.new(0,math.max(0,(pageIndex-2)*50))
- local back=make("TextButton",{Text="Return to page",Size=UDim2.new(1,-28,0,44),Position=UDim2.new(0,14,1,-51),
-  TextColor3=COLORS.cream,BackgroundColor3=COLORS.leather,Font=FONT_BODY,TextSize=18,BorderSizePixel=0},panel)
- corner(back,UDim.new(0,9))
- back.Activated:Connect(function() indexOpen=false relayout() end)
+local function drawIndex(area: Frame)
+	local chapter = chapters[chapterIndex]
+	local panel = make("Frame", {
+		Name = "Directory",
+		BackgroundColor3 = COLORS.paper,
+		Size = UDim2.fromScale(1, 1),
+		BorderSizePixel = 0,
+	}, area)
+	corner(panel, UDim.new(0, 10))
+	skin(panel, "Panel_Parchment", 0.5)
+	local list = make("ScrollingFrame", {
+		Name = "Contents",
+		Position = UDim2.fromOffset(14, 10),
+		Size = UDim2.new(1, -28, 1, -64),
+		CanvasSize = UDim2.fromOffset(0, #chapter.pages * 50),
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = COLORS.leather,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+	}, panel)
+	for i, p in chapter.pages do
+		local active = i == pageIndex
+		local badge = ""
+		if p.recipeId and snap.ready then
+			local status = Recipes.quote(snap.learned, p.recipeId, snap.coins)
+			badge = if status == "owned"
+				then "Known"
+				elseif status == "locked" then "Locked"
+				else `{Recipes.prices[p.recipeId]} gold`
+		end
+		local b = make("TextButton", {
+			Name = "Entry" .. i,
+			Text = "   " .. i .. "    " .. p.title,
+			Font = FONT_BODY,
+			TextSize = 18,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			BackgroundColor3 = if active then COLORS.plum else COLORS.paperDark,
+			TextColor3 = if active then COLORS.cream else COLORS.ink,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, -10, 0, 46),
+			Position = UDim2.fromOffset(0, (i - 1) * 50),
+		}, list)
+		corner(b, UDim.new(0, 7))
+		if badge ~= "" then
+			b.TextScaled = true
+			make("UITextSizeConstraint", { MinTextSize = 12, MaxTextSize = 18 }, b)
+			make("UIPadding", { PaddingRight = UDim.new(0, 81) }, b)
+			make("TextLabel", {
+				Name = "Ownership",
+				Text = badge,
+				Size = UDim2.fromOffset(78, 44),
+				Position = UDim2.new(1, 1, 0, 0),
+				BackgroundTransparency = 1,
+				TextSize = 16,
+				Font = FONT_BODY,
+				TextColor3 = if active
+					then COLORS.cream
+					elseif badge == "Known" then Color3.fromHex("23523D")
+					else COLORS.plum,
+			}, b)
+		end
+		b.Activated:Connect(function()
+			pageIndex = i
+			indexOpen = false
+			relayout()
+		end)
+	end
+	list.CanvasPosition = Vector2.new(0, math.max(0, (pageIndex - 2) * 50))
+	local back = make("TextButton", {
+		Text = "Return to page",
+		Size = UDim2.new(1, -28, 0, 44),
+		Position = UDim2.new(0, 14, 1, -51),
+		TextColor3 = COLORS.cream,
+		BackgroundColor3 = COLORS.leather,
+		Font = FONT_BODY,
+		TextSize = 18,
+		BorderSizePixel = 0,
+	}, panel)
+	corner(back, UDim.new(0, 9))
+	back.Activated:Connect(function()
+		indexOpen = false
+		relayout()
+	end)
 end
 
 relayout = function(preserveScroll: boolean?)
- if not preserveScroll then confirmRecipe=nil end
+	if not preserveScroll then
+		confirmRecipe = nil
+	end
 	if not isOpen then
 		return
 	end
@@ -893,7 +1205,9 @@ relayout = function(preserveScroll: boolean?)
 				local position = positions[child.Parent.Name .. "/" .. child.Name]
 				if position then
 					task.defer(function()
-						if child.Parent then child.CanvasPosition = position end
+						if child.Parent then
+							child.CanvasPosition = position
+						end
 					end)
 				end
 			end
@@ -915,55 +1229,84 @@ function CodexController.open()
 	openRequest += 1
 	local request = openRequest
 	stateRemote:FireServer("open")
-	if not skills or not skills.ready then Net.waitFor("UpgradeAction"):FireServer("hello") end
+	if not skills or not skills.ready then
+		Net.waitFor("UpgradeAction"):FireServer("hello")
+	end
 	if not snap.ready then
 		task.spawn(function()
 			-- The first request can arrive before the player profile has loaded.
 			for _ = 1, 12 do
 				task.wait(2)
-				if not isOpen or request ~= openRequest or snap.ready then return end
+				if not isOpen or request ~= openRequest or snap.ready then
+					return
+				end
 				stateRemote:FireServer("open")
 			end
 		end)
 	end
 end
 
-function CodexController.openRecipes(targetId:string?)
- if not stateRemote then return end
- for j,ch in chapters do
-  if ch.id=="recipes" then
-   chapterIndex=j pageIndex=1 indexOpen=true
-   if targetId then
-    for i,entry in ch.pages do
-     if entry.recipeId==targetId then
-      pageIndex=i indexOpen=false break
-     end
-    end
-   end
-   if isOpen then relayout() else CodexController.open() end
-   return
-  end
- end
+function CodexController.openRecipes(targetId: string?)
+	if not stateRemote then
+		return
+	end
+	for j, ch in chapters do
+		if ch.id == "recipes" then
+			chapterIndex = j
+			pageIndex = 1
+			indexOpen = true
+			if targetId then
+				for i, entry in ch.pages do
+					if entry.recipeId == targetId then
+						pageIndex = i
+						indexOpen = false
+						break
+					end
+				end
+			end
+			if isOpen then
+				relayout()
+			else
+				CodexController.open()
+			end
+			return
+		end
+	end
 end
 
 function CodexController.openSkills()
- if not stateRemote then return end
- chapterIndex=2 pageIndex=1 indexOpen=false
- if isOpen then relayout() else CodexController.open() end
- Net.waitFor("UpgradeAction"):FireServer("hello")
+	if not stateRemote then
+		return
+	end
+	chapterIndex = 2
+	pageIndex = 1
+	indexOpen = false
+	if isOpen then
+		relayout()
+	else
+		CodexController.open()
+	end
+	Net.waitFor("UpgradeAction"):FireServer("hello")
 end
 
-function CodexController.updateSkills(state:any)
- if typeof(state)~="table" then return end
- skills=state
- local changed=state.ready and snap.coins~=state.coins
- if state.ready then snap.coins=state.coins end
- if changed and isOpen and chapters[chapterIndex].id=="recipes" then
-  confirmRecipe=nil
-  relayout(true)
- end
- if state.open then CodexController.openSkills()
- elseif isOpen and chapterIndex==2 then relayout(true) end
+function CodexController.updateSkills(state: any)
+	if typeof(state) ~= "table" then
+		return
+	end
+	skills = state
+	local changed = state.ready and snap.coins ~= state.coins
+	if state.ready then
+		snap.coins = state.coins
+	end
+	if changed and isOpen and chapters[chapterIndex].id == "recipes" then
+		confirmRecipe = nil
+		relayout(true)
+	end
+	if state.open then
+		CodexController.openSkills()
+	elseif isOpen and chapterIndex == 2 then
+		relayout(true)
+	end
 end
 
 function CodexController.close()
@@ -971,7 +1314,7 @@ function CodexController.close()
 		return
 	end
 	isOpen = false
-	indexOpen=false
+	indexOpen = false
 	backdropGui.Enabled = false
 	bookGui.Enabled = false
 	buttonGui.Enabled = true
@@ -1060,9 +1403,13 @@ local function buildGuis()
 	if icons.IconBook then
 		cover.Visible = false
 		make("ImageLabel", {
-			Name = "EnchantedBookIcon", Image = icons.IconBook, BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(37, 37), ScaleType = Enum.ScaleType.Fit,
+			Name = "EnchantedBookIcon",
+			Image = icons.IconBook,
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(37, 37),
+			ScaleType = Enum.ScaleType.Fit,
 		}, open)
 	end
 	corner(cover, UDim.new(0, 4))
@@ -1113,28 +1460,47 @@ function CodexController.start()
 		if typeof(newSnap) ~= "table" then
 			return
 		end
-		if newSnap.receiptId==pendingRecipe then pendingRecipe=nil end
-        snap = newSnap
+		if newSnap.receiptId == pendingRecipe then
+			pendingRecipe = nil
+		end
+		snap = newSnap
 		chapters = CodexPages.build(snap)
 		chapterIndex = math.clamp(chapterIndex, 1, #chapters)
 		relayout(true)
 	end)
 
-	local finger:InputObject?=nil
-	local origin=Vector3.zero
+	local finger: InputObject? = nil
+	local origin = Vector3.zero
 	UserInputService.TouchStarted:Connect(function(input)
-		if not isOpen or indexOpen then return end
-		local area=content:FindFirstChild("Area") :: Frame?
-		if not area then return end
-		local offset=input.Position.Y-area.AbsolutePosition.Y
-		if offset<0 or offset>area.AbsoluteSize.Y-56 or finger then finger=nil return end
-		finger=input origin=input.Position
+		if not isOpen or indexOpen then
+			return
+		end
+		local area = content:FindFirstChild("Area") :: Frame?
+		if not area then
+			return
+		end
+		local offset = input.Position.Y - area.AbsolutePosition.Y
+		if offset < 0 or offset > area.AbsoluteSize.Y - 56 or finger then
+			finger = nil
+			return
+		end
+		finger = input
+		origin = input.Position
 	end)
 	UserInputService.TouchEnded:Connect(function(input)
-		if finger~=input then return end
-		finger=nil
-		local d=input.Position-origin
-		if isOpen and not indexOpen and math.abs(d.X)>65 and math.abs(d.X)>2*math.abs(d.Y) then turn(if d.X<0 then 1 else -1) end
+		if finger ~= input then
+			return
+		end
+		finger = nil
+		local d = input.Position - origin
+		if
+			isOpen
+			and not indexOpen
+			and math.abs(d.X) > 65
+			and math.abs(d.X) > 2 * math.abs(d.Y)
+		then
+			turn(if d.X < 0 then 1 else -1)
+		end
 	end)
 
 	ContextActionService:BindAction(TOGGLE_ACTION, function(_, state)

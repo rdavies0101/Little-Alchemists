@@ -289,9 +289,9 @@ local function shuffle(player: Player)
 	if front then
 		table.insert(potions.satchel, front)
 	end
-	local profile=DataService.get(player)
- local cut=UpgradeRules.effect(if profile then profile.upgrades else nil,"shuffleCut")
- fumbleUntil[player] = os.clock() + Config.Selling.ShuffleSeconds*math.clamp(1-cut,0,1)
+	local profile = DataService.get(player)
+	local cut = UpgradeRules.effect(if profile then profile.upgrades else nil, "shuffleCut")
+	fumbleUntil[player] = os.clock() + Config.Selling.ShuffleSeconds * math.clamp(1 - cut, 0, 1)
 	changed(player, "Shuffling...")
 	for _, listener in shuffledListeners do
 		task.spawn(listener, player)
@@ -340,7 +340,9 @@ local function grantFreeStock(player: Player)
 		return
 	end
 	for _, recipe in Recipes.list do
-		if recipe.effect ~= "stamina" then continue end
+		if recipe.effect ~= "stamina" then
+			continue
+		end
 		local have = PotionLedger.stockCount(potions, recipe.id)
 		for i = have + 1, #free.Qualities do
 			local q = math.clamp(math.floor(free.Qualities[i]), 0, 100)

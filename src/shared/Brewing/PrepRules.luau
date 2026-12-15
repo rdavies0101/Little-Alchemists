@@ -42,8 +42,18 @@ type ChopPhrase = { beat: number, beats: { number }, travel: number, window: num
 local CHOP_PATTERNS: { [string]: ChopPhrase } = {
 	steady = { beat = 0.32, beats = { 0, 1, 4, 5 }, travel = 1, window = 1 },
 	swing = { beat = 0.255, beats = { 0, 1, 2, 3, 7, 8, 9, 10 }, travel = 0.8, window = 0.76 },
-	gallop = { beat = 0.215, beats = { 0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14 }, travel = 0.59, window = 0.5 },
-	cascade = { beat = 0.215, beats = { 0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18 }, travel = 0.59, window = 0.5 },
+	gallop = {
+		beat = 0.215,
+		beats = { 0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14 },
+		travel = 0.59,
+		window = 0.5,
+	},
+	cascade = {
+		beat = 0.215,
+		beats = { 0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18 },
+		travel = 0.59,
+		window = 0.5,
+	},
 }
 local INGREDIENT_RHYTHMS: { [string]: { [string]: { number } } } = {
 	quartz = { steady = { 0, 1, 4, 5 } },
@@ -89,7 +99,10 @@ for ingredientId, phrases in INGREDIENT_RHYTHMS do
 end
 
 function PrepRules.timedScale(rarity: string?, assist: number?): number
-	local base = if rarity == "rare" or rarity == "legendary" then 0.82 elseif rarity == "uncommon" then 0.91 else 1
+	local base = if rarity == "rare" or rarity == "legendary"
+		then 0.82
+		elseif rarity == "uncommon" then 0.91
+		else 1
 	return base * (assist or 1)
 end
 
@@ -104,7 +117,8 @@ function PrepRules.chopPattern(id: string?, ingredientId: string?): string
 	return tier
 end
 
-local mortarTiers: { [string]: string } = { common="steady", uncommon="swing", rare="gallop", legendary="cascade" }
+local mortarTiers: { [string]: string } =
+	{ common = "steady", uncommon = "swing", rare = "gallop", legendary = "cascade" }
 function PrepRules.mortarPattern(rarity: string?, ingredientId: string): string
 	return PrepRules.chopPattern(mortarTiers[rarity or "common"], ingredientId)
 end
@@ -123,7 +137,8 @@ end
 
 function PrepRules.chopAccent(id: string?, index: number): boolean
 	local beats = chopPhrase(id).beats
-	return index == 1 or (beats[index] ~= nil and beats[index - 1] ~= nil and beats[index] - beats[index - 1] > 1)
+	return index == 1
+		or (beats[index] ~= nil and beats[index - 1] ~= nil and beats[index] - beats[index - 1] > 1)
 end
 
 -- Seconds after the chop start at which each note reaches the blade.
@@ -156,7 +171,13 @@ end
 
 -- Which unresolved note a tap at `t` (seconds from chop start) is aimed at:
 -- the nearest one within the miss window. nil = a stray tap, ignored.
-function PrepRules.chopTarget(times: { number }, results: { string }, t: number, timeScale: number?, id: string?): number?
+function PrepRules.chopTarget(
+	times: { number },
+	results: { string },
+	t: number,
+	timeScale: number?,
+	id: string?
+): number?
 	local best, bestDistance = nil, math.huge
 	local missWindow = PrepRules.chopMissSeconds(id, timeScale)
 	for i, noteTime in times do
@@ -202,14 +223,77 @@ local CRUSH_PATTERNS: { [string]: { Vector2 } } = {
 
 local CRUSH_INGREDIENTS: { [string]: { Vector2 } } = {
 	puffball = spiral(1.05, 44),
-	quartz = { Vector2.new(-0.75, 0.6), Vector2.new(-0.56, -0.35), Vector2.new(0, -0.69), Vector2.new(0.59, -0.35), Vector2.new(0.67, 0.28) },
-	emberroot = { Vector2.new(-0.78, -0.61), Vector2.new(-0.36, 0.25), Vector2.new(0.06, -0.47), Vector2.new(0.44, 0.38), Vector2.new(0.77, -0.13) },
-	rime_crystal = { Vector2.new(-0.66, 0.72), Vector2.new(-0.76, -0.32), Vector2.new(-0.18, -0.76), Vector2.new(0.68, -0.66), Vector2.new(0.78, -0.04), Vector2.new(0.39, 0.42), Vector2.new(0.12, -0.15) },
-	hearth_truffle = { Vector2.new(-0.7, 0.41), Vector2.new(-0.56, -0.41), Vector2.new(-0.21, -0.76), Vector2.new(0.54, -0.63), Vector2.new(0.74, -0.09), Vector2.new(0.46, 0.49), Vector2.new(-0.02, 0.32) },
-	honeysap = { Vector2.new(-0.73, -0.54), Vector2.new(-0.48, 0.36), Vector2.new(-0.1, 0.62), Vector2.new(0.35, 0.45), Vector2.new(0.66, -0.04), Vector2.new(0.48, -0.55), Vector2.new(0.12, -0.28) },
-	stonecap = { Vector2.new(-0.71, 0.6), Vector2.new(-0.77, -0.19), Vector2.new(-0.38, -0.65), Vector2.new(0, -0.38), Vector2.new(0.43, -0.7), Vector2.new(0.75, -0.25), Vector2.new(0.56, 0.41) },
-	dragon_pepper = { Vector2.new(-0.76, 0.67), Vector2.new(-0.64, -0.35), Vector2.new(-0.17, -0.66), Vector2.new(0.51, -0.57), Vector2.new(0.76, -0.08), Vector2.new(0.39, 0.43), Vector2.new(-0.18, 0.46), Vector2.new(-0.12, -0.06) },
-	moonstone = { Vector2.new(-0.69, 0.56), Vector2.new(-0.8, -0.2), Vector2.new(-0.37, -0.71), Vector2.new(0.37, -0.78), Vector2.new(0.74, -0.31), Vector2.new(0.55, 0.28), Vector2.new(0.02, 0.66), Vector2.new(-0.24, 0.13), Vector2.new(0.22, -0.27) },
+	quartz = {
+		Vector2.new(-0.75, 0.6),
+		Vector2.new(-0.56, -0.35),
+		Vector2.new(0, -0.69),
+		Vector2.new(0.59, -0.35),
+		Vector2.new(0.67, 0.28),
+	},
+	emberroot = {
+		Vector2.new(-0.78, -0.61),
+		Vector2.new(-0.36, 0.25),
+		Vector2.new(0.06, -0.47),
+		Vector2.new(0.44, 0.38),
+		Vector2.new(0.77, -0.13),
+	},
+	rime_crystal = {
+		Vector2.new(-0.66, 0.72),
+		Vector2.new(-0.76, -0.32),
+		Vector2.new(-0.18, -0.76),
+		Vector2.new(0.68, -0.66),
+		Vector2.new(0.78, -0.04),
+		Vector2.new(0.39, 0.42),
+		Vector2.new(0.12, -0.15),
+	},
+	hearth_truffle = {
+		Vector2.new(-0.7, 0.41),
+		Vector2.new(-0.56, -0.41),
+		Vector2.new(-0.21, -0.76),
+		Vector2.new(0.54, -0.63),
+		Vector2.new(0.74, -0.09),
+		Vector2.new(0.46, 0.49),
+		Vector2.new(-0.02, 0.32),
+	},
+	honeysap = {
+		Vector2.new(-0.73, -0.54),
+		Vector2.new(-0.48, 0.36),
+		Vector2.new(-0.1, 0.62),
+		Vector2.new(0.35, 0.45),
+		Vector2.new(0.66, -0.04),
+		Vector2.new(0.48, -0.55),
+		Vector2.new(0.12, -0.28),
+	},
+	stonecap = {
+		Vector2.new(-0.71, 0.6),
+		Vector2.new(-0.77, -0.19),
+		Vector2.new(-0.38, -0.65),
+		Vector2.new(0, -0.38),
+		Vector2.new(0.43, -0.7),
+		Vector2.new(0.75, -0.25),
+		Vector2.new(0.56, 0.41),
+	},
+	dragon_pepper = {
+		Vector2.new(-0.76, 0.67),
+		Vector2.new(-0.64, -0.35),
+		Vector2.new(-0.17, -0.66),
+		Vector2.new(0.51, -0.57),
+		Vector2.new(0.76, -0.08),
+		Vector2.new(0.39, 0.43),
+		Vector2.new(-0.18, 0.46),
+		Vector2.new(-0.12, -0.06),
+	},
+	moonstone = {
+		Vector2.new(-0.69, 0.56),
+		Vector2.new(-0.8, -0.2),
+		Vector2.new(-0.37, -0.71),
+		Vector2.new(0.37, -0.78),
+		Vector2.new(0.74, -0.31),
+		Vector2.new(0.55, 0.28),
+		Vector2.new(0.02, 0.66),
+		Vector2.new(-0.24, 0.13),
+		Vector2.new(0.22, -0.27),
+	},
 }
 
 function PrepRules.crushControlScale(tier: number, rarity: string?): number
@@ -217,7 +301,9 @@ function PrepRules.crushControlScale(tier: number, rarity: string?): number
 end
 
 function PrepRules.crushPattern(id: string?, ingredientId: string?): string
-	if ingredientId and CRUSH_INGREDIENTS[ingredientId] then return ingredientId end
+	if ingredientId and CRUSH_INGREDIENTS[ingredientId] then
+		return ingredientId
+	end
 	return if id and (CRUSH_PATTERNS[id] or CRUSH_INGREDIENTS[id]) then id else "spiral"
 end
 
@@ -230,18 +316,35 @@ end
 
 -- Ingredient character comes from where its best moment lands on the gauge.
 local INFUSE_CENTRE: { [string]: number } = {
-	glowcap = 0.88, frostmint = 0.80, riverlily = 0.86,
-	honeybell = 0.94, dragon_pepper = 0.74, rainwillow_bark = 0.98,
-	honeysap = 0.91, puffball = 0.76, dreaming_morel = 0.96,
-	windseed = 0.82, amberstone = 1.04, sunbloom = 0.77,
+	glowcap = 0.88,
+	frostmint = 0.80,
+	riverlily = 0.86,
+	honeybell = 0.94,
+	dragon_pepper = 0.74,
+	rainwillow_bark = 0.98,
+	honeysap = 0.91,
+	puffball = 0.76,
+	dreaming_morel = 0.96,
+	windseed = 0.82,
+	amberstone = 1.04,
+	sunbloom = 0.77,
 }
 
 function PrepRules.prepTier(tier: number, rarity: string?): number
-	local ingredientTier = if rarity == "legendary" then 4 elseif rarity == "rare" then 3 elseif rarity == "uncommon" then 2 else 1
+	local ingredientTier = if rarity == "legendary"
+		then 4
+		elseif rarity == "rare" then 3
+		elseif rarity == "uncommon" then 2
+		else 1
 	return math.max(tier, ingredientTier)
 end
 
-function PrepRules.infuseWindow(ingredientId: string, rarity: string?, tier: number, assist: number?): (number, number, number)
+function PrepRules.infuseWindow(
+	ingredientId: string,
+	rarity: string?,
+	tier: number,
+	assist: number?
+): (number, number, number)
 	local assistance = assist or 1
 	local difficulty = math.min(3, PrepRules.prepTier(tier, rarity))
 	local centre = INFUSE_CENTRE[ingredientId] or 0.88
@@ -250,7 +353,10 @@ function PrepRules.infuseWindow(ingredientId: string, rarity: string?, tier: num
 	return seconds, centre - width * 0.5, centre + width * 0.5
 end
 
-function PrepRules.infuseBands(goldStart: number, goldEnd: number): ({ lo: number, hi: number, grade: Grade })
+function PrepRules.infuseBands(
+	goldStart: number,
+	goldEnd: number
+): { lo: number, hi: number, grade: Grade }
 	local width = (goldEnd - goldStart) * 0.5
 	local centre = (goldStart + goldEnd) * 0.5
 	local great = width * TUNE.InfuseGreatScale
@@ -266,9 +372,15 @@ function PrepRules.gradeInfuse(fraction: number, goldStart: number, goldEnd: num
 	local half = (goldEnd - goldStart) * 0.5
 	local offset = fraction - (goldStart + goldEnd) * 0.5
 	local distance = math.abs(offset)
-	if fraction >= goldStart and fraction <= goldEnd then return "perfect" end
-	if distance <= half * TUNE.InfuseGreatScale then return "great" end
-	if distance <= half * TUNE.InfuseGoodScale then return "good" end
+	if fraction >= goldStart and fraction <= goldEnd then
+		return "perfect"
+	end
+	if distance <= half * TUNE.InfuseGreatScale then
+		return "great"
+	end
+	if distance <= half * TUNE.InfuseGoodScale then
+		return "good"
+	end
 	return if offset < 0 then "weak" else "bitter"
 end
 
