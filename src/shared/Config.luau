@@ -313,6 +313,72 @@ return table.freeze({
 		),
 	}),
 
+	-- Premium (Robux) cosmetics shop. COSMETICS ONLY: no gameplay advantage, no
+	-- random items, every item shows its price. While TestMode is true nothing
+	-- is charged: Rob / Studio / Config.Debug.AllowedUserIds get a test "buy"
+	-- that grants and saves ownership. To go live set TestMode = false and give
+	-- each item a real developer ProductId (items with ProductId 0 then cannot
+	-- be bought). Ownership is saved in the profile (premiumOwned).
+	PremiumShop = table.freeze({
+		TestMode = true,
+		-- Buy/equip taps per player (per second, burst).
+		Rate = 2,
+		Burst = 4,
+		InteractRange = 13.33,
+		-- kind "robe": a robe colour (hex) worn like the free dyes.
+		-- kind "campTrim": PLACEHOLDER, ownership only for now (no visual yet).
+		Items = table.freeze({
+			table.freeze({
+				id = "robe_gilded",
+				kind = "robe",
+				name = "Gilded Robe",
+				hex = "E8B923",
+				robux = 99,
+				productId = 0,
+			}),
+			table.freeze({
+				id = "robe_midnight",
+				kind = "robe",
+				name = "Midnight Robe",
+				hex = "262B6B",
+				robux = 99,
+				productId = 0,
+			}),
+			table.freeze({
+				id = "robe_rosequartz",
+				kind = "robe",
+				name = "Rose Quartz Robe",
+				hex = "E88FB4",
+				robux = 99,
+				productId = 0,
+			}),
+			table.freeze({
+				id = "robe_frostglass",
+				kind = "robe",
+				name = "Frostglass Robe",
+				hex = "9ADCF2",
+				robux = 149,
+				productId = 0,
+			}),
+			table.freeze({
+				id = "camp_ivy_trim",
+				kind = "campTrim",
+				name = "Ivy Camp Trim (placeholder)",
+				hex = "4F8F4A",
+				robux = 199,
+				productId = 0,
+			}),
+			table.freeze({
+				id = "camp_ember_trim",
+				kind = "campTrim",
+				name = "Ember Camp Trim (placeholder)",
+				hex = "D2562B",
+				robux = 199,
+				productId = 0,
+			}),
+		} :: { Types.PremiumItem }),
+	}),
+
 	Testing = table.freeze({
 		-- Reset button for retesting: wipes the player's saved profile (potions,
 		-- ingredients, upgrades, XP, tour progress) and sends them back to the
@@ -328,6 +394,24 @@ return table.freeze({
 		MasterUnlock = table.freeze({
 			Enabled = true,
 			Gold = 5000,
+		}),
+		-- TEST LAYOUT: stand the shops (skill tree, wholesaler, Grand Brew
+		-- stand-in shop, premium shop) in a row just outside camp Slot's entrance
+		-- so they are a few steps from that camp. Set Enabled = false and the
+		-- shops go back to their real places (Wholesaler / Upgrades.Station /
+		-- Wholesaler.GrandBrewShop). The recipe shop is a codex page, so it needs
+		-- no spot. Offsets are tangent studs from the camp's centre line.
+		ShopsAtCampOne = table.freeze({
+			Enabled = true,
+			Slot = 1,
+			-- Distance from the hub centre; the camp entrance is at Camps.InnerRadius.
+			Radius = 54,
+			Offsets = table.freeze({
+				PremiumShop = -48,
+				UpgradeStation = -32,
+				Wholesaler = 32,
+				GrandBrewShop = 48,
+			} :: { [string]: number }),
 		}),
 		-- Free dispenser stock: when a player's data loads, each potion's stock
 		-- (what they see in its dispenser) is topped up to one dose per entry in

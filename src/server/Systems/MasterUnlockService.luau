@@ -4,27 +4,17 @@
 -- place owner or Config.Debug.AllowedUserIds may use it; others are ignored.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local Config = require(ReplicatedStorage.Shared.Config)
 local DataService = require(script.Parent.DataService)
 local Network = require(script.Parent.Network)
+local DebugAccess = require(script.Parent.Parent.Lib.DebugAccess)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
 local MasterUnlockService = {}
 
-local function allowed(player: Player): boolean
-	if RunService:IsStudio() then
-		return true
-	end
-	if table.find(Config.Debug.AllowedUserIds, player.UserId) then
-		return true
-	end
-	return Config.Debug.AllowPlaceOwner
-		and game.CreatorType == Enum.CreatorType.User
-		and player.UserId == game.CreatorId
-end
+local allowed = DebugAccess.allowed
 
 function MasterUnlockService.init()
 	local remote = Network.get("MasterUnlock")
