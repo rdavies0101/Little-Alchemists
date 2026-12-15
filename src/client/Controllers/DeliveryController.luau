@@ -342,11 +342,12 @@ end
 
 -- Show the Deliver prompt and a marker only where you have an order.
 local function renderWorld()
-	local wanted: { [string]: Order } = {}
+	local wanted: { [string]: { Order } } = {}
 	local current = view
 	if current then
 		for _, order in current.active do
-			wanted[order.landmarkId] = order
+			wanted[order.landmarkId] = wanted[order.landmarkId] or {}
+			table.insert(wanted[order.landmarkId], order)
 		end
 	end
 	local folder = deliveriesFolder()
@@ -358,9 +359,9 @@ local function renderWorld()
 				if prompt and prompt:IsA("ProximityPrompt") then
 					prompt.Enabled = wanted[id] ~= nil
 				end
-				local order = wanted[id]
+				local orders = wanted[id]
 				local pin: BillboardGui? = waypoints[id]
-				if order and not pin then
+				if orders and not pin then
 					local made = Instance.new("BillboardGui")
 					made.Name = "DeliveryPin"
 					made.Size = UDim2.fromOffset(150, 40)
@@ -378,10 +379,15 @@ local function renderWorld()
 					waypoints[id] = made
 					pin = made
 				end
-				if order and pin then
+				if orders and pin then
 					local text = pin:FindFirstChild("Text")
 					if text and text:IsA("TextLabel") then
-						text.Text = `📦 {order.person}\n{linesText(order)}`
+						local rows = {}
+						for _, order in orders do
+							table.insert(rows, `📦 {order.person}: {linesText(order)}`)
+						end
+						text.Text = table.concat(rows, "\n")
+						pin.Size = UDim2.fromOffset(190, 14 + 22 * #orders)
 					end
 				end
 			end
