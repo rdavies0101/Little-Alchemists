@@ -281,7 +281,7 @@ local function lightFire(bot: Bot): boolean
 end
 
 -- Keep the heat dial on the middle of the step's (drifting) band.
-local function tendFire(bot: Bot, brew: Types.BrewState)
+local function tendFire(brew: Types.BrewState)
 	local step = BrewRules.current(brew)
 	if not step then
 		return
@@ -329,7 +329,7 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 		if not goTo(bot, "cauldron") then
 			return false
 		end
-		tendFire(bot, brew)
+		tendFire(brew)
 		setHeld(bot, nil)
 		if BrewRules.add(brew, step.ingredientId, true, Config.Prep.BotScore) then
 			cue(bot, "Add")
@@ -347,7 +347,7 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 				return true
 			end
 			if not brew.complete and brew.stepIndex == stepIndex then
-				tendFire(bot, brew)
+				tendFire(brew)
 			end
 		end
 		bot.mode = "arena"
