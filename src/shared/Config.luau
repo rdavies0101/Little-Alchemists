@@ -350,7 +350,7 @@ return table.freeze({
 			OuterRingCount = 24,
 			InnerRingRadius = 50.67,
 			-- 90 is the upgrade station, 210 the wholesaler, 330 the delivery board.
-			InnerRingAngles = {},
+			InnerRingAngles = { 15, 45, 75, 105, 135, 165, 195, 225, 255, 285, 315, 345 },
 		}),
 	}),
 

@@ -726,8 +726,8 @@ end
 
 local DataService = require(script.Parent.DataService)
 local Looks = require(script.Parent.Parent.Lib.CustomerLooks)
--- After the first order is served the guide points at the camp exit for a
--- while: the market is just beyond it. Weak-keyed so leavers are forgotten.
+-- After the first order is served the guide points out of the camp to the
+-- market square in front of it for a while. Weak-keyed so leavers are forgotten.
 local MARKET_HINT_SECONDS = 90
 local marketUntil: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -856,7 +856,10 @@ local function guidance(session: Session): (string?, Vector3?, string?)
 	if n < 0 then
 		local until_ = marketUntil[session.player]
 		if until_ and session.active and os.clock() < until_ then
-			return "market", session.camp.markers.exit.Position, "exit"
+			-- The market square: the open ground between the hub tower (radius
+			-- 29) and the camp entrances (radius 64), straight out of the entrance.
+			local square = session.camp.cframe:PointToWorldSpace(Vector3.new(0, 1, -16))
+			return "market", square, "exit"
 		end
 		marketUntil[session.player] = nil
 		return nil, nil, nil
