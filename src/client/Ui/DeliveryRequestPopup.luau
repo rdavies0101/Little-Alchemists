@@ -111,7 +111,7 @@ function Popup.Close(host)
 	end
 end
 
--- order: { id, districtName, seed, potionName, potionColor, message, gold, xp, actionText }
+-- order: { id, districtName, seed, potionName, potionColor, message, ingredientText, ingredientColor, gold, xp, actionText }
 function Popup.Open(host, order, onAccept)
 	Popup.Close(host)
 	local overlay = Instance.new("Frame")
@@ -189,6 +189,9 @@ function Popup.Open(host, order, onAccept)
 	flask(card, order.potionColor or Color3.fromRGB(190, 120, 220), card.ZIndex + 3)
 	label("potionName", order.potionName, 4, INK, 24, true)
 	label("message", order.message, 4, INK, 30, true)
+	if order.ingredientText then
+		label("ingredient", order.ingredientText, 4, order.ingredientColor or INK, 26, true)
+	end
 	image("rewards", Assets.Rewards_Strip_Blank, 2)
 	image("rewardsLabel", Assets.Rewards_Label_Blank, 3)
 	label("rewardsLabel", "Rewards", 4, CREAM, 26)

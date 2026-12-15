@@ -17,6 +17,8 @@ export type SavedRequest = {
 		message: number,
 		gold: number,
 		xp: number,
+		ingredient: string?,
+		ingredientCount: number,
 	}?,
 	readyAt: number, -- os.time() when the next request may be made
 }

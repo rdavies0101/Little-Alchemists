@@ -13,21 +13,19 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Assets = require(script.Parent.Parent.Ui.DeliveryRequestAssets)
 local Popup = require(script.Parent.Parent.Ui.DeliveryRequestPopup)
+local Layout = require(script.Parent.Parent.Ui.NoticeboardLayout)
 
 local player = Players.LocalPlayer
 
 local RequestMapController = {}
 
 local CFG = Config.Requests
-local PLATE = Vector2.new(0.118, 0.04) -- nameplate size, as a fraction of the map
-local CREAM = Color3.fromRGB(255, 239, 207)
 
 local action
 local gui
 local overlay
 local mapFrame
 local toastLabel
-local dot
 local buttons = {}
 local view = nil
 local toastToken = 0
@@ -84,6 +82,10 @@ local function openRequest(id)
 		potionName = `{request.count} x {request.potionName}`,
 		potionColor = request.color,
 		message = `{request.message}\n({request.wish})`,
+		ingredientText = if request.ingredientName and (request.ingredientCount or 0) > 0
+			then `Bonus: {request.ingredientCount} x {request.ingredientName}`
+			else nil,
+		ingredientColor = request.ingredientColor,
 		gold = request.gold,
 		xp = request.xp,
 		actionText = if tracking then "Stop tracking" else "Accept Order",
@@ -126,22 +128,9 @@ local function build()
 	mapFrame.Name = "Map"
 	mapFrame.Size = UDim2.fromScale(1, 1)
 	mapFrame.BackgroundTransparency = 1
-	mapFrame.Image = CFG.MapImage
+	mapFrame.Image = Layout.Background
 	mapFrame.ScaleType = Enum.ScaleType.Fit
 	mapFrame.Parent = frame
-
-	local title = Instance.new("TextLabel")
-	title.Name = "Title"
-	title.AnchorPoint = Vector2.new(0.5, 0)
-	title.Position = UDim2.fromScale(0.5, 0.005)
-	title.Size = UDim2.fromScale(0.5, 0.05)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.FredokaOne
-	title.TextScaled = true
-	title.TextColor3 = CREAM
-	title.Text = "Delivery requests: tap a district"
-	title.ZIndex = 5
-	title.Parent = mapFrame
 
 	local close = Instance.new("ImageButton")
 	close.Name = "Close"
@@ -153,23 +142,6 @@ local function build()
 	close.ZIndex = 10
 	close.Parent = mapFrame
 	close.Activated:Connect(closeMap)
-
-	dot = Instance.new("Frame")
-	dot.Name = "You"
-	dot.AnchorPoint = Vector2.new(0.5, 0.5)
-	dot.Size = UDim2.fromScale(0.016, 0.016)
-	dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	dot.BorderSizePixel = 0
-	dot.ZIndex = 8
-	dot.Visible = false
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = dot
-	local ring = Instance.new("UIStroke")
-	ring.Color = Color3.fromRGB(60, 160, 255)
-	ring.Thickness = 3
-	ring.Parent = dot
-	dot.Parent = mapFrame
 
 	toastLabel = Instance.new("TextLabel")
 	toastLabel.Name = "Toast"
@@ -189,65 +161,44 @@ local function build()
 	toastLabel.Parent = gui
 end
 
-local function addButton(d)
+local function addButton(id, entry)
 	local plate = Instance.new("ImageButton")
-	plate.Name = d.id
+	plate.Name = id
 	plate.AnchorPoint = Vector2.new(0.5, 0.5)
-	plate.Size = UDim2.fromScale(PLATE.X, PLATE.Y)
+	plate.Position = UDim2.fromScale(entry.x, entry.y)
+	plate.Size = UDim2.fromScale(entry.w, entry.h)
 	plate.BackgroundTransparency = 1
-	plate.Image = Assets.Blank_Nameplate
+	plate.Image = entry.image
 	plate.ScaleType = Enum.ScaleType.Stretch
 	plate.ZIndex = 6
-	local text = Instance.new("TextLabel")
-	text.Name = "Name"
-	text.BackgroundTransparency = 1
-	text.Size = UDim2.fromScale(0.86, 0.7)
-	text.AnchorPoint = Vector2.new(0.5, 0.5)
-	text.Position = UDim2.fromScale(0.5, 0.5)
-	text.Font = Enum.Font.FredokaOne
-	text.TextScaled = true
-	text.TextColor3 = CREAM
-	text.Text = d.name
-	text.ZIndex = 7
-	text.Parent = plate
-	local limit = Instance.new("UITextSizeConstraint")
-	limit.MaxTextSize = 22
-	limit.MinTextSize = 4
-	limit.Parent = text
+	plate.Parent = mapFrame
 	local marker = Instance.new("ImageLabel")
 	marker.Name = "Marker"
 	marker.AnchorPoint = Vector2.new(0.5, 0.5)
-	marker.Position = UDim2.fromScale(1, 0)
-	marker.Size = UDim2.fromScale(0.3, 0.9)
-	marker.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	marker.Position = UDim2.fromScale(entry.mx, entry.my)
+	marker.Size = UDim2.fromScale(Layout.MarkerSize, Layout.MarkerSize)
 	marker.BackgroundTransparency = 1
 	marker.ZIndex = 9
 	marker.Visible = false
-	marker.Parent = plate
+	marker.Parent = mapFrame
 	plate.Activated:Connect(function()
-		openRequest(d.id)
+		openRequest(id)
 	end)
-	plate.Parent = mapFrame
-	buttons[d.id] = { plate = plate, marker = marker }
+	buttons[id] = { plate = plate, marker = marker }
 end
 
 local function render()
 	if not view then
 		return
 	end
-	for _, d in view.districts do
-		local entry = buttons[d.id]
-		if not entry then
-			addButton(d)
-			entry = buttons[d.id]
-		end
-		entry.plate.Position = UDim2.fromScale(d.u, d.v)
-		entry.marker.Visible = d.request ~= nil
-		entry.marker.Image = if d.tracked
+	for id, entry in buttons do
+		local d = districtOf(id)
+		local has = d ~= nil and d.request ~= nil
+		entry.marker.Visible = has
+		entry.marker.Image = if d and d.tracked
 			then Assets.Delivery_Alert_Marker
 			else Assets.Delivery_Marker
-		entry.plate.ImageTransparency = if d.request then 0 else 0.35
-		entry.plate.Name = d.id
+		entry.plate.ImageTransparency = if has then 0 else 0.35
 	end
 	-- Keep an open request card in step with the server (done, or tracked).
 	local open = overlay:FindFirstChild("DeliveryRequestOverlay")
@@ -256,26 +207,12 @@ local function render()
 	end
 end
 
-local function updateDot()
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not root or not root:IsA("BasePart") then
-		dot.Visible = false
-		return
-	end
-	local u = (root.Position.X - CFG.MapCentre.X) / CFG.MapSize + 0.5
-	local v = (root.Position.Z - CFG.MapCentre.Y) / CFG.MapSize + 0.5
-	dot.Visible = u >= 0 and u <= 1 and v >= 0 and v <= 1
-	dot.Position = UDim2.fromScale(u, v)
-end
-
 local function onState(kind, payload)
 	if kind == "state" then
 		view = payload
 		render()
 		if payload.open then
 			overlay.Visible = true
-			updateDot()
 		end
 	elseif kind == "toast" and typeof(payload) == "string" then
 		toast(payload)
@@ -287,16 +224,11 @@ function RequestMapController.start()
 		return
 	end
 	build()
+	for id, entry in Layout.Districts do
+		addButton(id, entry)
+	end
 	action = Net.waitFor("RequestAction")
 	Net.waitFor("RequestState").OnClientEvent:Connect(onState)
-	task.spawn(function()
-		while true do
-			task.wait(0.25)
-			if overlay.Visible then
-				updateDot()
-			end
-		end
-	end)
 	action:FireServer("hello")
 end
 

@@ -14,12 +14,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Effects = require(ReplicatedStorage.Shared.Brewing.Effects)
+local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 local Recipes = require(ReplicatedStorage.Shared.Brewing.Recipes)
 local RequestRules = require(ReplicatedStorage.Shared.Delivery.RequestRules)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local DataService = require(script.Parent.DataService)
+local InventoryService = require(script.Parent.InventoryService)
 local Network = require(script.Parent.Network)
 local PotionService = require(script.Parent.PotionService)
 local UpgradeService = require(script.Parent.UpgradeService)
@@ -34,8 +36,6 @@ type District = {
 	name: string,
 	area: string,
 	centre: Vector3,
-	u: number,
-	v: number,
 	spots: { BasePart },
 }
 
@@ -49,19 +49,22 @@ type RequestView = {
 	seed: number,
 	gold: number,
 	xp: number,
+	ingredientName: string?,
+	ingredientColor: Color3?,
+	ingredientCount: number,
 }
 
 export type DistrictView = {
 	id: string,
 	name: string,
-	u: number,
-	v: number,
+	x: number, -- world position of the district (to find the nearest on the map)
+	z: number,
 	request: RequestView?,
 	tracked: boolean,
 	nextIn: number, -- seconds until the next request (0 when there is one)
 }
 
-export type RequestsView = { districts: { DistrictView }, mapImage: string, open: boolean }
+export type RequestsView = { districts: { DistrictView }, open: boolean }
 
 local RequestService = {}
 
@@ -123,7 +126,54 @@ local function savedOf(profile: Types.PlayerProfile, id: string): Types.SavedReq
 	return saved
 end
 
+-- An ingredient to give for finishing a request. Mostly one the player needs
+-- for a potion they cannot brew yet (a natural way to reach advanced recipes),
+-- otherwise one they already use.
+local function rewardIngredient(profile: Types.PlayerProfile): (string?, number)
+	local owned = Recipes.ownership(profile.learnedRecipes)
+	local used: { [string]: boolean } = {}
+	local needed: { [string]: boolean } = {}
+	for _, recipe in Recipes.list do
+		for _, step in recipe.steps do
+			if owned[recipe.id] then
+				used[step.ingredientId] = true
+			end
+		end
+	end
+	for _, recipe in Recipes.list do
+		if not owned[recipe.id] then
+			for _, step in recipe.steps do
+				if not used[step.ingredientId] then
+					needed[step.ingredientId] = true
+				end
+			end
+		end
+	end
+	local function listOf(set: { [string]: boolean }): { string }
+		local out = {}
+		for id in set do
+			if Ingredients.byId[id] then
+				table.insert(out, id)
+			end
+		end
+		table.sort(out)
+		return out
+	end
+	local newOnes = listOf(needed)
+	local known = listOf(used)
+	local pool = if #newOnes > 0
+			and (#known == 0 or rng:NextNumber() < CFG.NewIngredientChance)
+		then newOnes
+		else known
+	if #pool == 0 then
+		return nil, 0
+	end
+	local counts = CFG.IngredientCount
+	return pool[rng:NextInteger(1, #pool)], rng:NextInteger(counts[1], counts[2])
+end
+
 local function makeRequest(profile: Types.PlayerProfile): RequestRules.Request?
+	local ingredient, ingredientCount = rewardIngredient(profile)
 	return RequestRules.make(
 		ownedEffects(profile),
 		CFG.Portraits,
@@ -138,7 +188,9 @@ local function makeRequest(profile: Types.PlayerProfile): RequestRules.Request?
 			rng:NextNumber(),
 			rng:NextNumber(),
 			rng:NextNumber(),
-		}
+		},
+		ingredient,
+		ingredientCount
 	)
 end
 
@@ -166,6 +218,7 @@ local function viewOf(profile: Types.PlayerProfile, request: RequestRules.Reques
 	end
 	local owned = Recipes.ownership(profile.learnedRecipes)
 	local _, colour = effectInfo(owned, request.effect)
+	local ingredient = if request.ingredient then Ingredients.byId[request.ingredient] else nil
 	return {
 		effect = request.effect,
 		potionName = Effects.name(request.effect),
@@ -176,6 +229,9 @@ local function viewOf(profile: Types.PlayerProfile, request: RequestRules.Reques
 		seed = request.seed,
 		gold = request.gold,
 		xp = request.xp,
+		ingredientName = if ingredient then ingredient.name else nil,
+		ingredientColor = if ingredient then ingredient.color else nil,
+		ingredientCount = if ingredient then request.ingredientCount else 0,
 	}
 end
 
@@ -194,8 +250,8 @@ local function send(player: Player, open: boolean?)
 		table.insert(views, {
 			id = district.id,
 			name = district.name,
-			u = district.u,
-			v = district.v,
+			x = district.centre.X,
+			z = district.centre.Z,
 			request = if saved then viewOf(profile, saved.request) else nil,
 			tracked = tracked[player] == district.id,
 			nextIn = if saved and not saved.request then math.max(0, saved.readyAt - now) else 0,
@@ -203,7 +259,6 @@ local function send(player: Player, open: boolean?)
 	end
 	local view: RequestsView = {
 		districts = views,
-		mapImage = CFG.MapImage,
 		open = open == true,
 	}
 	stateRemote:FireClient(player, "state", view)
@@ -274,12 +329,22 @@ local function deliver(player: Player, district: District)
 	end
 	DataService.addCoins(player, request.gold)
 	UpgradeService.award(player, request.xp)
+	local extra = ""
+	if request.ingredient and request.ingredientCount > 0 then
+		local added = InventoryService.add(player, request.ingredient, request.ingredientCount)
+		local ingredient = Ingredients.byId[request.ingredient]
+		if added > 0 and ingredient then
+			extra = `, +{added} {ingredient.name}`
+		elseif ingredient then
+			extra = `, cupboard full ({ingredient.name} lost)`
+		end
+	end
 	saved.request = nil
 	saved.readyAt = os.time() + CFG.RefillSeconds
 	if tracked[player] == district.id then
 		tracked[player] = nil
 	end
-	toast(player, `{district.name}: +{request.gold} coins, +{request.xp} XP`)
+	toast(player, `{district.name}: +{request.gold} coins, +{request.xp} XP{extra}`)
 	send(player)
 end
 
@@ -354,8 +419,6 @@ local function collectDistricts()
 			name = names[id],
 			area = areas[id],
 			centre = centre,
-			u = (centre.X - CFG.MapCentre.X) / CFG.MapSize + 0.5,
-			v = (centre.Z - CFG.MapCentre.Y) / CFG.MapSize + 0.5,
 			spots = spots,
 		}
 		table.insert(districts, district)

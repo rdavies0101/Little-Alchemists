@@ -881,6 +881,10 @@ return table.freeze({
 		QualityOptions = { 0, 0, 40, 60 }, -- minimum quality, picked at random
 		GoldMultiplier = 1.6, -- on the potion's base price per dose
 		XpPerDose = 12,
+		IngredientCount = { 1, 2 }, -- ingredient reward per request (min, max)
+		-- Chance the reward is an ingredient the player needs for a potion they
+		-- cannot brew yet (otherwise a restock for one they can).
+		NewIngredientChance = 0.75,
 		RefillSeconds = 90, -- after a request is done, until the next one
 		DeliverRange = 34.67, -- studs from a delivery spot in that district
 		Messages = {
@@ -891,11 +895,6 @@ return table.freeze({
 			"A friend told me you were the alchemist to ask.",
 			"Can you spare a few doses? I will pay well.",
 		},
-		-- Town map shown on the notice board: the image covers MapSize studs
-		-- centred on MapCentre (x, z).
-		MapImage = "rbxassetid://90892625984432",
-		MapCentre = Vector2.new(0, -20),
-		MapSize = 2830,
 	}),
 
 	-- VIPs: appear at a landmark in the outer town for a few minutes, wanting

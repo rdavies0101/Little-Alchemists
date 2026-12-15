@@ -13,6 +13,8 @@ export type Request = {
 	message: number, -- index into Config.Requests.Messages
 	gold: number,
 	xp: number,
+	ingredient: string?, -- ingredient id given on completion
+	ingredientCount: number,
 }
 
 -- What is saved for one sub-district: a live request, or when the next one
@@ -53,7 +55,9 @@ function RequestRules.make(
 	qualityOptions: { number },
 	goldMultiplier: number,
 	xpPerDose: number,
-	rolls: { number }
+	rolls: { number },
+	ingredient: string?,
+	ingredientCount: number
 ): Request?
 	if #effects == 0 or portraits < 1 or messages < 1 then
 		return nil
@@ -71,6 +75,8 @@ function RequestRules.make(
 		message = math.clamp(math.floor((rolls[5] or 0) * messages) + 1, 1, messages),
 		gold = gold,
 		xp = xp,
+		ingredient = ingredient,
+		ingredientCount = if ingredient then math.clamp(ingredientCount, 1, 5) else 0,
 	}
 end
 
@@ -103,6 +109,12 @@ function RequestRules.cleanSaved(raw: any, portraits: number, messages: number):
 			message = math.clamp(math.floor(r.message), 1, math.max(1, messages)),
 			gold = math.clamp(math.floor(r.gold), 0, 100000),
 			xp = math.clamp(math.floor(r.xp), 0, 100000),
+			ingredient = if typeof(r.ingredient) == "string" and #r.ingredient <= 48
+				then r.ingredient
+				else nil,
+			ingredientCount = if typeof(r.ingredientCount) == "number"
+				then math.clamp(math.floor(r.ingredientCount), 0, 5)
+				else 0,
 		}
 	end
 	return { request = request, readyAt = readyAt }
