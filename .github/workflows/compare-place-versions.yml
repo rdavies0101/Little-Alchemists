@@ -1,0 +1,41 @@
+name: Compare place versions
+
+# Read-only. Downloads two saved versions of the test place and prints what
+# differs between them (nothing is published or changed).
+on:
+  workflow_dispatch:
+    inputs:
+      old_version:
+        description: "Older place version number"
+        required: true
+      new_version:
+        description: "Newer place version number (empty = latest)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+      ROBLOX_PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        uses: CompeyDev/setup-rokit@v0.2.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the old version
+        env:
+          ROBLOX_PLACE_BASE_VERSION: ${{ inputs.old_version }}
+        run: scripts/download-place.sh Old.rbxl
+      - name: Download the new version
+        env:
+          ROBLOX_PLACE_BASE_VERSION: ${{ inputs.new_version }}
+        run: scripts/download-place.sh New.rbxl
+      - name: Compare
+        run: lune run scripts/compare-places.luau Old.rbxl New.rbxl
