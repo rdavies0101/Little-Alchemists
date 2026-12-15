@@ -240,17 +240,15 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
+	local robe = raw.robeColour
 	if
-		typeof(raw.robeColour) == "string"
-		and table.find({ "Ruby", "Tangerine", "Honey", "Jade", "Azure", "Violet" }, raw.robeColour)
+		typeof(robe) == "string"
+		and (
+			table.find({ "Ruby", "Tangerine", "Honey", "Jade", "Azure", "Violet" }, robe)
+			or (premiumKinds[robe] == "robe" and profile.premiumOwned[robe])
+		)
 	then
-		profile.robeColour = raw.robeColour
-	elseif
-		typeof(raw.robeColour) == "string"
-		and premiumKinds[raw.robeColour] == "robe"
-		and profile.premiumOwned[raw.robeColour]
-	then
-		profile.robeColour = raw.robeColour
+		profile.robeColour = robe
 	end
 	profile.firstOrder = -1
 	if isWholeNumber(raw.firstOrder) and raw.firstOrder >= 0 and raw.firstOrder <= 100 then
