@@ -653,6 +653,15 @@ return table.freeze({
 			table.freeze({ id = "emberroot", price = 10, dailyLimit = 9 }),
 			table.freeze({ id = "frostmint", price = 10, dailyLimit = 9 }),
 		}),
+		-- Stand-in shop at the Grand Brew cauldron: same stock, prices and
+		-- (shared) daily limits as the wholesaler, so it only saves a walk.
+		-- Position is local to Config.Camps.HubCenter on the pit floor (3 below the
+		-- walkway), between a stair and a Grand Brew approach marker. Scaled x4/3
+		-- with the world.
+		GrandBrewShop = table.freeze({
+			Offset = Vector3.new(16.8, -3.8, 0),
+			InteractRange = 10.67,
+		}),
 	}),
 
 	Selling = table.freeze({
