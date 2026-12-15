@@ -2,7 +2,6 @@
 -- Pure brewing rules: no Instances, no services. The server runs these to decide
 -- outcomes; the client never needs to. Kept pure so it can be unit-tested.
 
-local Fuels = require(script.Parent.Fuels)
 local Ingredients = require(script.Parent.Ingredients)
 local Types = require(script.Parent.Parent.Types)
 
@@ -38,100 +37,79 @@ function BrewRules.new(recipe: Types.Recipe, tuning: BrewTuning): BrewState
 		added = false,
 		heat = tuning.AmbientHeat,
 		lit = false,
-		logs = {},
+		dial = tuning.DialStart,
 		stirSpeed = 0,
+		brewing = false,
+		brewLeft = 0,
 		complete = false,
 		totalTime = 0,
-		sand = 0,
 		prepScores = {},
 	}
 end
 
 function BrewRules.current(state: BrewState?): Types.RecipeStep?
-	if not state or state.complete then
+	if not state or state.complete or state.brewing then
 		return nil
 	end
 	return state.recipe.steps[state.stepIndex]
 end
 
--- Total heat power of the logs currently burning.
-function BrewRules.burningPower(state: BrewState): number
-	local total = 0
-	for _, log in state.logs do
-		local fuel = Fuels.byId[log.fuelId]
-		if fuel and log.age < fuel.burnTime then
-			local ramp = if fuel.ramp > 0 then math.min(1, log.age / fuel.ramp) else 1
-			total += fuel.power * ramp
-		end
+-- The heat band the current step wants right now. It slides by up to
+-- tuning.HeatDriftSpan over the step as it progresses, always the same way for
+-- the same recipe step (so it can be learned), and keeps its width.
+function BrewRules.heatDrift(state: BrewState, tuning: BrewTuning): number
+	local step = state.recipe.steps[state.stepIndex]
+	if not step or tuning.HeatDriftSpan <= 0 then
+		return 0
 	end
-	return total
+	local seed = state.stepIndex
+	for i = 1, #state.recipe.id do
+		seed += string.byte(state.recipe.id, i)
+	end
+	local sign = if seed % 2 == 0 then 1 else -1
+	local fraction = math.clamp(state.elapsed / step.duration, 0, 1)
+	return sign * tuning.HeatDriftSpan * fraction
 end
 
--- Shovel sand on the fire: queues cooling that is applied gradually in tick.
--- False if the fire is out or enough sand is already waiting to work.
-function BrewRules.addSand(state: BrewState, tuning: BrewTuning): boolean
-	if
-		not BrewRules.current(state)
-		or not state.lit
-		or state.sand >= tuning.MaxSandCharge - 1e-6
-	then
+function BrewRules.heatBand(
+	state: BrewState,
+	step: Types.RecipeStep,
+	tuning: BrewTuning
+): Types.Range
+	local drift = BrewRules.heatDrift(state, tuning)
+	local low, high = step.heat[1], step.heat[2]
+	drift = math.clamp(drift, -low, 100 - high)
+	return { low + drift, high + drift }
+end
+
+-- Flip the fire switch. Only while a brew is being made (not once it is done).
+function BrewRules.setFire(state: BrewState, on: boolean): boolean
+	if state.complete or state.brewing then
 		return false
 	end
-	state.sand = math.min(tuning.MaxSandCharge, state.sand + tuning.SandCoolTotal)
+	state.lit = on
 	return true
 end
 
--- Highest heat expected within `seconds` if nothing else is added: burning logs
--- keep their remaining burn time and queued sand keeps cooling.
-function BrewRules.forecastHeat(state: BrewState, tuning: BrewTuning, seconds: number): number
-	local heat, sand = state.heat, state.sand
-	local peak = heat
-	local ages: { number } = {}
-	for i, log in state.logs do
-		ages[i] = log.age
-	end
-	local dt = 0.5
-	for _ = 1, math.ceil(seconds / dt) do
-		local power = 0
-		for i, log in state.logs do
-			local fuel = Fuels.byId[log.fuelId]
-			if fuel and ages[i] < fuel.burnTime then
-				power += fuel.power * (if fuel.ramp > 0 then math.min(1, ages[i] / fuel.ramp) else 1)
-			end
-			ages[i] += dt
-		end
-		local cooling = tuning.HeatCoolPerSecond * (heat - tuning.AmbientHeat)
-		local sandCool = math.min(sand, tuning.SandCoolPerSecond * dt)
-		sand -= sandCool
-		heat = math.clamp(heat + (power - cooling) * dt - sandCool, 0, 100)
-		peak = math.max(peak, heat)
-	end
-	return peak
+-- Turn the heat dial to a setpoint, 0-100.
+function BrewRules.setDial(state: BrewState, value: number)
+	state.dial = math.clamp(value, 0, 100)
 end
 
--- Put a log on the fire. The first log lights it. False if the hearth is full.
-function BrewRules.addLog(state: BrewState, fuelId: string, tuning: BrewTuning): boolean
-	if not BrewRules.current(state) or not Fuels.byId[fuelId] then
-		return false
-	end
-	if #state.logs >= tuning.MaxBurningLogs then
-		return false
-	end
-	table.insert(state.logs, { fuelId = fuelId, age = 0 })
-	state.lit = true
-	return true
+-- Start the brew stage: the potion brews by itself for a moment. Stirring ends
+-- the last step into this; an auto cauldron can call it with no stirring.
+function BrewRules.beginBrewing(state: BrewState, tuning: BrewTuning)
+	state.brewing = true
+	state.brewLeft = tuning.BrewStageSeconds
+	state.added = false
 end
 
--- How big the flames look, 0-1 (0 until the fire is lit).
+-- How big the flames look, 0-1 (0 while the fire switch is off).
 function BrewRules.flame(state: BrewState): number
 	if not state.lit then
 		return 0
 	end
-	local power = BrewRules.burningPower(state)
-	if power > 0 then
-		return math.clamp(0.35 + power * 0.18, 0, 1)
-	end
-	return math.clamp((state.heat - 25) / 100, 0, 0.3)
+	return math.clamp(0.25 + state.heat / 100 * 0.7, 0, 1)
 end
 
 -- Potion colour: starts as BASE_COLOR and shifts towards the mix of the
@@ -153,7 +131,7 @@ end
 
 function BrewRules.potionColor(state: BrewState): Color3
 	local steps = state.recipe.steps
-	if state.complete then
+	if state.complete or state.brewing then
 		return BrewRules.finishedColor(state.recipe)
 	end
 	local from = mixAfter(state.recipe, state.stepIndex - 1)
@@ -204,33 +182,33 @@ function BrewRules.add(
 	return true
 end
 
-export type TickResult = "none" | "stepAdvanced" | "completed"
+export type TickResult = "none" | "stepAdvanced" | "brewingStarted" | "completed"
 
 -- Advance the simulation by dt seconds. The brew only moves while the player
 -- is stirring: at the right speed with the right heat it progresses fully; at
 -- the right speed with the wrong heat, partially; at the wrong speed, not at all.
--- Not stirring pauses the brew without hurting quality.
+-- Not stirring pauses the brew without hurting quality. After the last stir the
+-- brew stage counts down on its own, then the potion is complete.
 function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickResult
+	if state.brewing then
+		state.brewLeft = math.max(0, state.brewLeft - dt)
+		if state.brewLeft <= 0 then
+			state.brewing = false
+			state.complete = true
+			return "completed"
+		end
+		return "none"
+	end
 	local step = BrewRules.current(state)
 	if not step then
 		return "none"
 	end
 	state.totalTime += dt
-	-- Heat: burning logs add power, the pot cools towards ambient.
-	local power = BrewRules.burningPower(state)
-	local cooling = tuning.HeatCoolPerSecond * (state.heat - tuning.AmbientHeat)
-	-- Shovelled sand takes heat off gradually until it is used up.
-	local sandCool = math.min(state.sand, tuning.SandCoolPerSecond * dt)
-	state.sand -= sandCool
-	state.heat = math.clamp(state.heat + (power - cooling) * dt - sandCool, 0, 100)
-	for i = #state.logs, 1, -1 do
-		local log = state.logs[i]
-		log.age += dt
-		local fuel = Fuels.byId[log.fuelId]
-		if not fuel or log.age >= fuel.burnTime then
-			table.remove(state.logs, i)
-		end
-	end
+	-- Heat: the pot warms towards the dial while the fire is on, and cools
+	-- towards ambient while it is off.
+	local target = if state.lit then state.dial else tuning.AmbientHeat
+	local follow = 1 - math.exp(-tuning.HeatFollowPerSecond * dt)
+	state.heat = math.clamp(state.heat + (target - state.heat) * follow, 0, 100)
 	if not state.added then
 		return "none"
 	end
@@ -239,7 +217,7 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 	if not stirring then
 		return "none"
 	end
-	local heatOk = inRange(state.heat, step.heat)
+	local heatOk = inRange(state.heat, BrewRules.heatBand(state, step, tuning))
 	local speedOk = inRange(state.stirSpeed, BrewRules.stirRange(state, step))
 	-- Swift Spoon upgrade: progress builds faster (finish time, and so quality).
 	local rate = state.progressRate or 1
@@ -253,9 +231,9 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 
 	if state.elapsed + 1e-8 >= step.duration then
 		if state.stepIndex >= #state.recipe.steps then
-			state.complete = true
 			state.elapsed = step.duration
-			return "completed"
+			BrewRules.beginBrewing(state, tuning)
+			return "brewingStarted"
 		end
 		state.stepIndex += 1
 		state.elapsed = 0
@@ -266,7 +244,7 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 end
 
 function BrewRules.progress(state: BrewState): number
-	if state.complete then
+	if state.complete or state.brewing then
 		return 1
 	end
 	local step = state.recipe.steps[state.stepIndex]
@@ -308,9 +286,11 @@ function BrewRules.warning(state: BrewState, tuning: BrewTuning): Types.Warning
 		return "slow"
 	elseif state.stirSpeed > stir[2] then
 		return "fast"
-	elseif state.heat < step.heat[1] then
+	end
+	local band = BrewRules.heatBand(state, step, tuning)
+	if state.heat < band[1] then
 		return "cold"
-	elseif state.heat > step.heat[2] then
+	elseif state.heat > band[2] then
 		return "hot"
 	end
 	return ""

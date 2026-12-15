@@ -17,8 +17,8 @@ local Config = require(ReplicatedStorage.Shared.Config)
 
 export type Markers = {
 	cauldron: BasePart,
-	wood: BasePart,
-	sand: BasePart,
+	fire: BasePart, -- the fire switch at the foot of the cauldron
+	lever: BasePart, -- its moving lever (tilts with the fire's state)
 	cupboard: BasePart,
 	chop: BasePart,
 	grind: BasePart,
@@ -86,7 +86,16 @@ local function applyArenaScale(model: Model, scale: number)
 		end
 		local origin = station:FindFirstChild("MountOrigin")
 		local mount = mounts:FindFirstChild(station.Name)
-		if
+		local custom = (Config.Camps.StationMounts :: any)[station.Name]
+		if custom and station:IsA("Model") and origin and origin:IsA("BasePart") then
+			-- Ring layout: move to the configured spot and turn to face the cauldron.
+			local target =
+				Vector3.new(custom.Mount.X * scale, custom.Mount.Y, custom.Mount.Z * scale)
+			local turn = CFrame.Angles(0, math.rad(custom.YawDegrees), 0)
+			station:PivotTo(
+				CFrame.new(target) * turn * CFrame.new(-origin.Position) * station:GetPivot()
+			)
+		elseif
 			station:IsA("Model")
 			and origin
 			and origin:IsA("BasePart")
@@ -216,97 +225,93 @@ local function buildBin(model: Model, offset: Vector3, scale: number): BasePart
 	return marker
 end
 
--- A mound of sand with a shovel stuck in it, for cooling the fire.
-local function buildSandPile(model: Model, offset: Vector3, scale: number): BasePart
+-- The fire switch: a stone plate with a lever at the foot of the cauldron, on
+-- the hub side. Flipping it turns the fire on or off (BrewingService tilts the
+-- lever to match). Built after the stations are placed and scaled, in the
+-- template's local space, from the cauldron's own fuel-input point.
+local function buildFireSwitch(model: Model, gap: number): (BasePart, BasePart)
 	local equipment = model:FindFirstChild("Equipment")
 	assert(equipment, "camp template is missing Equipment")
-	local pile = Instance.new("Model")
-	pile.Name = "SandPile"
-	local base = Vector3.new(offset.X * scale, offset.Y, offset.Z * scale)
+	local cauldron = equipment:FindFirstChild("Cauldron")
+	local input = cauldron and cauldron:FindFirstChild("FuelInput")
+	assert(input and input:IsA("BasePart"), "camp template is missing Cauldron.FuelInput")
+	local center = Vector3.new(input.Position.X, 0, input.Position.Z - gap)
+	local switch = Instance.new("Model")
+	switch.Name = "FireSwitch"
 
 	local function part(
 		name: string,
-		shape: Enum.PartType,
 		size: Vector3,
 		cframe: CFrame,
 		color: Color3,
 		material: Enum.Material,
-		collide: boolean
-	)
+		shape: Enum.PartType?
+	): Part
 		local p = Instance.new("Part")
 		p.Name = name
-		p.Shape = shape
+		p.Shape = shape or Enum.PartType.Block
 		p.Size = size
 		p.CFrame = cframe
 		p.Color = color
 		p.Material = material
 		p.Anchored = true
-		p.CanCollide = collide
+		p.CanCollide = false
 		p.CanTouch = false
 		p.CanQuery = true
-		p.Parent = pile
+		p.Parent = switch
 		return p
 	end
-	local sand = Color3.fromRGB(222, 196, 140)
-	part(
-		"Mound",
-		Enum.PartType.Ball,
-		Vector3.new(4.6, 3, 4.6),
-		CFrame.new(base + Vector3.new(0, 0.4, 0)),
-		sand,
-		Enum.Material.Sand,
-		true
+	local plate = part(
+		"Plate",
+		Vector3.new(2.6, 0.5, 2),
+		CFrame.new(center + Vector3.new(0, 0.25, 0)),
+		Color3.fromRGB(122, 118, 126),
+		Enum.Material.Slate
 	)
-	local handleColor = Color3.fromRGB(120, 84, 52)
+	plate.Name = "Interact"
+	local hinge = plate.CFrame * CFrame.new(0, 0.25, 0)
 	part(
-		"ShovelHandle",
-		Enum.PartType.Block,
-		Vector3.new(0.25, 3.4, 0.25),
-		CFrame.new(base + Vector3.new(0.9, 2.3, 0.2)) * CFrame.Angles(0, 0, math.rad(-12)),
-		handleColor,
-		Enum.Material.Wood,
-		false
+		"Slot",
+		Vector3.new(0.5, 0.12, 1.5),
+		hinge * CFrame.new(0, 0.02, 0),
+		Color3.fromRGB(40, 36, 44),
+		Enum.Material.Slate
+	)
+	local lever = part(
+		"Lever",
+		Vector3.new(0.35, 2, 0.35),
+		hinge * CFrame.Angles(math.rad(-35), 0, 0) * CFrame.new(0, 1, 0),
+		Color3.fromRGB(120, 84, 52),
+		Enum.Material.Wood
 	)
 	part(
-		"ShovelBlade",
-		Enum.PartType.Block,
-		Vector3.new(0.9, 0.9, 0.12),
-		CFrame.new(base + Vector3.new(0.65, 1.2, 0.2)) * CFrame.Angles(0, 0, math.rad(-12)),
-		Color3.fromRGB(110, 110, 118),
-		Enum.Material.Metal,
-		false
+		"Knob",
+		Vector3.new(0.9, 0.9, 0.9),
+		lever.CFrame * CFrame.new(0, 1, 0),
+		Color3.fromRGB(240, 147, 69),
+		Enum.Material.Neon,
+		Enum.PartType.Ball
 	)
-
-	local marker = Instance.new("Part")
-	marker.Name = "Interact"
-	marker.Size = Vector3.new(0.45, 0.45, 0.45)
-	marker.Position = base + Vector3.new(0, 2.4, 0)
-	marker.Transparency = 1
-	marker.Anchored = true
-	marker.CanCollide = false
-	marker.CanTouch = false
-	marker.CanQuery = false
-	marker.Parent = pile
 
 	local tag = Instance.new("BillboardGui")
 	tag.Name = "Label"
-	tag.Size = UDim2.fromOffset(90, 26)
-	tag.StudsOffset = Vector3.new(0, 1.6, 0)
+	tag.Size = UDim2.fromOffset(110, 26)
+	tag.StudsOffset = Vector3.new(0, 3.6, 0)
 	tag.MaxDistance = 70
-	tag.Adornee = marker
-	tag.Parent = pile
+	tag.Adornee = plate
+	tag.Parent = switch
 	local text = Instance.new("TextLabel")
 	text.Size = UDim2.fromScale(1, 1)
 	text.BackgroundTransparency = 1
 	text.Font = Enum.Font.FredokaOne
 	text.TextSize = 20
-	text.Text = "Sand"
+	text.Text = "Fire switch"
 	text.TextColor3 = Color3.fromRGB(255, 248, 232)
 	text.TextStrokeTransparency = 0.3
 	text.Parent = tag
 
-	pile.Parent = equipment
-	return marker
+	switch.Parent = equipment
+	return plate, lever
 end
 
 -- The steeping jar for infusing: a glass jar on a small stool. Its "Liquid"
@@ -399,6 +404,24 @@ local function buildInfuser(model: Model, offset: Vector3, scale: number): BaseP
 	return marker
 end
 
+-- Tilt the fire switch lever to show whether the fire is on.
+function CampService.setFireSwitch(camp: Camp, on: boolean)
+	local lever = camp.markers.lever
+	if lever:GetAttribute("On") == on then
+		return
+	end
+	lever:SetAttribute("On", on)
+	local plate = camp.markers.fire
+	local hinge = plate.CFrame
+		* CFrame.new(0, 0.25, 0)
+		* CFrame.Angles(math.rad(if on then 35 else -35), 0, 0)
+	lever.CFrame = hinge * CFrame.new(0, 1, 0)
+	local knob = lever.Parent and lever.Parent:FindFirstChild("Knob")
+	if knob and knob:IsA("BasePart") then
+		knob.CFrame = lever.CFrame * CFrame.new(0, 1, 0)
+	end
+end
+
 function CampService.onClaimed(listener: (Camp) -> ())
 	table.insert(claimedListeners, listener)
 	for _, camp in campsBySlot do
@@ -464,9 +487,13 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 	local equipment = model:FindFirstChild("Equipment")
 	if equipment then
 		ArenaStationAppearance.fitPreparation(equipment)
+		-- No woodpile any more: the fire is a switch at the cauldron.
+		local woodRack = equipment:FindFirstChild("WoodRack")
+		if woodRack then
+			woodRack:Destroy()
+		end
 	end
 	local binMarker = buildBin(model, Config.Camps.BinOffset, Config.Camps.ArenaScale)
-	local sandMarker = buildSandPile(model, Config.Camps.SandOffset, Config.Camps.ArenaScale)
 	local exitMarker = buildExit(model, Config.Camps.ArenaScale)
 	local infuseMarker = buildInfuser(model, Config.Camps.InfuserOffset, Config.Camps.ArenaScale)
 	local stationScale = Config.Camps.StationScale
@@ -477,6 +504,8 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 			end
 		end
 	end
+	local fireMarker, leverPart =
+		buildFireSwitch(model, Config.Camps.FireSwitchGap * Config.Camps.ArenaScale)
 	local profile = if owner then DataService.get(owner) else nil
 	CampDressing.apply(
 		model,
@@ -499,13 +528,13 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 		cframe = cframe,
 		markers = {
 			cauldron = findPart(model, { "Equipment", "Cauldron", "Interact" }),
-			wood = findPart(model, { "Equipment", "WoodRack", "Interact" }),
+			fire = fireMarker,
+			lever = leverPart,
 			cupboard = findPart(model, { "Equipment", "HerbCupboard", "Interact" }),
 			chop = findPart(model, { "Equipment", "ChoppingStation", "Interact" }),
 			grind = findPart(model, { "Equipment", "GrindingStation", "Interact" }),
 			infuse = infuseMarker,
 			bin = binMarker,
-			sand = sandMarker,
 			exit = exitMarker,
 		},
 	}

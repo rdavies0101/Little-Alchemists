@@ -59,11 +59,30 @@ return table.freeze({
 			HalfWidthFar = 21,
 			Margin = 1.5,
 		}),
+		-- The cauldron stands in the middle of the camp and the other stations
+		-- ring it, each turned to face it. Positions are unscaled camp-local
+		-- (x across, z from the hub end to the back); YawDegrees turns a station
+		-- about its mount (0 faces the hub end, +/-90 face across the camp).
+		-- Stations not listed keep the template's mount point.
+		StationMounts = table.freeze({
+			Cauldron = table.freeze({ Mount = Vector3.new(0, 0, 17), YawDegrees = 0 }),
+			ChoppingStation = table.freeze({
+				Mount = Vector3.new(-10, 0, 23),
+				YawDegrees = -63,
+			}),
+			GrindingStation = table.freeze({
+				Mount = Vector3.new(10, 0, 23),
+				YawDegrees = 63,
+			}),
+		}),
+		-- The fire switch sits at the foot of the cauldron, on the hub side, this
+		-- many studs (unscaled) beyond the cauldron's hearth mouth.
+		FireSwitchGap = 0.8,
 		-- The herb cupboard stands at the back of the camp between the two stairs,
 		-- facing the cauldron. Mount is in unscaled template space (x, z);
 		-- Scale is relative to the template's cupboard.
 		Cupboard = table.freeze({
-			Mount = Vector3.new(0, 0, 26),
+			Mount = Vector3.new(0, 0, 28),
 			Scale = 2,
 			-- Template cupboard faces -x; this turns it to face the cauldron (-z).
 			RotationDegrees = -90,
@@ -74,11 +93,9 @@ return table.freeze({
 		LeaveGraceSeconds = 20,
 		-- The camp's bin (drop a wrongly held item), unscaled camp-local studs.
 		-- Walking to it is the cost of a mistake.
-		BinOffset = Vector3.new(8, 0, 9),
-		-- The sand pile for cooling the fire (see Config.Brewing Sand*).
-		SandOffset = Vector3.new(-6, 0, 6),
-		-- The steeping jar for infusing (in the old cupboard spot, right side).
-		InfuserOffset = Vector3.new(13, 0, 15),
+		BinOffset = Vector3.new(10, 0, 9),
+		-- The steeping jar for infusing, front left of the cauldron.
+		InfuserOffset = Vector3.new(-9, 0, 11),
 		-- Where an owner's character appears, in unscaled camp-local space.
 		SpawnOffset = Vector3.new(0, 3, 12),
 		-- Which way the owner faces on spawn: true = into the camp (away from the
@@ -170,7 +187,6 @@ return table.freeze({
 		PauseSeconds = { 0.5, 1.2 }, -- think time at each station (random)
 		ChopSeconds = 7, -- time spent at the board (≈ 6 good chops)
 		GrindSeconds = 5,
-		ScoopSeconds = 1.5,
 		-- Where in the stir band the bot aims (0 = slow edge, 1 = fast edge).
 		StirBandPosition = 0.5,
 		RestSeconds = 3, -- between batches
@@ -185,13 +201,22 @@ return table.freeze({
 		-- Seconds between server simulation steps, and the largest step allowed.
 		TickInterval = 0.15,
 		MaxTickDelta = 0.35,
-		-- Fire and heat. The pot starts cold and the fire must be lit with a log
-		-- first. Burning logs add heat power (see Brewing/Fuels.luau); heat cools
-		-- towards AmbientHeat in proportion to how far above it the pot is, so a
-		-- steady fire settles at AmbientHeat + totalPower / HeatCoolPerSecond.
+		-- Fire and heat. The pot starts cold. The fire switch at the cauldron base
+		-- turns the fire on or off; while it is on, the heat dial on the cauldron
+		-- screen sets where the pot warms to. The pot follows the dial (and cools
+		-- towards AmbientHeat when the fire is off) with a time constant of about
+		-- 1 / HeatFollowPerSecond seconds.
 		AmbientHeat = 15,
-		HeatCoolPerSecond = 0.05,
-		MaxBurningLogs = 4, -- logs the hearth holds at once
+		HeatFollowPerSecond = 0.4,
+		-- Where the dial rests when a brew starts.
+		DialStart = 30,
+		-- The heat band a step asks for slides by up to this much (heat points)
+		-- over the step as the brew progresses. Which way it slides is fixed per
+		-- recipe step, so an experienced player knows where to turn the dial.
+		HeatDriftSpan = 14,
+		-- After the last stir the potion brews by itself for this long (seconds)
+		-- before it can be collected.
+		BrewStageSeconds = 8,
 		-- Stirring is about keeping the right SPEED. The brew only progresses while
 		-- you stir; each recipe step sets its target band in turns per second
 		-- (Recipes.luau). Speed is measured from strokes over a short window.
@@ -214,17 +239,6 @@ return table.freeze({
 		ParOverheadSeconds = 20, -- fire, fetching and adding the first ingredient
 		ParSlack = 1.3, -- allowance for speed/heat mistakes on top of brew time
 		ParPerPrepSeconds = 8, -- per chop/grind/infuse step
-		-- Sand cools the fire slowly (the opposite of a bellows). Hold at the pile
-		-- to scoop, carry it to the cauldron, hold to pour. One shovel takes
-		-- SandCoolTotal heat off, spread over SandCoolTotal / SandCoolPerSecond
-		-- seconds; a log adds heat at once, so sand is a recovery move.
-		SandScoopSeconds = 1.5,
-		SandPourSeconds = 1.5,
-		SandCoolTotal = 14,
-		SandCoolPerSecond = 3.5,
-		MaxSandCharge = 28, -- pending cooling that can be queued up
-		-- Look-ahead for the "this will overheat" warning, in seconds.
-		OverheatLookahead = 25,
 		-- Dropping an ingredient in the bin returns it to stock (practice stock is
 		-- unlimited anyway). Set false once ingredients become a real cost.
 		BinRefundsIngredient = true,

@@ -41,8 +41,7 @@ local SETTLE = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.O
 -- Icon per prompt (prompt name, or Brew_<station>).
 local ICONS: { [string]: string } = {
 	Brew_cauldron = "🧪",
-	Brew_wood = "🪵",
-	Brew_sand = "⛏️",
+	Brew_fire = "🔥",
 	Brew_cupboard = "🌿",
 	Brew_chop = "🔪",
 	Brew_grind = "🥣",
@@ -491,11 +490,15 @@ function ActionButtonsController.start()
 		local compact = math.min(w, h) < 500
 		local unit = math.clamp(math.min(w, h) / 535, 0.8, 1.05)
 		scale.Scale = unit
-		local pad = if UserInputService.TouchEnabled and not portrait
-			then math.clamp(w * 0.135, 68, 115)
-			else 8
-		cluster.Position =
-			UDim2.new(0, pad, 1, if portrait and UserInputService.TouchEnabled then -126 else -8)
+		-- Action buttons live bottom-right (brew / interact is the big one under
+		-- the thumb); the XP / skills badge sits bottom-left beside the stick.
+		local rightPad = if UserInputService.TouchEnabled then 12 else 8
+		cluster.Position = UDim2.new(
+			1,
+			-(216 * unit + rightPad),
+			1,
+			if portrait and UserInputService.TouchEnabled then -126 else -8
+		)
 		broomButton.button.Position = UDim2.new(0, 31, 1, -33)
 		sprintButton.button.Position = UDim2.new(0, 96, 1, -33)
 		main.button.Position = UDim2.new(0, 176, 1, -46)

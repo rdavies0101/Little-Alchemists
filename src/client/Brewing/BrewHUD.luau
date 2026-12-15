@@ -7,7 +7,6 @@ local TweenService = game:GetService("TweenService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
-local Fuels = require(ReplicatedStorage.Shared.Brewing.Fuels)
 local Types = require(ReplicatedStorage.Shared.Types)
 local _PrepRules = require(ReplicatedStorage.Shared.Brewing.PrepRules)
 local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
@@ -29,6 +28,7 @@ local Skin = require(script.Parent.Parent.Ui.Skin)
 
 local PluckPanel = require(ReplicatedStorage.Shared.Brewing.SprigPanel)
 local ChopLane = require(script.Parent.ChopLane)
+local HeatDial = require(script.Parent.HeatDial)
 local InfuseGauge = require(script.Parent.InfuseGauge)
 local RecipePicker = require(script.Parent.RecipePicker)
 
@@ -37,8 +37,8 @@ export type Callbacks = {
 	onCloseRecipeMenu: () -> (),
 	onPick: (ingredientId: string) -> (),
 	onCloseCupboard: () -> (),
-	onPickLog: (fuelId: string) -> (),
-	onCloseWood: () -> (),
+	onDial: (value: number) -> (),
+	onFire: () -> (),
 	onBack: () -> (),
 	onChop: () -> (),
 	onTrace: (any, any) -> (),
@@ -274,7 +274,7 @@ local function meter(
 end
 
 type MeterLabels = { low: string, good: string, high: string, idle: string? }
-local HEAT_LABELS: MeterLabels = { low = "LOW", good = "GOOD", high = "TOO HOT", idle = "UNLIT" }
+local HEAT_LABELS: MeterLabels = { low = "LOW", good = "GOOD", high = "TOO HOT", idle = "FIRE OFF" }
 local STIR_LABELS: MeterLabels =
 	{ low = "TOO SLOW", good = "GOOD", high = "TOO FAST", idle = "STIR!" }
 
@@ -349,7 +349,7 @@ local function card(parent: Instance, order: number): Card
 	}
 end
 
--- Bottom-centre tray of big tiles (cupboard, woodpile).
+-- Bottom-centre tray of big tiles (cupboard).
 local function tray(
 	parent: Instance,
 	name: string,
@@ -432,7 +432,7 @@ type HudFields = {
 	carryGroup: Frame,
 	cupboard: Frame,
 	cupboardTiles: ScrollingFrame,
-	wood: Frame,
+	heatDial: HeatDial.HeatDial,
 	recipePicker: any,
 	resultLabel: TextLabel,
 	resultArtwork: any,
@@ -656,40 +656,11 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 		label(carryGroup, "Label", "", UDim2.fromOffset(420, 36), 20, COLORS.white, true)
 	carryLabel.TextStrokeTransparency = 0.25
 
-	-- Cupboard and woodpile trays.
+	-- Cupboard tray.
 	local cupboard, cupboardTiles =
 		tray(gui, "Cupboard", "Cupboard", callbacks.onCloseCupboard, scales)
-	local wood, woodTiles = tray(gui, "Woodpile", "Woodpile", callbacks.onCloseWood, scales)
-	for i, fuel in Fuels.list do
-		local tile = button(woodTiles, fuel.id, "", UDim2.fromOffset(112, 112), function()
-			callbacks.onPickLog(fuel.id)
-		end)
-		tile.LayoutOrder = i
-		local logIcon = Skin.icon(tile, UiArt.fuel(fuel.id) or "", UDim2.fromOffset(56, 56))
-		if logIcon then
-			logIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-			logIcon.Position = UDim2.new(0.5, 0, 0, 32)
-		else
-			-- A log shape sized by the log (kindling small, big log large).
-			local art = frame(
-				tile,
-				"Art",
-				UDim2.fromOffset(34 + 26 * fuel.scale, 14 + 12 * fuel.scale),
-				fuel.color,
-				0
-			)
-			art.AnchorPoint = Vector2.new(0.5, 0.5)
-			art.Position = UDim2.new(0.5, 0, 0, 30)
-			corner(art, 7)
-			stroke(art, COLORS.ink, 1.5)
-		end
-		local nameLabel =
-			label(tile, "Name", fuel.name, UDim2.fromOffset(104, 22), 16, COLORS.ink, true)
-		nameLabel.Position = UDim2.fromOffset(4, 62)
-		local blurb =
-			label(tile, "Blurb", fuel.blurb, UDim2.fromOffset(104, 20), 13, COLORS.ink, false)
-		blurb.Position = UDim2.fromOffset(4, 86)
-	end
+	-- Heat dial (left side of the cauldron screen).
+	local heatDial = HeatDial.new(gui, scales, callbacks.onDial, callbacks.onFire)
 
 	local recipePicker =
 		RecipePicker.new(playerGui, callbacks.onSelectRecipe, callbacks.onCloseRecipeMenu)
@@ -772,7 +743,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 		carryGroup = carryGroup,
 		cupboard = cupboard,
 		cupboardTiles = cupboardTiles,
-		wood = wood,
+		heatDial = heatDial,
 		recipePicker = recipePicker,
 		resultLabel = resultLabel,
 		resultArtwork = resultArtwork,
@@ -1046,7 +1017,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	-- Recipe bar + meters. The bar stays up (showing the hint) while a finished
 	-- potion waits to be collected.
 	local brewing = recipe ~= nil and not recipe.complete
-	local trayOpen = cupboardOpen or (snap.woodOpen and not choosing)
+	local trayOpen = cupboardOpen
 	if self.gui.Parent then
 		self.gui.Parent:SetAttribute(
 			"ActiveBrew",
@@ -1054,10 +1025,13 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 		)
 	end
 	self.top.Visible = brewing or snap.potionReady
-	self.meters.Visible = brewing and not trayOpen
+	self.meters.Visible = brewing and not trayOpen and not (recipe ~= nil and recipe.brewing)
 	self.hint.Text = if snap.guide == "chopping"
 		then "Swipe along the gold line to cut."
 		elseif snap.guide == "stirring" then "Trace the pattern. Keep your speed in the gold."
+		elseif recipe and recipe.brewing then `Your potion is brewing... {math.ceil(
+			recipe.brewLeft
+		)}s`
 		else snap.hint
 	if recipe and (brewing or snap.potionReady) then
 		self:_renderCards(recipe)
@@ -1069,15 +1043,6 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	end
 	if recipe and brewing then
 		updateMeter(self.heat, recipe.heat, recipe.heatRange, 100, HEAT_LABELS, not recipe.lit)
-		-- Early warning: a log burning now will carry the heat past the band.
-		if
-			recipe.lit
-			and recipe.heat <= recipe.heatRange[2]
-			and recipe.heatForecast > recipe.heatRange[2]
-		then
-			self.heat.status.Text = "HEATING UP"
-			self.heat.status.TextColor3 = COLORS.warn
-		end
 		self.stirRange = recipe.stirRange
 		self:showStir(recipe.stirSpeed)
 		local p = math.clamp(recipe.progress, 0, 1)
@@ -1106,7 +1071,8 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	if cupboardOpen then
 		self:_renderStock(snap.stock, recipe, snap.jarId)
 	end
-	self.wood.Visible = snap.woodOpen and not choosing
+	-- Heat dial: only on the cauldron (stir) screen, while there are steps to stir.
+	self.heatDial:render(recipe, snap.mode == "stir" and recipe ~= nil and not recipe.brewing)
 
 	-- Actions.
 	local inPrep = snap.mode == "prep" and workspace:GetServerTimeNow() >= (snap.prepGo or 0)

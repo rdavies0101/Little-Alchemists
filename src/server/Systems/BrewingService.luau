@@ -11,7 +11,6 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local BrewRules = require(ReplicatedStorage.Shared.Brewing.BrewRules)
 local Config = require(ReplicatedStorage.Shared.Config)
-local Fuels = require(ReplicatedStorage.Shared.Brewing.Fuels)
 local Ingredients = require(ReplicatedStorage.Shared.Brewing.Ingredients)
 local ArenaStationAppearance = require(script.Parent.ArenaStationAppearance)
 local PluckRules = require(ReplicatedStorage.Shared.Brewing.PluckRules)
@@ -31,21 +30,11 @@ local SkillRules = require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
 local skillRandom = Random.new()
 
 type Camp = CampService.Camp
-type StationKey =
-	"cauldron"
-	| "wood"
-	| "sand"
-	| "exit"
-	| "cupboard"
-	| "chop"
-	| "grind"
-	| "infuse"
-	| "bin"
+type StationKey = "cauldron" | "fire" | "exit" | "cupboard" | "chop" | "grind" | "infuse" | "bin"
 
 type Carry = {
-	kind: "wood" | "sand" | "ingredient",
+	kind: "ingredient",
 	ingredientId: string?,
-	fuelId: string?,
 	prepared: boolean,
 	prepScore: number?, -- 0-1 grade of the preparation, once prepared
 	prepGrade: Types.PrepGrade?,
@@ -72,7 +61,6 @@ type Session = {
 	pluckRound: PluckRules.Round?,
 	lastMasks: { [string]: string },
 	cupboardOpen: boolean,
-	woodOpen: boolean,
 	potionReady: boolean, -- brew finished; potion waits at the cauldron
 	finished: Types.BrewResult?,
 	prompts: { [string]: ProximityPrompt },
@@ -113,7 +101,6 @@ type Session = {
 local BrewingService = {}
 
 local TUNING: Types.BrewTuning = Config.Brewing
-local SAND_COLOR = Color3.fromRGB(222, 196, 140)
 local MAX_VERTICAL_REACH = 6
 local PROMPT_DEBOUNCE = 0.15
 
@@ -124,8 +111,8 @@ local VERB_LIMITS: { [string]: { rate: number, burst: number } } = {
 	selectRecipe = { rate = 2, burst = 3 },
 	pick = { rate = 4, burst = 4 },
 	closeCupboard = { rate = 4, burst = 4 },
-	pickLog = { rate = 4, burst = 4 },
-	closeWood = { rate = 4, burst = 4 },
+	fire = { rate = 3, burst = 3 },
+	dial = { rate = 12, burst = 12 },
 	back = { rate = 4, burst = 4 },
 	chop = { rate = 8, burst = 8 },
 	pluck = { rate = 7, burst = 7 },
@@ -230,26 +217,13 @@ local function refreshCarryVisual(session: Session)
 		return
 	end
 
-	local templateName = if carry.kind == "wood"
-		then "FirewoodLog"
-		elseif carry.kind == "sand" or carry.prepared then "IngredientBowl"
-		else "HerbBundle"
+	local templateName = if carry.prepared then "IngredientBowl" else "HerbBundle"
 	local source = carryTemplate(templateName)
 	if not source then
 		return
 	end
 	local model = source:Clone()
 	model.Name = "CarriedItem"
-	local fuel = carry.fuelId and Fuels.byId[carry.fuelId]
-	if fuel then
-		model:ScaleTo(fuel.scale)
-		for _, part in model:GetDescendants() do
-			if part:IsA("BasePart") and string.sub(part.Name, 1, 3) == "Log" then
-				part.Color = fuel.color
-			end
-		end
-	end
-
 	local ingredient = carry.ingredientId and Ingredients.byId[carry.ingredientId]
 	local hand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
 	local anchor: BasePart = if hand and hand:IsA("BasePart") then hand else root
@@ -267,8 +241,6 @@ local function refreshCarryVisual(session: Session)
 		if part:IsA("BasePart") then
 			if ingredient and (part.Name == "Leaf" or part.Name == "Contents") then
 				part.Color = ingredient.color
-			elseif carry.kind == "sand" and (part.Name == "Leaf" or part.Name == "Contents") then
-				part.Color = SAND_COLOR
 			end
 			part.Anchored = false
 			local weld = Instance.new("WeldConstraint")
@@ -516,11 +488,10 @@ local function toArena(session: Session)
 	session.pluckRound = nil
 	session.prepProgress = 0
 	session.cupboardOpen = false
-	session.woodOpen = false
 	session.dirty = true
 end
 
--- Put the held item back. Ingredients return to stock; wood goes back on the rack.
+-- Put the held item back. Ingredients return to stock.
 local function returnCarry(session: Session)
 	local carry = session.carry
 	if carry and carry.kind == "ingredient" and carry.ingredientId then
@@ -545,13 +516,6 @@ local function deactivate(session: Session)
 end
 
 -- Snapshot ------------------------------------------------------------------------
-
--- Will heat climb past this step's band soon, from where it is now?
-local function willOverheat(brew: Types.BrewState, step: Types.RecipeStep): boolean
-	return brew.heat <= step.heat[2]
-		and BrewRules.forecastHeat(brew, TUNING, Config.Brewing.OverheatLookahead)
-			> step.heat[2]
-end
 
 local function stationLabel(kind: Types.PrepKind): string
 	return if kind == "chop" or kind == "pluck"
@@ -587,6 +551,9 @@ local function hint(session: Session): string
 	if session.potionReady then
 		return "Your potion is ready: collect it at the cauldron"
 	end
+	if session.brew and session.brew.brewing then
+		return "Your potion is brewing..."
+	end
 	if not brew or brew.complete then
 		return "Interact with the cauldron to choose a potion"
 	end
@@ -604,11 +571,6 @@ local function hint(session: Session): string
 			else "Tap as each note crosses the mortar marker"
 	end
 	local carry = session.carry
-	if carry and carry.kind == "sand" then
-		return if brew.lit
-			then "Pour the sand on the fire at the cauldron"
-			else "Light the fire first"
-	end
 	if carry and carry.kind == "ingredient" and not carry.prepared then
 		local plannedSteep = pendingInfuseStep(brew)
 		if plannedSteep and carry.ingredientId == plannedSteep.ingredientId then
@@ -628,15 +590,9 @@ local function hint(session: Session): string
 		end
 	end
 	if not brew.lit then
-		if carry and carry.kind == "wood" then
-			return "Take the log to the cauldron to light the fire"
-		end
-		return "Light the fire: fetch a log from the woodpile"
+		return "Flip the fire switch at the base of the cauldron"
 	end
 	if carry then
-		if carry.kind == "wood" then
-			return "Take the log to the cauldron"
-		end
 		local held = ingredientName(carry.ingredientId)
 		if carry.ingredientId ~= step.ingredientId then
 			-- Steeped early for the next card: hold it until this one is done.
@@ -671,11 +627,9 @@ local function hint(session: Session): string
 	elseif warning == "fast" then
 		return "Too fast: slow down"
 	elseif warning == "cold" then
-		return "Heat is low: add a log"
+		return "Too cold: turn the heat dial up"
 	elseif warning == "hot" then
-		return "Too hot: shovel sand to cool it, or let it burn down"
-	elseif brew.lit and willOverheat(brew, step) then
-		return "Fire is heading too hot: fetch sand from the sand pile"
+		return "Too hot: turn the heat dial down"
 	end
 	return "Perfect! Keep that pace"
 end
@@ -708,14 +662,15 @@ local function recipeView(brew: Types.BrewState): Types.RecipeView
 		progress = BrewRules.progress(brew),
 		heat = brew.heat,
 		lit = brew.lit,
-		logsBurning = #brew.logs,
+		dial = brew.dial,
 		stirSpeed = brew.stirSpeed,
-		heatRange = current.heat,
-		heatForecast = BrewRules.forecastHeat(brew, TUNING, Config.Brewing.OverheatLookahead),
-		sand = brew.sand,
+		heatRange = BrewRules.heatBand(brew, current, TUNING),
 		stirRange = BrewRules.stirRange(brew, current),
 		stirPattern = BrewRules.stirPattern(brew),
 		warning = BrewRules.warning(brew, TUNING),
+		brewing = brew.brewing,
+		brewLeft = brew.brewLeft,
+		brewTotal = TUNING.BrewStageSeconds,
 		complete = brew.complete,
 		elapsed = brew.totalTime,
 		par = brew.recipe.parSeconds,
@@ -728,7 +683,7 @@ local function nextStation(session: Session): string?
 	if session.potionReady then
 		return "cauldron"
 	end
-	if not brew or brew.complete or session.mode ~= "arena" then
+	if not brew or brew.complete or brew.brewing or session.mode ~= "arena" then
 		return nil
 	end
 	local step = BrewRules.current(brew)
@@ -761,16 +716,10 @@ local function nextStation(session: Session): string?
 		return "cupboard"
 	end
 	if not brew.lit then
-		return "wood"
+		return "fire"
 	end
 	if not brew.added then
 		return "cupboard"
-	end
-	local warning = BrewRules.warning(brew, TUNING)
-	if warning == "cold" then
-		return "wood"
-	elseif warning == "hot" then
-		return "sand"
 	end
 	return "cauldron"
 end
@@ -938,13 +887,10 @@ local function send(session: Session)
 	local carry = session.carry
 	local carrying: string? = nil
 	if carry then
-		local fuel = carry.fuelId and Fuels.byId[carry.fuelId]
-		carrying = if carry.kind == "wood"
-			then (if fuel then fuel.name else "Log")
-			elseif carry.kind == "sand" then "Sand"
-			else `{if carry.prepared then "Prepared " else ""}{ingredientName(
-				carry.ingredientId
-			)}{if carry.prepGrade then ` ({PrepRules.GRADE_LABEL[carry.prepGrade]})` else ""}`
+		carrying =
+			`{if carry.prepared then "Prepared " else ""}{ingredientName(carry.ingredientId)}{if carry.prepGrade
+				then ` ({PrepRules.GRADE_LABEL[carry.prepGrade]})`
+				else ""}`
 	end
 	local infusion = session.infusion
 	local infusing = infusion and Ingredients.byId[infusion.ingredientId]
@@ -970,7 +916,6 @@ local function send(session: Session)
 			else nil,
 		pluckRound = session.pluckRound,
 		cupboardOpen = session.cupboardOpen,
-		woodOpen = session.woodOpen,
 		potionReady = session.potionReady,
 		carrying = carrying,
 		hint = hint(session),
@@ -1005,7 +950,10 @@ end
 local function publishEffects(session: Session)
 	local model = session.camp.model
 	local brew = session.brew
-	model:SetAttribute("Brewing", brew ~= nil and not brew.complete and brew.added)
+	model:SetAttribute(
+		"Brewing",
+		brew ~= nil and not brew.complete and (brew.added or brew.brewing)
+	)
 	model:SetAttribute("Heat", if brew then math.floor(brew.heat + 0.5) else 0)
 	model:SetAttribute(
 		"Flame",
@@ -1043,23 +991,23 @@ local function publishEffects(session: Session)
 		local text = if session.potionReady
 			then "Collect potion"
 			elseif not brewLocked(session) then "Start brewing"
-			elseif carry and carry.kind == "wood" then "Add log"
-			elseif carry and carry.kind == "sand" then "Shovel sand"
+			elseif brew and brew.brewing then "Brewing..."
 			elseif carry then "Add"
 			else "Stir"
 		if prompt.ActionText ~= text then
 			prompt.ActionText = text
 		end
-		-- Pouring sand is a slow action: hold the prompt.
-		local hold = if carry
-				and carry.kind == "sand"
-				and not session.potionReady
-			then Config.Brewing.SandPourSeconds
-			else 0
-		if prompt.HoldDuration ~= hold then
-			prompt.HoldDuration = hold
+	end
+
+	-- The fire switch prompt says which way it will flip.
+	local firePrompt = session.prompts.fire
+	if firePrompt then
+		local text = if brew and brew.lit then "Fire off" else "Fire on"
+		if firePrompt.ActionText ~= text then
+			firePrompt.ActionText = text
 		end
 	end
+	CampService.setFireSwitch(session.camp, brew ~= nil and brew.lit)
 end
 
 -- Station interactions (from ProximityPrompts; owner + proximity checked first) --
@@ -1073,39 +1021,21 @@ local function interactCupboard(session: Session)
 		return
 	end
 	session.cupboardOpen = true
-	session.woodOpen = false
 	session.dirty = true
 end
 
-local function interactWood(session: Session)
-	if session.mode ~= "arena" or not BrewRules.current(session.brew) then
+-- The fire switch at the base of the cauldron: on or off. The heat dial on the
+-- cauldron screen then sets the temperature while the fire is on.
+local function interactFire(session: Session)
+	local brew = session.brew
+	if session.mode ~= "arena" or not brew or not BrewRules.current(brew) then
 		return
 	end
-	if session.carry then
-		say(session, "Hands full")
-		return
+	if BrewRules.setFire(brew, not brew.lit) then
+		cue(session, if brew.lit then "Ignite" else "Drop")
+		say(session, if brew.lit then "The fire is on: set the heat dial" else "The fire is off")
+		session.dirty = true
 	end
-	session.cupboardOpen = false
-	session.woodOpen = true
-	session.dirty = true
-end
-
--- Scoop a shovel of sand (the prompt is a hold, so this is a slow action).
-local function interactSand(session: Session)
-	if session.mode ~= "arena" or not BrewRules.current(session.brew) then
-		return
-	end
-	if session.carry then
-		say(session, "Hands full")
-		return
-	end
-	session.cupboardOpen = false
-	session.woodOpen = false
-	session.carry = { kind = "sand", ingredientId = nil, fuelId = nil, prepared = false }
-	refreshCarryVisual(session)
-	cue(session, "Pickup")
-	say(session, "Sand scooped: pour it on the fire at the cauldron")
-	session.dirty = true
 end
 
 -- Hand over a finished potion. Only now does it enter the player's inventory,
@@ -1195,7 +1125,6 @@ local function interactCauldron(session: Session)
 		end
 		session.recipeMenuOpen = true
 		session.cupboardOpen = false
-		session.woodOpen = false
 		session.dirty = true
 		return
 	end
@@ -1203,46 +1132,10 @@ local function interactCauldron(session: Session)
 		return
 	end
 	session.cupboardOpen = false
-	session.woodOpen = false
 	local carry = session.carry
 	if not carry then
 		session.mode = "stir"
 		session.dirty = true
-		return
-	end
-	if carry.kind == "sand" then
-		if BrewRules.addSand(brew, TUNING) then
-			session.carry = nil
-			clearCarryVisual(session)
-			cue(session, "Sand")
-			say(session, "Sand on the fire: it will cool slowly")
-		elseif not brew.lit then
-			say(session, "The fire isn't lit")
-		else
-			say(session, "Plenty of sand on already: let it work")
-		end
-		return
-	end
-	if carry.kind == "wood" then
-		local fuelId = carry.fuelId
-		local fuel = fuelId and Fuels.byId[fuelId]
-		if not fuelId or not fuel then
-			return
-		end
-		local wasLit = brew.lit
-		if BrewRules.addLog(brew, fuelId, TUNING) then
-			session.carry = nil
-			clearCarryVisual(session)
-			cue(session, if wasLit then "Fuel" else "Ignite")
-			local step = BrewRules.current(brew)
-			if wasLit and step and willOverheat(brew, step) then
-				say(session, `{fuel.name} will push the fire too hot: sand cools it`)
-			else
-				say(session, if wasLit then `{fuel.name} on the fire` else "The fire is lit!")
-			end
-		else
-			say(session, "The hearth is full: let it burn down")
-		end
 		return
 	end
 	local id = carry.ingredientId
@@ -1252,7 +1145,7 @@ local function interactCauldron(session: Session)
 		cue(session, "Add")
 		say(session, "Added! Stir at the right pace to brew")
 	elseif not brew.lit then
-		say(session, "Light the fire first: fetch a log from the woodpile")
+		say(session, "Switch the fire on first: the switch is at the base of the cauldron")
 	elseif id and id ~= (BrewRules.current(brew) :: Types.RecipeStep).ingredientId then
 		say(session, "Finish this recipe card first")
 	else
@@ -1332,7 +1225,6 @@ local function interactPrep(session: Session, kind: Types.PrepKind)
 		session.pluckRound = round
 	end
 	session.cupboardOpen = false
-	session.woodOpen = false
 	clearCarryVisual(session)
 	showPrepVisual(session, kind, step.ingredientId)
 	session.dirty = true
@@ -1621,8 +1513,7 @@ end
 
 local STATION_PROMPTS: { { key: StationKey, object: string, action: string } } = {
 	{ key = "cauldron", object = "Cauldron", action = "Start brewing" },
-	{ key = "wood", object = "Woodpile", action = "Choose logs" },
-	{ key = "sand", object = "Sand pile", action = "Scoop sand" },
+	{ key = "fire", object = "Fire switch", action = "Fire on" },
 	{ key = "cupboard", object = "Cupboard", action = "Open" },
 	{ key = "chop", object = "Chopping board", action = "Prepare" },
 	{ key = "grind", object = "Mortar", action = "Crush" },
@@ -1644,10 +1535,8 @@ local function onStation(session: Session, key: StationKey)
 	end
 	if key == "cauldron" then
 		interactCauldron(session)
-	elseif key == "wood" then
-		interactWood(session)
-	elseif key == "sand" then
-		interactSand(session)
+	elseif key == "fire" then
+		interactFire(session)
 	elseif key == "cupboard" then
 		interactCupboard(session)
 	elseif key == "chop" then
@@ -1719,27 +1608,24 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 	elseif verb == "closeCupboard" then
 		session.cupboardOpen = false
 		session.dirty = true
-	elseif verb == "closeWood" then
-		session.woodOpen = false
-		session.dirty = true
-	elseif verb == "pickLog" then
-		if typeof(arg) ~= "string" or not Fuels.byId[arg] then
-			return
+	elseif verb == "fire" then
+		-- Flip the fire switch from the cauldron screen (same as the base switch).
+		if session.mode == "stir" and near(session, "cauldron") then
+			interactFire(session)
 		end
+	elseif verb == "dial" then
+		local brew = session.brew
 		if
-			not BrewRules.current(session.brew)
-			or session.mode ~= "arena"
-			or not session.woodOpen
-			or session.carry
-			or not near(session, "wood")
+			typeof(arg) == "number"
+			and arg == arg
+			and brew
+			and BrewRules.current(brew)
+			and session.mode == "stir"
+			and near(session, "cauldron")
 		then
-			return
+			BrewRules.setDial(brew, arg)
+			session.dirty = true
 		end
-		session.carry = { kind = "wood", ingredientId = nil, fuelId = arg, prepared = false }
-		session.woodOpen = false
-		refreshCarryVisual(session)
-		cue(session, "Pickup")
-		session.dirty = true
 	elseif verb == "selectRecipe" then
 		if
 			typeof(arg) ~= "string"
@@ -1820,6 +1706,7 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 			newBrew.lit = true
 			local band = tuned.steps[1].heat
 			newBrew.heat = (band[1] + band[2]) / 2
+			newBrew.dial = newBrew.heat
 			cue(session, "Ignite")
 		end
 		session.recipeMenuOpen = false
@@ -1942,7 +1829,7 @@ local function createPrompts(session: Session)
 		prompt.ActionText = def.action
 		prompt.MaxActivationDistance = Config.Brewing.InteractRange
 		prompt.RequiresLineOfSight = false
-		prompt.HoldDuration = if def.key == "sand" then Config.Brewing.SandScoopSeconds else 0
+		prompt.HoldDuration = 0
 		prompt:SetAttribute("OwnerUserId", session.player.UserId)
 		prompt.Parent = session.camp.markers[def.key]
 		session.prompts[def.key] = prompt
@@ -1976,7 +1863,6 @@ local function onCampClaimed(camp: Camp)
 		prepProgress = 0,
 		prepGo = 0,
 		cupboardOpen = false,
-		woodOpen = false,
 		potionReady = false,
 		finished = nil,
 		prompts = {},
@@ -2088,10 +1974,6 @@ local function step(session: Session, dt: number)
 			session.cupboardOpen = false
 			session.dirty = true
 		end
-		if session.woodOpen and not near(session, "wood") then
-			session.woodOpen = false
-			session.dirty = true
-		end
 	end
 
 	local brew = session.brew
@@ -2102,8 +1984,12 @@ local function step(session: Session, dt: number)
 		end
 		BrewRules.setStirSpeed(brew, session.stirSpeed:measure(os.clock()))
 		if order(session.player) == 0 then
-			local band = brew.recipe.steps[1].heat
-			brew.heat = (band[1] + band[2]) / 2
+			-- The guided first brew keeps the heat in the band for you.
+			local current = BrewRules.current(brew)
+			if current then
+				local band = BrewRules.heatBand(brew, current, TUNING)
+				brew.heat = (band[1] + band[2]) / 2
+			end
 		end
 		local result = BrewRules.tick(brew, dt, TUNING)
 		if result == "completed" then
@@ -2132,6 +2018,12 @@ local function step(session: Session, dt: number)
 			session.potionReady = true
 			toArena(session)
 			cue(session, "Complete")
+		elseif result == "brewingStarted" then
+			-- Last stir done: the potion brews by itself for a moment.
+			session.stirSpeed:clear()
+			toArena(session)
+			say(session, "Stirring done: the potion is brewing...")
+			cue(session, "Step")
 		elseif result == "stepAdvanced" then
 			toArena(session)
 			say(session, "Next recipe card unlocked!")

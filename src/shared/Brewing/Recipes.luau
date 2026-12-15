@@ -51,9 +51,9 @@ end
 
 -- Each recipe makes one effect at one tier (Brewing/Effects). Ids stay as they
 -- were so saved stock keeps working; names show the effect and tier.
--- Heat windows tighten and drop down the list: the first recipe is forgiving
--- (a big log sits comfortably inside it), later ones overshoot a big or split
--- log left burning, so you manage kindling and split logs instead.
+-- Heat windows tighten down the list: the first recipe is forgiving, later ones
+-- ask for a narrower band that also slides as the step progresses (see
+-- Config.Brewing.HeatDriftSpan), so you keep turning the heat dial to follow it.
 type RawRecipe = {
 	id: string,
 	name: string,

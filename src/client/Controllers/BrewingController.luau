@@ -205,8 +205,7 @@ end
 -- Station glow: a pulsing highlight on the station the player needs next.
 local STATION_MODELS: { [string]: string } = {
 	cauldron = "Cauldron",
-	wood = "WoodRack",
-	sand = "SandPile",
+	fire = "FireSwitch",
 	cupboard = "HerbCupboard",
 	chop = "ChoppingStation",
 	grind = "GrindingStation",
@@ -655,11 +654,11 @@ function BrewingController.start()
 		onCloseCupboard = function()
 			fire("closeCupboard")
 		end,
-		onPickLog = function(fuelId: string)
-			fire("pickLog", fuelId)
+		onDial = function(value: number)
+			fire("dial", value)
 		end,
-		onCloseWood = function()
-			fire("closeWood")
+		onFire = function()
+			fire("fire")
 		end,
 		onBack = function()
 			fire("back")
