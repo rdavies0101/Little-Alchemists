@@ -863,7 +863,7 @@ function DeliveryService.start()
 			end
 			removeVip()
 			nextVipAt = now + rng:NextNumber(VIP.SpawnEverySeconds[1], VIP.SpawnEverySeconds[2])
-		elseif not current and now >= nextVipAt then
+		elseif VIP.Enabled and not current and now >= nextVipAt then
 			spawnVip()
 		end
 		local day = today()

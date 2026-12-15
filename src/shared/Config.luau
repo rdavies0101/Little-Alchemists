@@ -862,6 +862,8 @@ return table.freeze({
 	-- one high-quality potion. Everyone hears about it; the first to serve them
 	-- wins the big reward, anyone else who makes it in time gets a thank-you.
 	Vip = table.freeze({
+		-- Off for now (the VIP stood sunk in the ground). Turn on once the model is fixed.
+		Enabled = false,
 		SpawnEverySeconds = { 150, 300 }, -- wait between VIPs (random)
 		FirstSpawnSeconds = 60,
 		LifetimeSeconds = 180,

@@ -18,13 +18,19 @@ for var in ROBLOX_API_KEY ROBLOX_PLACE_ID; do
 	fi
 done
 
+# Optional: ROBLOX_PLACE_BASE_VERSION downloads that saved version instead of the latest.
+version_path=""
+if [ -n "${ROBLOX_PLACE_BASE_VERSION:-}" ]; then
+	version_path="/version/${ROBLOX_PLACE_BASE_VERSION}"
+fi
+
 body="$(mktemp)"
 trap 'rm -f "$body"' EXIT
 
 attempt=1
 while :; do
 	status=$(curl -sS -o "$body" -w '%{http_code}' \
-		"${api_base}/asset-delivery-api/v1/assetId/${ROBLOX_PLACE_ID}" \
+		"${api_base}/asset-delivery-api/v1/assetId/${ROBLOX_PLACE_ID}${version_path}" \
 		-H "x-api-key: ${ROBLOX_API_KEY}") || status=000
 	if [ "$status" = "200" ]; then
 		break
