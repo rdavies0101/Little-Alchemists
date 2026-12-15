@@ -38,6 +38,9 @@ return table.freeze({
 		-- camps stand a hair above it so their floors don't flicker against it).
 		HubCenter = Vector3.new(0, 18.15, -20),
 		InnerRadius = 64,
+		-- Camp models are raised this much above the ring height so their floors never
+		-- share a plane with the plaza meshes (that shows as flicker / z-fighting).
+		GroundLift = 0.33,
 		-- Claim a camp automatically when a player joins (the only claim path for now).
 		AutoClaimOnJoin = true,
 		-- Uniform scale applied to the arena shell (floor, walls, deck, stairs).
@@ -649,6 +652,15 @@ return table.freeze({
 			table.freeze({ id = "honeysap", price = 10, dailyLimit = 9 }),
 			table.freeze({ id = "emberroot", price = 10, dailyLimit = 9 }),
 			table.freeze({ id = "frostmint", price = 10, dailyLimit = 9 }),
+		}),
+		-- Stand-in shop at the Grand Brew cauldron: same stock, prices and
+		-- (shared) daily limits as the wholesaler, so it only saves a walk.
+		-- Position is local to Config.Camps.HubCenter on the pit floor (3 below the
+		-- walkway), between a stair and a Grand Brew approach marker. Scaled x4/3
+		-- with the world.
+		GrandBrewShop = table.freeze({
+			Offset = Vector3.new(16.8, -3.8, 0),
+			InteractRange = 10.67,
 		}),
 	}),
 
