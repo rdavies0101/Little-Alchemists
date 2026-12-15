@@ -8,6 +8,12 @@ local shades={Ruby="CF3451",Tangerine="EF742B",Honey="F4C733",Jade="27A676",Azur
 local keys={"Ruby","Tangerine","Honey","Jade","Azure","Violet"}
 local random=Random.new()
 local choice={}
+-- Size and neck-relative offset of the imported cloth pair (used when the mesh
+-- parts carry no NeckOffset / Yaw attributes).
+local fitting={
+ ApprenticeCloth={size=Vector3.new(3.96,3.28892,2.34127),offset=Vector3.new(0,-1.35854,-.31212)},
+ ApprenticePins={size=Vector3.new(1.00714,1.44105,2.19606),offset=Vector3.new(0,-.91041,-.04084)},
+}
 local manual={}
 local function equip(player)
  local char=player.Character
@@ -36,7 +42,8 @@ local function equip(player)
  if folder and folder:FindFirstChild("ApprenticeCloth") and folder:FindFirstChild("ApprenticePins") then
   for _,src in {folder.ApprenticeCloth,folder.ApprenticePins} do
    local copy=src:Clone()
-   wear(copy,src.Size,src:GetAttribute("NeckOffset"),CFrame.Angles(0,src:GetAttribute("Yaw"),0),src.Name=="ApprenticeCloth" and color or Color3.new(1,1,1))
+   local fit=fitting[src.Name]
+   wear(copy,fit.size,src:GetAttribute("NeckOffset") or fit.offset,CFrame.Angles(0,src:GetAttribute("Yaw") or 0,0),src.Name=="ApprenticeCloth" and color or Color3.new(1,1,1))
   end
  else
   -- Lightweight tailoring for places missing the imported mesh pair.
