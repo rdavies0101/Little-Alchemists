@@ -335,6 +335,24 @@ function RequestMapController.start()
 			end
 		end
 	end)
+	-- Load every picture of the card and the map up front, so the card never
+	-- opens half drawn while its pictures are still downloading.
+	task.spawn(function()
+		local ids = {}
+		for _, id in Assets do
+			table.insert(ids, id)
+		end
+		for _, entry in Layout.Districts do
+			table.insert(ids, entry.image)
+		end
+		pcall(function()
+			ContentProvider:PreloadAsync(ids, function(id, status)
+				if status ~= Enum.AssetFetchStatus.Success then
+					warn(`[RequestMap] picture did not load: {id} ({status.Name})`)
+				end
+			end)
+		end)
+	end)
 	action = Net.waitFor("RequestAction")
 	Net.waitFor("RequestState").OnClientEvent:Connect(onState)
 	action:FireServer("hello")
