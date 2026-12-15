@@ -272,6 +272,7 @@ local function makeRequest(profile: Types.PlayerProfile, district: District): Re
 		CFG.QualityOptions,
 		CFG.GoldMultiplier,
 		CFG.XpPerDose,
+		CFG.TierXp,
 		{
 			rng:NextNumber(),
 			rng:NextNumber(),
@@ -281,7 +282,8 @@ local function makeRequest(profile: Types.PlayerProfile, district: District): Re
 			rng:NextNumber(),
 		},
 		function(tier: number)
-			return rewardIngredient(profile, tier)
+			local ingredient, count = rewardIngredient(profile, tier)
+			return ingredient, count + (CFG.TierIngredientBonus[tier] or 0)
 		end,
 		CFG.TierWeights,
 		CFG.TierGold,

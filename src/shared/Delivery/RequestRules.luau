@@ -110,9 +110,10 @@ function RequestRules.make(
 	customers: { Customer },
 	messages: number,
 	doses: { number },
-	qualityOptions: { number },
+	qualityOptions: { { number } }, -- per tier: minimum quality choices
 	goldMultiplier: number,
 	xpPerDose: number,
+	tierXp: { number },
 	rolls: { number },
 	reward: (number) -> (string?, number), -- tier -> ingredient id, count
 	tierWeights: { number },
@@ -159,13 +160,13 @@ function RequestRules.make(
 		chosen.basePrice,
 		count,
 		goldMultiplier * (tierGold[tier] or 1),
-		xpPerDose
+		xpPerDose * (tierXp[tier] or 1)
 	)
 	return {
 		effect = chosen.effect,
 		tier = tier,
 		count = count,
-		minQuality = pick(qualityOptions, rolls[3] or 0),
+		minQuality = pick(qualityOptions[tier] or qualityOptions[1], rolls[3] or 0),
 		seed = if who
 			then who.seed
 			else RequestRules.portraitFor(tier, portraits, portraitSplit, rolls[4] or 0),

@@ -878,7 +878,8 @@ return table.freeze({
 		Enabled = true,
 		Portraits = 24, -- customer looks shared by every player's requests
 		Doses = { 1, 3 },
-		QualityOptions = { 0, 0, 40, 60 }, -- minimum quality, picked at random
+		-- Minimum quality asked, picked at random, per tier: rarer customers are fussier.
+		QualityOptions = { { 0, 0, 40, 60 }, { 40, 60, 80 }, { 60, 80, 80 } },
 		GoldMultiplier = 1.6, -- on the potion's base price per dose
 		XpPerDose = 12,
 		IngredientCount = { 1, 2 }, -- ingredient reward per request (min, max)
@@ -888,8 +889,12 @@ return table.freeze({
 		-- Customer rarity = the potion tier they ask for. Only tiers the player can
 		-- brew are offered, so rarer customers need investment. Weights and gold
 		-- multipliers are per tier (I, II, III).
-		TierWeights = { 60, 30, 10 },
-		TierGold = { 1, 1.4, 2 },
+		-- Higher tiers are a big investment and a big payoff: they come up rarely
+		-- (about 1 in 5 for tier II, 1 in 20 for tier III once unlocked) and pay much more.
+		TierWeights = { 78, 18, 4 },
+		TierGold = { 1, 2.5, 6 },
+		TierXp = { 1, 2, 4 },
+		TierIngredientBonus = { 0, 1, 2 }, -- extra ingredients on top of IngredientCount
 		-- Portraits 1..16 common, 17..21 uncommon, 22..24 rare.
 		PortraitSplit = { 16, 21 }, -- only for requests with no real resident to use
 		-- Which town residents can be customers, by their role, and how rare they are.
