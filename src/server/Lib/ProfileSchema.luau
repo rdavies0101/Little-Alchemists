@@ -45,6 +45,7 @@ function ProfileSchema.default(): Profile
 		economy = { day = 0, gathered = 0, rewards = 0, rescues = 0, bought = {} },
 		upgrades = {},
 		learnedRecipes = {},
+		premiumOwned = {},
 		introDone = false,
 		requests = {},
 	}
@@ -227,11 +228,27 @@ local function sanitize(raw: any): Profile
 		)
 	end
 	-- Older saves have already joined. Positive values reserve a dose by quality.
+	-- Premium cosmetics: only known item ids are kept.
+	local premiumKinds: { [string]: string } = {}
+	for _, item in Config.PremiumShop.Items do
+		premiumKinds[item.id] = item.kind
+	end
+	if typeof(raw.premiumOwned) == "table" then
+		for id, owned in raw.premiumOwned do
+			if typeof(id) == "string" and owned == true and premiumKinds[id] then
+				profile.premiumOwned[id] = true
+			end
+		end
+	end
+	local robe = raw.robeColour
 	if
-		typeof(raw.robeColour) == "string"
-		and table.find({ "Ruby", "Tangerine", "Honey", "Jade", "Azure", "Violet" }, raw.robeColour)
+		typeof(robe) == "string"
+		and (
+			table.find({ "Ruby", "Tangerine", "Honey", "Jade", "Azure", "Violet" }, robe)
+			or (premiumKinds[robe] == "robe" and profile.premiumOwned[robe])
+		)
 	then
-		profile.robeColour = raw.robeColour
+		profile.robeColour = robe
 	end
 	profile.firstOrder = -1
 	if isWholeNumber(raw.firstOrder) and raw.firstOrder >= 0 and raw.firstOrder <= 100 then
@@ -308,6 +325,7 @@ function ProfileSchema.serialize(profile: Profile): any
 		},
 		upgrades = table.clone(profile.upgrades),
 		learnedRecipes = table.clone(profile.learnedRecipes),
+		premiumOwned = table.clone(profile.premiumOwned),
 		introDone = profile.introDone,
 		requests = requests,
 	}

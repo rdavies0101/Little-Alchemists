@@ -29,12 +29,24 @@ export type SavedRequest = {
 	readyAt: number, -- os.time() when the next request may be made
 }
 
+-- Premium shop item (Config.PremiumShop.Items). Cosmetics only.
+export type PremiumItem = {
+	id: string,
+	kind: string, -- "robe" | "campTrim"
+	name: string,
+	hex: string,
+	robux: number,
+	productId: number,
+}
+
 export type PlayerProfile = {
 	learnedRecipes: { [string]: boolean },
 	version: number,
 	coins: number,
 	firstOrder: number,
 	robeColour: string?,
+	-- Premium cosmetics owned: itemId -> true (Config.PremiumShop).
+	premiumOwned: { [string]: boolean },
 	potions: {
 		-- recipeId -> qualities, oldest first (taken from the front).
 		stock: { [string]: { number } },

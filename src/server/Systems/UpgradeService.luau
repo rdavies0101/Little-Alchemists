@@ -11,6 +11,7 @@ local DataService = require(script.Parent.DataService)
 local Network = require(script.Parent.Network)
 local PotionService = require(script.Parent.PotionService)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
+local ShopSpots = require(script.Parent.Parent.Lib.ShopSpots)
 
 local UpgradeService = {}
 
@@ -247,7 +248,8 @@ end
 
 local function buildStation(): BasePart
 	local hub = Config.Camps.HubCenter
-	local offset = CFG.Station.Offset
+	local override = ShopSpots.override("UpgradeStation")
+	local offset = if override then override - hub else CFG.Station.Offset
 	local position = hub + offset
 	local outward = Vector3.new(offset.X, 0, offset.Z)
 	-- Face away from the hub centre, like the dispensers.
