@@ -18,6 +18,7 @@ local DataService = require(script.Parent.DataService)
 local InventoryService = require(script.Parent.InventoryService)
 local Network = require(script.Parent.Network)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
+local ShopSpots = require(script.Parent.Parent.Lib.ShopSpots)
 
 local WholesalerService = {}
 
@@ -246,10 +247,24 @@ function WholesalerService.init()
 end
 
 function WholesalerService.start()
-	buildStall("Wholesaler", "Wholesaler", standPosition(), false, CFG.InteractRange)
+	local wholesalerSpot = ShopSpots.override("Wholesaler")
+	buildStall(
+		"Wholesaler",
+		"Wholesaler",
+		wholesalerSpot or standPosition(),
+		false,
+		CFG.InteractRange
+	)
 	local grand = CFG.GrandBrewShop
 	local hub = Config.Camps.HubCenter
-	buildStall("GrandBrewShop", "Ingredient Shop", hub + grand.Offset, true, grand.InteractRange)
+	local grandSpot = ShopSpots.override("GrandBrewShop")
+	buildStall(
+		"GrandBrewShop",
+		"Ingredient Shop",
+		grandSpot or (hub + grand.Offset),
+		grandSpot == nil,
+		grand.InteractRange
+	)
 end
 
 return WholesalerService

@@ -12,6 +12,26 @@ local shades = {
 	Azure = "3385D6",
 	Violet = "8652CB",
 }
+-- Premium robe dyes (Config.PremiumShop) are worn like the free ones but only
+-- when the player owns them (saved in profile.premiumOwned).
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config)
+local premiumRobes = {}
+for _, item in Config.PremiumShop.Items do
+	if item.kind == "robe" then
+		shades[item.id] = item.hex
+		premiumRobes[item.id] = true
+	end
+end
+local function usable(player, name)
+	if not shades[name] then
+		return false
+	end
+	if premiumRobes[name] then
+		local profile = Data.get(player)
+		return profile ~= nil and profile.premiumOwned[name] == true
+	end
+	return true
+end
 local keys = { "Ruby", "Tangerine", "Honey", "Jade", "Azure", "Violet" }
 local random = Random.new()
 local choice = {}
@@ -180,7 +200,20 @@ local function join(player)
 		fit(player.Character)
 	end
 end
+local function choose(player, name)
+	if not usable(player, name) then
+		return false
+	end
+	manual[player] = name
+	local profile = Data.get(player)
+	if profile then
+		profile.robeColour = name
+	end
+	set(player, name)
+	return true
+end
 return {
+	choose = choose,
 	init = function()
 		-- The older GuildCloakService (a Studio-side script) also dresses characters,
 		-- with the old offsets, and can overwrite this robe. Switch it off.
@@ -202,6 +235,9 @@ return {
 			end
 			join(p)
 			local selected = manual[p] or profile.robeColour or choice[p]
+			if not usable(p, selected) then
+				selected = choice[p]
+			end
 			profile.robeColour = selected
 			set(p, selected)
 		end)
@@ -209,7 +245,7 @@ return {
 			if
 				verb ~= "robe"
 				or typeof(name) ~= "string"
-				or not shades[name]
+				or not usable(p, name)
 				or not Limit.allow(p, "robe", 3, 5)
 			then
 				return

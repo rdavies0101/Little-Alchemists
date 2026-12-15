@@ -59,6 +59,7 @@ local ICONS: { [string]: string } = {
 	Gather = "🌿",
 	Wholesaler = "🛒",
 	Upgrades = "⚒️",
+	PremiumShop = "💎",
 }
 -- Prompts that only ever appear on the small pill above the main button, so
 -- tapping the main button repeatedly keeps doing the main action (Take).
