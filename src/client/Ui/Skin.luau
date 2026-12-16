@@ -10,6 +10,8 @@ local UiArt = require(ReplicatedStorage.Shared.Ui.UiArt)
 
 local SKIN_NAME = "Skin"
 local MAX_SLICE_SCALE = 0.5
+-- How long to wait for art to load before giving up and keeping the flat look.
+local LOAD_TIMEOUT = 8
 
 local Skin = {}
 
@@ -68,11 +70,38 @@ function Skin.backdrop(gui: GuiObject, name: string): ImageLabel?
 		image.Parent = gui
 	end
 	applyEntry(image, entry, designHeight(gui))
-	gui.BackgroundTransparency = 1
-	for _, child in gui:GetChildren() do
-		if child:IsA("UIStroke") then
-			child.Enabled = false
+
+	-- The flat look stays until the image has really loaded. If it never loads
+	-- (not approved yet, bad id, no network) the image is removed and the flat
+	-- look stays, so a screen is never left with no background at all.
+	local function reveal()
+		gui.BackgroundTransparency = 1
+		for _, child in gui:GetChildren() do
+			if child:IsA("UIStroke") then
+				child.Enabled = false
+			end
 		end
+	end
+	if image.IsLoaded then
+		reveal()
+	else
+		local settled = false
+		image:GetPropertyChangedSignal("IsLoaded"):Connect(function()
+			if image.IsLoaded and not settled then
+				settled = true
+				reveal()
+			end
+		end)
+		task.delay(LOAD_TIMEOUT, function()
+			if not settled then
+				settled = true
+				if image.IsLoaded then
+					reveal()
+				else
+					image:Destroy()
+				end
+			end
+		end)
 	end
 	return image
 end
