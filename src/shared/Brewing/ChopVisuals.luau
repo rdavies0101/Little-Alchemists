@@ -107,9 +107,9 @@ function Visuals:_place()
 		if not self.released[desc.name] then
 			self.parts[desc.name]:PivotTo(
 				self.board
-				* self.pose
-				* CFrame.new(vec(desc.position) + self.offsets[desc.name])
-				* self.meshRot
+					* self.pose
+					* CFrame.new(vec(desc.position) + self.offsets[desc.name])
+					* self.meshRot
 			)
 		end
 	end
