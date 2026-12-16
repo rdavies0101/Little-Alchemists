@@ -250,8 +250,7 @@ export type BrewState = {
 	elapsed: number, -- progress seconds in current step
 	added: boolean, -- current step's ingredient is in the pot
 	heat: number,
-	lit: boolean, -- the fire switch at the cauldron base is on
-	dial: number, -- heat dial setpoint 0-100; the pot warms towards it while lit
+	dial: number, -- heat dial setpoint 0-100 (0 = fire off); the pot warms towards it
 	stirSpeed: number, -- turns per second, measured by the server
 	-- After the last stir the potion brews by itself for a moment (the brew
 	-- stage). An auto cauldron can skip stirring and start straight here.
@@ -290,7 +289,6 @@ export type RecipeView = {
 	added: boolean,
 	progress: number, -- 0-1 over the whole recipe
 	heat: number,
-	lit: boolean, -- fire switch on
 	dial: number, -- heat dial setpoint
 	stirSpeed: number, -- turns per second
 	heatRange: Range, -- this moment's target band (it drifts as the step progresses)
@@ -385,7 +383,6 @@ export type BrewVerb =
 	| "selectRecipe"
 	| "pick"
 	| "closeCupboard"
-	| "fire"
 	| "dial"
 	| "back"
 	| "chop"

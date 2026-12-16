@@ -36,7 +36,6 @@ function BrewRules.new(recipe: Types.Recipe, tuning: BrewTuning): BrewState
 		elapsed = 0,
 		added = false,
 		heat = tuning.AmbientHeat,
-		lit = false,
 		dial = tuning.DialStart,
 		stirSpeed = 0,
 		brewing = false,
@@ -82,13 +81,9 @@ function BrewRules.heatBand(
 	return { low + drift, high + drift }
 end
 
--- Flip the fire switch. Only while a brew is being made (not once it is done).
-function BrewRules.setFire(state: BrewState, on: boolean): boolean
-	if state.complete or state.brewing then
-		return false
-	end
-	state.lit = on
-	return true
+-- Is the heat on? The dial starts at 0 (off); turning it up lights the fire.
+function BrewRules.heating(state: BrewState): boolean
+	return state.dial > 0
 end
 
 -- Turn the heat dial to a setpoint, 0-100.
@@ -104,9 +99,9 @@ function BrewRules.beginBrewing(state: BrewState, tuning: BrewTuning)
 	state.added = false
 end
 
--- How big the flames look, 0-1 (0 while the fire switch is off).
+-- How big the flames look, 0-1 (0 while the dial is at 0).
 function BrewRules.flame(state: BrewState): number
-	if not state.lit then
+	if not BrewRules.heating(state) then
 		return 0
 	end
 	return math.clamp(0.25 + state.heat / 100 * 0.7, 0, 1)
@@ -154,7 +149,12 @@ end
 -- Ingredient must match the unlocked card and be prepared if the card says so.
 function BrewRules.canAdd(state: BrewState, ingredientId: string, prepared: boolean): boolean
 	local step = BrewRules.current(state)
-	if not step or state.added or not state.lit or step.ingredientId ~= ingredientId then
+	if
+		not step
+		or state.added
+		or not BrewRules.heating(state)
+		or step.ingredientId ~= ingredientId
+	then
 		return false
 	end
 	if step.prep ~= nil and not prepared then
@@ -204,9 +204,9 @@ function BrewRules.tick(state: BrewState, dt: number, tuning: BrewTuning): TickR
 		return "none"
 	end
 	state.totalTime += dt
-	-- Heat: the pot warms towards the dial while the fire is on, and cools
-	-- towards ambient while it is off.
-	local target = if state.lit then state.dial else tuning.AmbientHeat
+	-- Heat: the pot warms towards the dial, and cools towards ambient when the
+	-- dial is at 0.
+	local target = if state.dial > 0 then state.dial else tuning.AmbientHeat
 	local follow = 1 - math.exp(-tuning.HeatFollowPerSecond * dt)
 	state.heat = math.clamp(state.heat + (target - state.heat) * follow, 0, 100)
 	if not state.added then

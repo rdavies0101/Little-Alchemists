@@ -2,7 +2,7 @@
 -- Automated alchemists for load testing six busy camps (charter: one human plus
 -- five bots). Each bot claims a free camp, spawns a humanoid, and brews the
 -- practice recipes in turn by physically walking between the real stations:
--- cauldron to switch the fire on, cupboard -> chopping board / mortar ->
+-- cauldron, cupboard -> chopping board / mortar ->
 -- cauldron for each ingredient, stirring at the cauldron and turning the heat
 -- dial to follow the band as it drifts. The brew itself runs on the same BrewRules as players and
 -- drives the same camp attributes, so every client sees fire, spoon and colour.
@@ -28,7 +28,7 @@ local CampService = require(script.Parent.CampService)
 local Network = require(script.Parent.Network)
 
 type Camp = CampService.Camp
-type StationKey = "cauldron" | "fire" | "cupboard" | "chop" | "grind" | "infuse" | "bin" | "exit"
+type StationKey = "cauldron" | "cupboard" | "chop" | "grind" | "infuse" | "bin" | "exit"
 
 type Bot = {
 	index: number,
@@ -158,8 +158,7 @@ local function publish(bot: Bot)
 		"Flame",
 		if brew then math.floor(BrewRules.flame(brew) * 100 + 0.5) / 100 else 0
 	)
-	model:SetAttribute("FireLit", brew ~= nil and brew.lit)
-	CampService.setFireSwitch(bot.camp, brew ~= nil and brew.lit)
+	model:SetAttribute("FireLit", brew ~= nil and BrewRules.heating(brew))
 	model:SetAttribute(
 		"StirSpeed",
 		if brew then math.floor(brew.stirSpeed * 100 + 0.5) / 100 else 0
@@ -267,17 +266,10 @@ local function stirTarget(step: Types.RecipeStep): number
 	return step.stir[1] + (step.stir[2] - step.stir[1]) * CFG.StirBandPosition
 end
 
--- Switch the fire on at the cauldron.
-local function lightFire(bot: Bot): boolean
+-- Walk to the cauldron to start the brew (the dial is turned up by tendFire).
+local function approachCauldron(bot: Bot): boolean
 	setHeld(bot, nil)
-	if not goTo(bot, "cauldron") or not pause() then
-		return false
-	end
-	local brew = bot.brew
-	if brew and BrewRules.setFire(brew, true) then
-		cue(bot, "Ignite")
-	end
-	return true
+	return goTo(bot, "cauldron") and pause()
 end
 
 -- Keep the heat dial on the middle of the step's (drifting) band.
@@ -297,7 +289,7 @@ local function brewOnce(bot: Bot, recipe: Types.Recipe): boolean
 	local started = os.clock()
 	local limit = recipe.parSeconds * CFG.StallParFactor
 
-	if not lightFire(bot) then
+	if not approachCauldron(bot) then
 		return false
 	end
 	while bot.alive and not brew.complete do

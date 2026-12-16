@@ -38,7 +38,6 @@ export type Callbacks = {
 	onPick: (ingredientId: string) -> (),
 	onCloseCupboard: () -> (),
 	onDial: (value: number) -> (),
-	onFire: () -> (),
 	onBack: () -> (),
 	onChop: () -> (),
 	onTrace: (any, any) -> (),
@@ -660,7 +659,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 	local cupboard, cupboardTiles =
 		tray(gui, "Cupboard", "Cupboard", callbacks.onCloseCupboard, scales)
 	-- Heat dial (left side of the cauldron screen).
-	local heatDial = HeatDial.new(gui, scales, callbacks.onDial, callbacks.onFire)
+	local heatDial = HeatDial.new(gui, scales, callbacks.onDial)
 
 	local recipePicker =
 		RecipePicker.new(playerGui, callbacks.onSelectRecipe, callbacks.onCloseRecipeMenu)
@@ -1042,7 +1041,7 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 		self.lastActiveStep = recipe.activeStep
 	end
 	if recipe and brewing then
-		updateMeter(self.heat, recipe.heat, recipe.heatRange, 100, HEAT_LABELS, not recipe.lit)
+		updateMeter(self.heat, recipe.heat, recipe.heatRange, 100, HEAT_LABELS, recipe.dial <= 0)
 		self.stirRange = recipe.stirRange
 		self:showStir(recipe.stirSpeed)
 		local p = math.clamp(recipe.progress, 0, 1)
