@@ -59,6 +59,7 @@ end
 -- The fractions are guesses from screenshots: tune here if it still looks off.
 local LIQUID_WIDTH_FRACTION = 0.66 -- liquid diameter / cauldron mesh width
 local LIQUID_HEIGHT_FRACTION = 0.82 -- liquid surface height / cauldron mesh height
+local SPOON_REACH_FRACTION = 0.9 -- spoon may reach this far across the liquid radius
 
 local function fitLiquid(cauldron: Instance, marker: BasePart, visual: BasePart)
 	local liquidModel = cauldron:FindFirstChild("Liquid")
@@ -91,6 +92,37 @@ local function fitLiquid(cauldron: Instance, marker: BasePart, visual: BasePart)
 		local offset = part.Position - oldCenter
 		part.Size = part.Size * k
 		part.CFrame = part.CFrame.Rotation + newCenter + offset * k
+	end
+
+	-- The spoon handle was modelled to poke out of the old pot; on the dressed
+	-- cauldron it showed as a log sticking out sideways. Shrink the spoon about
+	-- the liquid centre until all of it sits inside the liquid disc.
+	local spoon = cauldron:FindFirstChild("Spoon")
+	if spoon then
+		local radius = visual.Size.X * LIQUID_WIDTH_FRACTION / 2 * SPOON_REACH_FRACTION
+		local reach = 0
+		local spoonParts: { BasePart } = {}
+		if spoon:IsA("BasePart") then
+			table.insert(spoonParts, spoon)
+		end
+		for _, part in spoon:GetDescendants() do
+			if part:IsA("BasePart") then
+				table.insert(spoonParts, part)
+			end
+		end
+		for _, part in spoonParts do
+			local flat =
+				Vector3.new(part.Position.X - newCenter.X, 0, part.Position.Z - newCenter.Z)
+			reach = math.max(reach, flat.Magnitude + math.max(part.Size.X, part.Size.Z) / 2)
+		end
+		if reach > radius and reach > 0 then
+			local shrink = radius / reach
+			for _, part in spoonParts do
+				local offset = part.Position - newCenter
+				part.Size = part.Size * shrink
+				part.CFrame = part.CFrame.Rotation + newCenter + offset * shrink
+			end
+		end
 	end
 end
 

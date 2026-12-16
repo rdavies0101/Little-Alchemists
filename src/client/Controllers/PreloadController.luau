@@ -23,7 +23,21 @@ local function preload(items: { any })
 end
 
 function PreloadController.start()
-	-- Chopping meshes first: they are the slowest and the most visible.
+	-- UI images load on their own thread so the (slow) meshes never hold them
+	-- up: the steeping gauge and crushing pad art are small and needed first.
+	task.spawn(function()
+		local images: { any } = {}
+		for _, id in UiArt.allIds() do
+			local image = Instance.new("ImageLabel")
+			image.Image = id
+			table.insert(images, image)
+		end
+		preload(images)
+		for _, image in images do
+			image:Destroy()
+		end
+	end)
+
 	local brewing = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Brewing")
 	local meshes = brewing:WaitForChild("CutMeshes", 30)
 	if meshes then
@@ -34,17 +48,6 @@ function PreloadController.start()
 			end
 		end
 		preload(items)
-	end
-
-	local images: { any } = {}
-	for _, id in UiArt.allIds() do
-		local image = Instance.new("ImageLabel")
-		image.Image = id
-		table.insert(images, image)
-	end
-	preload(images)
-	for _, image in images do
-		image:Destroy()
 	end
 end
 
