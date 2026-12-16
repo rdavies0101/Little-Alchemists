@@ -1,9 +1,6 @@
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 
--- Resident rigs are mounted facing +Z of their pivot (CustomerLooks.mount turns
--- them by pi), so the walk heading needs the same half turn or they walk backwards.
-local FACE_OFFSET = math.pi
 local walkers = {}
 local function track(model)
 	local start = model:GetAttribute("WalkStart")
@@ -49,10 +46,11 @@ RunService.Heartbeat:Connect(function()
 		local elapsed = cycle % leg
 		local progress = math.min(elapsed / route.duration, 1)
 		local along = (if returning then 1 - progress else progress) * route.length
-		local turn = math.clamp((elapsed - leg + 1.4) / 1.4, 0, 1)
-		local yaw = FACE_OFFSET
-			+ (if returning then math.pi else 0)
-			+ math.pi * turn * turn * (3 - 2 * turn)
+		-- Turn round only while standing at the end of the route. (It used to start
+		-- 1.4s before the end of each leg, so with a short pause residents turned
+		-- away while still walking and finished the leg backwards.)
+		local turn = math.clamp((elapsed - route.duration) / math.max(route.pause, 0.05), 0, 1)
+		local yaw = (if returning then math.pi else 0) + math.pi * turn * turn * (3 - 2 * turn)
 		local stride = progress * route.length * 4.5
 		local weight = math.clamp(math.min(elapsed, route.duration - elapsed) * 3, 0, 1)
 		local bob = math.sin(stride) ^ 2 * 0.045 * weight
