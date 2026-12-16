@@ -233,6 +233,19 @@ function UiArt.has(name: string): boolean
 	return UiArt.get(name) ~= nil
 end
 
+-- Every uploaded image id (for preloading).
+function UiArt.allIds(): { string }
+	local seen: { [string]: boolean } = {}
+	local list: { string } = {}
+	for _, e in entries do
+		if e.id ~= "" and not seen[e.id] then
+			seen[e.id] = true
+			table.insert(list, e.id)
+		end
+	end
+	return list
+end
+
 -- Image id for an ingredient's icon, or nil until it's uploaded.
 function UiArt.ingredient(ingredientId: string): string?
 	local key = ingredients[ingredientId]
