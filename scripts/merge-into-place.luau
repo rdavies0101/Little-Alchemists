@@ -38,6 +38,15 @@ end
 -- Copies the repo's tree into an existing one: same-named scripts get the new
 -- Source, missing things are added, and anything only the place has is kept.
 local function syncInto(existingParent, sourceParent)
+	-- Scripts the repo no longer has are removed, otherwise a deleted service
+	-- lives on in the place and crashes startup (it happened with WildTrail).
+	-- Only scripts go: models and folders added in Studio are kept.
+	for _, existing in existingParent:GetChildren() do
+		if existing:IsA("LuaSourceContainer") and not sourceParent:FindFirstChild(existing.Name) then
+			print(`Removed stale script {existing:GetFullName()}`)
+			existing:Destroy()
+		end
+	end
 	for _, child in sourceParent:GetChildren() do
 		local existing = existingParent:FindFirstChild(child.Name)
 		if existing and existing.ClassName == child.ClassName then
