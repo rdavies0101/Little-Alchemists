@@ -312,7 +312,7 @@ return table.freeze({
 		IngredientCount = 4,
 		GrannySeed = 1999, -- portrait key for Granny (above Requests.Portraits)
 		GrannyName = "Granny",
-		TrailRange = 22, -- studs from Granny at which the light trail stops
+		TrailRange = 9, -- studs from Granny at which the light trail stops (walls can hide her from further out)
 	}),
 	RecipeShop = table.freeze({
 		Prices = table.freeze({ 60, 180, 450 }),
