@@ -438,6 +438,20 @@ function ActionButtonsController.start()
 			stopLocomotionTracks()
 		end
 		for _, rider in game.Players:GetPlayers() do
+			-- Mute the default walking footsteps while on the broom (restored on land).
+			local rootPart = rider.Character and rider.Character:FindFirstChild("HumanoidRootPart")
+			local steps = rootPart and rootPart:FindFirstChild("Running")
+			if steps and steps:IsA("Sound") then
+				if rider:GetAttribute("RidingBroom") then
+					if steps:GetAttribute("BaseVolume") == nil then
+						steps:SetAttribute("BaseVolume", steps.Volume)
+					end
+					steps.Volume = 0
+				elseif steps:GetAttribute("BaseVolume") ~= nil then
+					steps.Volume = steps:GetAttribute("BaseVolume") :: number
+					steps:SetAttribute("BaseVolume", nil)
+				end
+			end
 			if not rider:GetAttribute("RidingBroom") then
 				continue
 			end

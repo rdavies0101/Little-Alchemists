@@ -50,6 +50,10 @@ local cues: { [string]: Cue } = {
 	WoodAdd = { id = "", volume = 0.43 }, -- not wired yet
 	SandHiss = { id = "", volume = 0.37 }, -- not wired yet
 
+	-- Broom ride: the default walking/running footsteps are muted while riding
+	-- (ActionButtonsController). Paste the broom whoosh id here later.
+	BroomRide = { id = "", volume = 0.35, loop = true }, -- not wired yet
+
 	-- Grades (crush / steep results) and combos
 	GradePerfect = { id = "", volume = 0.394 }, -- not wired yet
 	GradeGreat = { id = "", volume = 0.328 }, -- not wired yet

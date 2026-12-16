@@ -20,13 +20,13 @@ local IntroSteps: { Step } = {
 	{
 		id = "brew",
 		title = "1. Brew",
-		body = "Pick ingredients from your cupboard, prepare them (chop, crush or steep), and add them to the cauldron. The cauldron starts cold: open it and turn the heat dial up from 0 before you add anything.",
+		body = "Pick ingredients from your cupboard, prepare them (chop, crush or steep), and add them to the cauldron. No fire needed to start: add your ingredient, then stir.",
 		icon = "🔥",
 	},
 	{
 		id = "stir",
 		title = "2. Stir and watch the heat",
-		body = "Stir at the right speed to make progress. Turn the heat dial on the cauldron screen to keep the heat in the gold; the target drifts as you brew. A faster, steadier brew earns more stars.",
+		body = "Stir at the right speed to make progress. When stirring starts, set the temperature with the heat dial on the cauldron screen and keep the heat in the gold; the target drifts as you brew. A faster, steadier brew earns more stars.",
 		icon = "🥄",
 	},
 	{

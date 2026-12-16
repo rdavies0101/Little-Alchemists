@@ -273,7 +273,7 @@ local function meter(
 end
 
 type MeterLabels = { low: string, good: string, high: string, idle: string? }
-local HEAT_LABELS: MeterLabels = { low = "LOW", good = "GOOD", high = "TOO HOT", idle = "FIRE OFF" }
+local HEAT_LABELS: MeterLabels = { low = "LOW", good = "GOOD", high = "TOO HOT", idle = "SET HEAT" }
 local STIR_LABELS: MeterLabels =
 	{ low = "TOO SLOW", good = "GOOD", high = "TOO FAST", idle = "STIR!" }
 
