@@ -111,7 +111,8 @@ local function fitLiquid(cauldron: Instance, marker: BasePart, visual: BasePart)
 			end
 		end
 		for _, part in spoonParts do
-			local flat = Vector3.new(part.Position.X - newCenter.X, 0, part.Position.Z - newCenter.Z)
+			local flat =
+				Vector3.new(part.Position.X - newCenter.X, 0, part.Position.Z - newCenter.Z)
 			reach = math.max(reach, flat.Magnitude + math.max(part.Size.X, part.Size.Z) / 2)
 		end
 		if reach > radius and reach > 0 then
