@@ -395,6 +395,14 @@ return table.freeze({
 			Enabled = true,
 			Gold = 5000,
 		}),
+		-- Minigame test menu: launches one minigame (chop, crush, pluck, steep, stir)
+		-- straight away with a throwaway one-step brew; nothing is taken from stock
+		-- or paid out. Shown and honoured only in Studio, for the place owner, or
+		-- for Config.Debug.AllowedUserIds; the server re-checks. TURN OFF before
+		-- any real release.
+		MinigameTest = table.freeze({
+			Enabled = true,
+		}),
 		-- TEST LAYOUT: stand the shops (skill tree, wholesaler, Grand Brew
 		-- stand-in shop, premium shop) in a row just outside camp Slot's entrance
 		-- so they are a few steps from that camp. Set Enabled = false and the
