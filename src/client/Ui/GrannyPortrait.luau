@@ -39,11 +39,12 @@ local function frameModel(vp: ViewportFrame, portrait: Model)
 	cam.FieldOfView = 30
 	cam.Parent = vp
 	vp.CurrentCamera = cam
-	-- Head and shoulders: the top 45% of her, camera on the -Z side (portraits face -Z).
-	local shown = size.Y * 0.45
+	-- Head, shoulders and body down to the waist: the top 85% of her, camera on the
+	-- -Z side (portraits face -Z).
+	local shown = size.Y * 0.85
 	local tan = math.tan(math.rad(cam.FieldOfView / 2))
 	local distance = shown / (2 * tan) + size.Z / 2
-	local focus = cf.Position + Vector3.new(0, size.Y * 0.28, 0)
+	local focus = cf.Position + Vector3.new(0, size.Y * 0.075, 0)
 	cam.CFrame = CFrame.lookAt(focus + Vector3.new(0, 0, -distance), focus)
 end
 

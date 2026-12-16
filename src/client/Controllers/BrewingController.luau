@@ -472,7 +472,9 @@ local function guideUI(parent: PlayerGui)
 	anchor.Parent = workspace
 	local glowGui = Instance.new("BillboardGui")
 	glowGui.Name = "GuideGlow"
-	glowGui.Size = UDim2.fromOffset(96, 96)
+	-- One billboard holds the bubble (top), its tail and the glow (centre), so the
+	-- bubble always sits above the glow and never covers it. The lower half is empty.
+	glowGui.Size = UDim2.fromOffset(250, 348)
 	glowGui.AlwaysOnTop = true
 	glowGui.MaxDistance = 400
 	glowGui.StudsOffsetWorldSpace = Vector3.new(0, 4, 0)
@@ -482,7 +484,7 @@ local function guideUI(parent: PlayerGui)
 	local halo = Instance.new("Frame")
 	halo.AnchorPoint = Vector2.new(0.5, 0.5)
 	halo.Position = UDim2.fromScale(0.5, 0.5)
-	halo.Size = UDim2.fromScale(1, 1)
+	halo.Size = UDim2.fromOffset(96, 96)
 	halo.BackgroundColor3 = gold
 	halo.BackgroundTransparency = 0.55
 	halo.Parent = glowGui
@@ -490,7 +492,7 @@ local function guideUI(parent: PlayerGui)
 	local core = Instance.new("TextLabel")
 	core.AnchorPoint = Vector2.new(0.5, 0.5)
 	core.Position = UDim2.fromScale(0.5, 0.5)
-	core.Size = UDim2.fromScale(0.68, 0.68)
+	core.Size = UDim2.fromOffset(65, 65)
 	core.BackgroundColor3 = Color3.fromRGB(255, 241, 203)
 	core.TextSize = 32
 	core.Text = ""
@@ -500,40 +502,32 @@ local function guideUI(parent: PlayerGui)
 	coreRim.Color = gold
 	coreRim.Thickness = 3
 	coreRim.Parent = core
-	local bubble = Instance.new("BillboardGui")
-	bubble.Name = "GuideBubble"
-	bubble.Size = UDim2.fromOffset(250, 112)
-	bubble.StudsOffsetWorldSpace = Vector3.new(0, 9.5, 0)
-	bubble.MaxDistance = 400
-	bubble.AlwaysOnTop = true
-	bubble.Adornee = anchor
-	bubble.Enabled = false
-	bubble.Parent = parent
+	local bubble = glowGui
 	local speech = Instance.new("TextLabel")
 	speech.AnchorPoint = Vector2.new(0.5, 0)
-	speech.Position = UDim2.fromScale(0.5, 0)
-	speech.Size = UDim2.new(1, 0, 1, -14)
+	speech.Position = UDim2.fromOffset(125, 0)
+	speech.Size = UDim2.fromOffset(250, 108)
 	speech.BackgroundColor3 = Color3.fromRGB(255, 241, 203)
 	speech.TextColor3 = plum
 	speech.Font = Enum.Font.GothamBold
 	speech.TextSize = 15
 	speech.TextWrapped = true
 	speech.RichText = true
-	speech.Parent = bubble
+	speech.Parent = glowGui
 	local speechPad = Instance.new("UIPadding")
 	speechPad.PaddingLeft, speechPad.PaddingRight = UDim.new(0, 10), UDim.new(0, 10)
 	speechPad.Parent = speech
 	rim:Clone().Parent = speech
 	Instance.new("UICorner", speech).CornerRadius = UDim.new(0, 13)
 	local tail = Instance.new("TextLabel")
-	tail.AnchorPoint = Vector2.new(0.5, 1)
-	tail.Position = UDim2.fromScale(0.5, 1)
+	tail.AnchorPoint = Vector2.new(0.5, 0)
+	tail.Position = UDim2.fromOffset(125, 106)
 	tail.Size = UDim2.fromOffset(24, 18)
 	tail.BackgroundTransparency = 1
 	tail.Text = "▼"
 	tail.TextSize = 20
 	tail.TextColor3 = Color3.fromRGB(255, 241, 203)
-	tail.Parent = bubble
+	tail.Parent = glowGui
 	return function()
 		local snap = last
 		local stage = snap and snap.guide
@@ -548,6 +542,14 @@ local function guideUI(parent: PlayerGui)
 		end
 		local size = layer.AbsoluteSize
 		if size.X < 80 or size.Y < 80 then
+			return
+		end
+		-- One tip at a time: stay quiet while Granny's opening message is up.
+		local intro = parent:FindFirstChild("IntroGui")
+		if intro and intro:IsA("ScreenGui") and intro.Enabled then
+			layer.Enabled = false
+			glowGui.Enabled = false
+			bubble.Enabled = false
 			return
 		end
 		layer.Enabled = true
@@ -573,10 +575,17 @@ local function guideUI(parent: PlayerGui)
 				message.explain
 			)
 			local beat = math.sin(os.clock() * 4)
-			halo.Size = UDim2.fromScale(0.86 + 0.14 * beat, 0.86 + 0.14 * beat)
+			halo.Size = UDim2.fromOffset(83 + 13 * beat, 83 + 13 * beat)
 			halo.BackgroundTransparency = 0.55 + 0.15 * beat
 		end
-		label.Visible = message ~= nil and (not worldShown or stage == "start")
+		-- The cupboard lists its own hint ("Collect ... from the cupboard") and the
+		-- arrow points at the ingredient, so no second tip there. At the start only
+		-- the Skip button stays under the bubble. The recipe list's tip goes to the
+		-- top of the screen so it never covers the list.
+		local compact = worldShown and stage == "start"
+		label.Visible = message ~= nil and stage ~= "pick" and (not worldShown or compact)
+		label.BackgroundTransparency = if compact then 1 else 0
+		rim.Enabled = not compact
 		if message then
 			label.RichText = true
 			label.Text = string.format(
@@ -587,7 +596,13 @@ local function guideUI(parent: PlayerGui)
 				message.explain
 			)
 			label.Size = UDim2.fromOffset(math.min(400, size.X * 0.6), 58)
-			label.Position = UDim2.new(0.5, 0, 1, if stage == "start" then -48 else -66)
+			label.Position = if stage == "choose"
+				then UDim2.new(0.5, 0, 0, 100)
+				else UDim2.new(0.5, 0, 1, if stage == "start" then -48 else -66)
+			if compact then
+				label.Text = ""
+				label.Size = UDim2.fromOffset(86, 0)
+			end
 			skip.Visible = stage == "start" and snap.active
 		end
 		local pulse = 4 * math.sin(os.clock() * 5)
@@ -608,6 +623,8 @@ local function guideUI(parent: PlayerGui)
 					+ Vector2.new(row.AbsoluteSize.X - 36 + pulse, row.AbsoluteSize.Y * 0.5)
 				angle = 180
 			end
+		elseif worldShown then
+			return -- the glow over the station already points at it
 		elseif snap.guideAt then
 			local target = camera:WorldToScreenPoint(snap.guideAt + Vector3.new(0, 2, 0))
 			local center = size * 0.5

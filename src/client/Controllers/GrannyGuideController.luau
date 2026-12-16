@@ -36,6 +36,7 @@ local gui: ScreenGui
 local panel: Frame
 local textLabel: TextLabel
 local okButton: TextButton
+local arrow: TextLabel
 local trail
 local marker: BillboardGui
 local markerHalo: Frame
@@ -71,6 +72,7 @@ local function clear()
 	end
 	gui.Enabled = false
 	marker.Enabled = false
+	arrow.Visible = false
 	if grannyModel then
 		grannyModel:Destroy()
 		grannyModel = nil
@@ -173,7 +175,30 @@ local function glowPlate(plate: GuiObject?)
 	end
 end
 
-local function step()
+-- Turn the arrow towards the next stretch of trail, relative to the camera.
+local function pointArrow(here: Vector3?, active: boolean)
+	local camera = Workspace.CurrentCamera
+	local ahead = if active then trail:ahead(18) else nil
+	if not here or not ahead or not camera then
+		arrow.Visible = false
+		return
+	end
+	local look = camera.CFrame.LookVector
+	local forward = Vector2.new(look.X, look.Z)
+	local wanted = Vector2.new(ahead.X - here.X, ahead.Z - here.Z)
+	if forward.Magnitude < 0.01 or wanted.Magnitude < 1 then
+		arrow.Visible = false
+		return
+	end
+	forward, wanted = forward.Unit, wanted.Unit
+	-- Screen up = camera forward; screen right = camera right (right = forward rotated -90).
+	local right = Vector2.new(-forward.Y, forward.X)
+	local angle = math.deg(math.atan2(wanted:Dot(right), wanted:Dot(forward)))
+	arrow.Rotation = angle - 90 -- the glyph points right at 0; screen-up is -90
+	arrow.Visible = true
+end
+
+local function stepInner()
 	if not state then
 		return
 	end
@@ -185,8 +210,10 @@ local function step()
 	if stage == "done" then
 		trail:setTarget(nil)
 		setMarker(nil, "", 0)
+		arrow.Visible = false
 		return
 	end
+	local arrowOn = false
 	local mapOpen, cardOpen, plate = mapState()
 	glowPlate(if mapOpen and stage == "board" and not cardOpen then plate else nil)
 	if stage == "board" then
@@ -204,6 +231,7 @@ local function step()
 			)
 			trail:setTarget(state.board)
 			setMarker(state.board, "📜", 9)
+			arrowOn = true
 		end
 	elseif stage == "deliver" then
 		placeGranny(state.spot)
@@ -216,11 +244,21 @@ local function step()
 		else
 			setText(`Follow the light to Granny in {state.districtName}. Take her your potion.`)
 			trail:setTarget(state.spot)
+			arrowOn = true
 		end
 		if mapOpen then
 			trail:setTarget(nil)
+			arrowOn = false
 		end
 		setMarker(state.spot, "👵", 11)
+	end
+	pointArrow(here, arrowOn)
+end
+
+local function step()
+	local ok, err = pcall(stepInner)
+	if not ok then
+		warn("[Granny] guide error: " .. tostring(err))
 	end
 end
 
@@ -250,6 +288,17 @@ local function onState(payload)
 	if typeof(payload) ~= "table" then
 		return
 	end
+	if payload.stage == "path" then
+		-- The server's walkable route for the light trail (empty = none found).
+		if typeof(payload.points) == "table" and typeof(payload.to) == "Vector3" then
+			trail:setPath(payload.points, payload.to)
+			if #payload.points < 2 then
+				warn("[Granny] no walkable route found; showing a straight hint")
+			end
+		end
+		return
+	end
+	print("[Granny] step:", payload.stage)
 	if payload.stage == "done" then
 		showDone(payload)
 		return
@@ -305,6 +354,23 @@ local function build()
 			Text = "👵",
 		}, face)
 	end)
+
+	-- A direction arrow under the bubble: points the way along the trail, which
+	-- helps in a maze when the light beads are hidden behind walls.
+	arrow = make("TextLabel", {
+		Name = "Way",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 1, 6),
+		Size = UDim2.fromOffset(46, 46),
+		BackgroundColor3 = COLORS.paper,
+		Font = Enum.Font.GothamBold,
+		TextSize = 30,
+		TextColor3 = COLORS.ink,
+		Text = "➤",
+		Visible = false,
+	}, panel)
+	make("UICorner", { CornerRadius = UDim.new(1, 0) }, arrow)
+	make("UIStroke", { Color = COLORS.gold, Thickness = 3 }, arrow)
 
 	textLabel = make("TextLabel", {
 		BackgroundTransparency = 1,

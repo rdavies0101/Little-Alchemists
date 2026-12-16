@@ -1,21 +1,19 @@
 --!nonstrict
 -- A trail of small glowing lights on the ground from the player to a target,
--- following a walkable path (PathfindingService) and drifting towards the
--- target so it reads as "this way". Client-only and cheap: a fixed pool of
--- neon beads, one path request every few seconds. Falls back to a straight
--- line when no path is found.
+-- drifting towards the target so it reads as "this way". The route is a list of
+-- walkable waypoints the SERVER computed with PathfindingService (it holds the
+-- town's collision, so it follows the maze's roads); the client only draws it.
+-- Client-only and cheap: a fixed pool of neon beads. Until a route arrives (or
+-- if none exists) the beads run in a straight line, which is only a hint.
 
-local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 
-local BEADS = 18
-local SPACING = 5 -- studs between beads
-local REPATH_SECONDS = 2.5
-local REPATH_DISTANCE = 18 -- or when the player has moved this far since the last path
+local BEADS = 24
+local SPACING = 4.5 -- studs between beads
 local LIGHT = Color3.fromRGB(255, 214, 120)
 
 local LightTrail = {}
@@ -25,7 +23,7 @@ local function bead(parent: Instance): Part
 	local p = Instance.new("Part")
 	p.Name = "TrailBead"
 	p.Shape = Enum.PartType.Ball
-	p.Size = Vector3.one * 0.9
+	p.Size = Vector3.one * 1.3
 	p.Material = Enum.Material.Neon
 	p.Color = LIGHT
 	p.Anchored = true
@@ -45,9 +43,7 @@ function LightTrail.new()
 		beads = {},
 		target = nil :: Vector3?,
 		points = {} :: { Vector3 },
-		pathFrom = nil :: Vector3?,
-		pathAt = 0,
-		pathing = false,
+		line = {} :: { Vector3 },
 		connection = nil,
 	}, LightTrail)
 	for _ = 1, BEADS do
@@ -76,43 +72,43 @@ function LightTrail:setTarget(position: Vector3?)
 	end
 	self.target = position
 	self.points = {}
-	self.pathFrom = nil
-	self.pathAt = 0
+	self.line = {}
 	if not position then
 		self:_hide()
 	end
+end
+
+-- The server's walkable route to the current target (waypoints from near the
+-- player to the target). Ignored if it is for some other target.
+function LightTrail:setPath(points: { Vector3 }, to: Vector3)
+	local target = self.target
+	if target and (target - to).Magnitude < 2 and #points >= 2 then
+		self.points = points
+	end
+end
+
+-- A point `distance` studs along the trail ahead of the player (for a direction
+-- arrow that works even where the beads are hard to see). Nil without a target.
+function LightTrail:ahead(distance: number): Vector3?
+	local line = self.line
+	if #line < 2 then
+		return nil
+	end
+	local left = distance
+	for i = 1, #line - 1 do
+		local length = (line[i + 1] - line[i]).Magnitude
+		if left <= length then
+			return line[i]:Lerp(line[i + 1], if length > 0 then left / length else 0)
+		end
+		left -= length
+	end
+	return line[#line]
 end
 
 function LightTrail:_hide()
 	for _, b in self.beads do
 		b.Transparency = 1
 	end
-end
-
-function LightTrail:_repath(from: Vector3, to: Vector3)
-	self.pathing = true
-	self.pathFrom = from
-	self.pathAt = os.clock()
-	task.spawn(function()
-		local points: { Vector3 } = {}
-		local ok = pcall(function()
-			local path = PathfindingService:CreatePath({
-				AgentRadius = 2,
-				AgentHeight = 5,
-				AgentCanJump = false,
-			})
-			path:ComputeAsync(from, to)
-			if path.Status == Enum.PathStatus.Success then
-				for _, waypoint in path:GetWaypoints() do
-					table.insert(points, waypoint.Position)
-				end
-			end
-		end)
-		if self.folder.Parent and self.target == to then
-			self.points = if ok and #points >= 2 then points else {}
-		end
-		self.pathing = false
-	end)
 end
 
 local rayParams = RaycastParams.new()
@@ -126,16 +122,6 @@ function LightTrail:_step()
 	end
 	local character = player.Character
 	rayParams.FilterDescendantsInstances = { self.folder, character }
-	-- Keep a fresh path.
-	if
-		not self.pathing
-		and (
-			os.clock() - self.pathAt > REPATH_SECONDS
-			or (self.pathFrom and (self.pathFrom - from).Magnitude > REPATH_DISTANCE)
-		)
-	then
-		self:_repath(from, target)
-	end
 	-- The polyline: the player, then the path's waypoints that are still ahead,
 	-- ending at the target. Without a path, a straight line.
 	local line = { from }
@@ -152,6 +138,7 @@ function LightTrail:_step()
 		end
 	end
 	table.insert(line, target)
+	self.line = line
 	local straight = #self.points < 2
 	-- Walk along it, dropping a bead every SPACING studs; the whole row drifts
 	-- towards the target.
@@ -187,7 +174,7 @@ function LightTrail:_step()
 			b.Position = position + Vector3.new(0, 0.7 + bob, 0)
 			-- Fade in near the player and out at the far end.
 			local fade = math.clamp((i - 1) / 2, 0, 1) * math.clamp((BEADS - i) / 4, 0, 1)
-			b.Transparency = 0.7 - 0.55 * fade
+			b.Transparency = 0.5 - 0.4 * fade
 		end
 		wanted += SPACING
 	end
