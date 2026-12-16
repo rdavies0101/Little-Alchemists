@@ -171,8 +171,16 @@ local function button(
 	end)
 	b.Parent = parent
 	Skin.button(b, if primary then "Primary" else "Secondary")
-	if primary and Skin.isSkinned(b) then
-		b.TextColor3 = COLORS.cream -- light text on the purple primary art
+	local art = if primary then Skin.of(b) else nil
+	if art then
+		-- Light text only once the purple art has really loaded; until then (or if
+		-- it never does) the button is flat cream and needs dark text.
+		local function sync()
+			b.TextColor3 = if art.Parent and art.IsLoaded then COLORS.cream else COLORS.ink
+		end
+		sync()
+		art:GetPropertyChangedSignal("IsLoaded"):Connect(sync)
+		art.AncestryChanged:Connect(sync)
 	end
 	return b
 end
@@ -512,6 +520,12 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 	local hint = label(top, "Hint", "", UDim2.fromOffset(TOP_W, 18), 15, COLORS.white, true)
 	hint.Position = UDim2.fromOffset(0, 77)
 	hint.TextStrokeTransparency = 0.3
+	-- Long hints (steeping) shrink to fit the strip instead of being cut off.
+	hint.TextScaled = true
+	local hintLimit = Instance.new("UITextSizeConstraint")
+	hintLimit.MaxTextSize = 15
+	hintLimit.MinTextSize = 9
+	hintLimit.Parent = hint
 
 	-- Top-right, under the stir style button: heat and stir meters.
 	local meters, metersScale = group(
@@ -1095,6 +1109,10 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 	end
 	self.chopButton.Visible = inPrep and snap.station == "grind"
 	if inPrep and snap.station == "grind" and not trayOpen then
+		-- Sit the lane just above the prep progress bar, whatever the HUD scale.
+		local prepScale = self.prepBillboard:FindFirstChildOfClass("UIScale")
+		local barHeight = math.ceil(62 * (if prepScale then prepScale.Scale else 1))
+		self.chopLane.root.Position = UDim2.new(0.5, 0, 1, -(barHeight + 18))
 		self.chopLane:show(snap.chopStart, snap.chopPattern, snap.chopResults, snap.chopTimeScale)
 	else
 		self.chopLane:hide()
