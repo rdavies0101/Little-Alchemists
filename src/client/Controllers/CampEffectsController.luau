@@ -9,7 +9,7 @@
 --             follows the spoon, bubbles and steam grow with heat
 --   pace      sparkles when stirred at the right speed, froth and splashes when
 --             too fast, a dull flat surface when too slow
---   finished  a floating potion bottle hovers over the cauldron until collected
+--   finished  a potion bottle floats in the cauldron until collected
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -258,7 +258,7 @@ local function numberAttr(model: Model, name: string): number
 	return if typeof(v) == "number" then v else 0
 end
 
--- Floating potion bottle shown while a finished potion waits at the cauldron. --
+-- Potion bottle floating in the pot while a finished potion waits at the cauldron. --
 
 local function buildBottle(fx: CampFx)
 	local function add(part: Part, offset: CFrame)
@@ -306,6 +306,9 @@ local function clearBottle(fx: CampFx)
 	fx.bottleLight = nil
 end
 
+-- Height of the bottle's centre above the liquid surface (body radius is 0.85).
+local BOTTLE_SINK = 0.45
+
 local function updateBottle(fx: CampFx, ready: boolean, color: Color3)
 	if ready and #fx.bottle == 0 then
 		buildBottle(fx)
@@ -315,9 +318,11 @@ local function updateBottle(fx: CampFx, ready: boolean, color: Color3)
 	if #fx.bottle == 0 then
 		return
 	end
-	local bob = math.sin(fx.clock * 2) * 0.25
-	local base = CFrame.new(fx.spoonCenter + Vector3.new(0, 4.3 + bob, 0))
-		* CFrame.Angles(0, fx.clock * 1.2, math.sin(fx.clock * 1.5) * 0.12)
+	-- Floats in the pot: the round body is half sunk in the liquid, with only a
+	-- gentle bob and a slow turn, so it reads as sitting in the cauldron.
+	local bob = math.sin(fx.clock * 2) * 0.06
+	local base = CFrame.new(fx.surfacePosition + Vector3.new(0, BOTTLE_SINK + bob, 0))
+		* CFrame.Angles(0, fx.clock * 0.6, math.sin(fx.clock * 1.5) * 0.04)
 	for _, entry in fx.bottle do
 		entry.part.CFrame = base * entry.offset
 		if entry.part.Name == "BottleBody" or entry.part.Name == "BottleNeck" then
