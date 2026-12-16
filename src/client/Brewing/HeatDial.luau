@@ -48,11 +48,7 @@ local function corner(parent: GuiObject, radius: UDim)
 	c.Parent = parent
 end
 
-function HeatDial.new(
-	parent: Instance,
-	scales: { UIScale },
-	onDial: (number) -> ()
-): HeatDial
+function HeatDial.new(parent: Instance, scales: { UIScale }, onDial: (number) -> ()): HeatDial
 	local root = Instance.new("Frame")
 	root.Name = "HeatDial"
 	root.AnchorPoint = Vector2.new(0, 0.5)
