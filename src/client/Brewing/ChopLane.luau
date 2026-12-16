@@ -352,9 +352,9 @@ function ChopLane.hide(self: ChopLane)
 		self.connection:Disconnect()
 		self.connection = nil
 	end
-	self.start = 0
-	self.pattern = ""
-	self.server = {}
+	-- Keep start, pattern and local grades: if the lane is shown again for the
+	-- same chop it carries on instead of rebuilding every note (that made
+	-- played notes pop back for a moment).
 end
 
 -- A tap at synced server time `now`: grade it locally for instant feedback.

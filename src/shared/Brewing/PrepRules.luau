@@ -171,6 +171,9 @@ end
 
 -- Which unresolved note a tap at `t` (seconds from chop start) is aimed at:
 -- the nearest one within the miss window. nil = a stray tap, ignored.
+-- A note the tap is already clearly late for (past the "good" window) has
+-- been missed: it only takes the tap when no other note is in reach, so
+-- missing one note never makes the next tap eat the note after it too.
 function PrepRules.chopTarget(
 	times: { number },
 	results: { string },
@@ -178,17 +181,25 @@ function PrepRules.chopTarget(
 	timeScale: number?,
 	id: string?
 ): number?
-	local best, bestDistance = nil, math.huge
 	local missWindow = PrepRules.chopMissSeconds(id, timeScale)
+	local lateAfter = TUNE.ChopWindows.good * chopPhrase(id).window * (timeScale or 1)
+	local best, bestDistance = nil, math.huge
+	local lateBest, lateDistance = nil, math.huge
 	for i, noteTime in times do
 		if results[i] == "" then
 			local d = math.abs(t - noteTime)
-			if d <= missWindow and d < bestDistance then
-				best, bestDistance = i, d
+			if d <= missWindow then
+				if t - noteTime > lateAfter then
+					if d < lateDistance then
+						lateBest, lateDistance = i, d
+					end
+				elseif d < bestDistance then
+					best, bestDistance = i, d
+				end
 			end
 		end
 	end
-	return best
+	return best or lateBest
 end
 
 -- Crushing -------------------------------------------------------------------
