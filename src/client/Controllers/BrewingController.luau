@@ -205,7 +205,6 @@ end
 -- Station glow: a pulsing highlight on the station the player needs next.
 local STATION_MODELS: { [string]: string } = {
 	cauldron = "Cauldron",
-	fire = "FireSwitch",
 	cupboard = "HerbCupboard",
 	chop = "ChoppingStation",
 	grind = "GrindingStation",
@@ -374,15 +373,15 @@ local directions: { [string]: { step: number, title: string, explain: string } }
 		title = "Pick the recipe",
 		explain = "Tap Healing I. It only needs one ingredient.",
 	},
-	fire = {
+	heat = {
 		step = 2,
-		title = "Light the fire",
-		explain = "The cauldron needs heat first. Use the fire switch at its foot.",
+		title = "Turn up the heat",
+		explain = "The cauldron starts cold. Use it, then turn the heat dial up from 0.",
 	},
 	cupboard = {
 		step = 3,
 		title = "Fetch an ingredient",
-		explain = "Fire's lit! Open the cupboard to grab a Coppercarrot.",
+		explain = "The fire's up! Open the cupboard to grab a Coppercarrot.",
 	},
 	pick = {
 		step = 3,
@@ -715,9 +714,6 @@ function BrewingController.start()
 		end,
 		onDial = function(value: number)
 			fire("dial", value)
-		end,
-		onFire = function()
-			fire("fire")
 		end,
 		onBack = function()
 			fire("back")

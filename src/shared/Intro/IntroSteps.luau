@@ -20,7 +20,7 @@ local IntroSteps: { Step } = {
 	{
 		id = "brew",
 		title = "1. Brew",
-		body = "Pick ingredients from your cupboard, prepare them (chop, crush or steep), and add them to the cauldron. Switch the fire on first with the lever at the foot of the cauldron.",
+		body = "Pick ingredients from your cupboard, prepare them (chop, crush or steep), and add them to the cauldron. The cauldron starts cold: open it and turn the heat dial up from 0 before you add anything.",
 		icon = "🔥",
 	},
 	{

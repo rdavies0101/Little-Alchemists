@@ -33,7 +33,6 @@ type Fields = {
 	lastSent: number,
 	spinner: Frame,
 	readout: TextLabel,
-	fireButton: TextButton,
 	ring: UIStroke,
 	onDial: (number) -> (),
 }
@@ -49,17 +48,12 @@ local function corner(parent: GuiObject, radius: UDim)
 	c.Parent = parent
 end
 
-function HeatDial.new(
-	parent: Instance,
-	scales: { UIScale },
-	onDial: (number) -> (),
-	onFire: () -> ()
-): HeatDial
+function HeatDial.new(parent: Instance, scales: { UIScale }, onDial: (number) -> ()): HeatDial
 	local root = Instance.new("Frame")
 	root.Name = "HeatDial"
 	root.AnchorPoint = Vector2.new(0, 0.5)
 	root.Position = UDim2.new(0, 10, 0.55, 0)
-	root.Size = UDim2.fromOffset(DIAL_SIZE + 20, DIAL_SIZE + 94)
+	root.Size = UDim2.fromOffset(DIAL_SIZE + 20, DIAL_SIZE + 34)
 	root.BackgroundTransparency = 1
 	root.Visible = false
 	root.Parent = parent
@@ -151,27 +145,6 @@ function HeatDial.new(
 	readout.Text = ""
 	readout.Parent = root
 
-	local fireButton = Instance.new("TextButton")
-	fireButton.Name = "Fire"
-	fireButton.Position = UDim2.fromOffset(10, 26 + DIAL_SIZE + 8)
-	fireButton.Size = UDim2.fromOffset(DIAL_SIZE, 52)
-	fireButton.BackgroundColor3 = COLORS.cream
-	fireButton.TextColor3 = COLORS.ink
-	fireButton.Font = FONT
-	fireButton.TextSize = 20
-	fireButton.Text = "Fire: OFF"
-	fireButton.AutoButtonColor = true
-	fireButton.BorderSizePixel = 0
-	corner(fireButton, UDim.new(0, 12))
-	local fireStroke = Instance.new("UIStroke")
-	fireStroke.Color = COLORS.gold
-	fireStroke.Thickness = 2
-	fireStroke.Parent = fireButton
-	fireButton.Activated:Connect(function()
-		onFire()
-	end)
-	fireButton.Parent = root
-
 	local self = setmetatable({
 		frame = root,
 		value = 0,
@@ -179,7 +152,6 @@ function HeatDial.new(
 		lastSent = 0,
 		spinner = spinner,
 		readout = readout,
-		fireButton = fireButton,
 		ring = ring,
 		onDial = onDial,
 	}, HeatDial)
@@ -244,9 +216,7 @@ function HeatDial.render(self: HeatDial, recipe: Types.RecipeView?, show: boolea
 		self.value = recipe.dial
 		self:_showValue()
 	end
-	self.fireButton.Text = if recipe.lit then "Fire: ON" else "Fire: OFF"
-	self.fireButton.BackgroundColor3 = if recipe.lit then COLORS.heat else COLORS.cream
-	self.ring.Color = if recipe.lit then COLORS.heat else COLORS.off
+	self.ring.Color = if recipe.dial > 0 then COLORS.heat else COLORS.off
 end
 
 return HeatDial

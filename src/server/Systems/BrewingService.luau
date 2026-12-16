@@ -30,7 +30,7 @@ local SkillRules = require(ReplicatedStorage.Shared.Upgrades.UpgradeRules)
 local skillRandom = Random.new()
 
 type Camp = CampService.Camp
-type StationKey = "cauldron" | "fire" | "exit" | "cupboard" | "chop" | "grind" | "infuse" | "bin"
+type StationKey = "cauldron" | "exit" | "cupboard" | "chop" | "grind" | "infuse" | "bin"
 
 type Carry = {
 	kind: "ingredient",
@@ -599,8 +599,8 @@ local function hint(session: Session): string
 			return `Start steeping {ingredientName(plannedSteep.ingredientId)} from the cupboard`
 		end
 	end
-	if not brew.lit then
-		return "Flip the fire switch at the base of the cauldron"
+	if not BrewRules.heating(brew) then
+		return "Open the cauldron and turn the heat dial up"
 	end
 	if carry then
 		local held = ingredientName(carry.ingredientId)
@@ -671,7 +671,6 @@ local function recipeView(brew: Types.BrewState): Types.RecipeView
 		added = brew.added,
 		progress = BrewRules.progress(brew),
 		heat = brew.heat,
-		lit = brew.lit,
 		dial = brew.dial,
 		stirSpeed = brew.stirSpeed,
 		heatRange = BrewRules.heatBand(brew, current, TUNING),
@@ -725,8 +724,8 @@ local function nextStation(session: Session): string?
 	then
 		return "cupboard"
 	end
-	if not brew.lit then
-		return "fire"
+	if not BrewRules.heating(brew) and not brew.added then
+		return "cauldron"
 	end
 	if not brew.added then
 		return "cupboard"
@@ -901,6 +900,7 @@ local function guidance(session: Session): (string?, Vector3?, string?)
 		stage = if session.potionReady
 			then "collect"
 			elseif not brewLocked(session) then "start"
+			elseif session.brew and not BrewRules.heating(session.brew) then "heat"
 			elseif session.carry then "add"
 			else "stir"
 	end
@@ -989,7 +989,7 @@ local function publishEffects(session: Session)
 		"Flame",
 		if brew then math.floor(BrewRules.flame(brew) * 100 + 0.5) / 100 else 0
 	)
-	model:SetAttribute("FireLit", brew ~= nil and brew.lit)
+	model:SetAttribute("FireLit", brew ~= nil and BrewRules.heating(brew))
 	-- Turns per second, to 2 decimals: other players' spoons turn at this speed.
 	model:SetAttribute(
 		"StirSpeed",
@@ -1028,16 +1028,6 @@ local function publishEffects(session: Session)
 			prompt.ActionText = text
 		end
 	end
-
-	-- The fire switch prompt says which way it will flip.
-	local firePrompt = session.prompts.fire
-	if firePrompt then
-		local text = if brew and brew.lit then "Fire off" else "Fire on"
-		if firePrompt.ActionText ~= text then
-			firePrompt.ActionText = text
-		end
-	end
-	CampService.setFireSwitch(session.camp, brew ~= nil and brew.lit)
 end
 
 -- Station interactions (from ProximityPrompts; owner + proximity checked first) --
@@ -1052,20 +1042,6 @@ local function interactCupboard(session: Session)
 	end
 	session.cupboardOpen = true
 	session.dirty = true
-end
-
--- The fire switch at the base of the cauldron: on or off. The heat dial on the
--- cauldron screen then sets the temperature while the fire is on.
-local function interactFire(session: Session)
-	local brew = session.brew
-	if session.mode ~= "arena" or not brew or not BrewRules.current(brew) then
-		return
-	end
-	if BrewRules.setFire(brew, not brew.lit) then
-		cue(session, if brew.lit then "Ignite" else "Drop")
-		say(session, if brew.lit then "The fire is on: set the heat dial" else "The fire is off")
-		session.dirty = true
-	end
 end
 
 -- Hand over a finished potion. Only now does it enter the player's inventory,
@@ -1174,8 +1150,8 @@ local function interactCauldron(session: Session)
 		clearCarryVisual(session)
 		cue(session, "Add")
 		say(session, "Added! Stir at the right pace to brew")
-	elseif not brew.lit then
-		say(session, "Switch the fire on first: the switch is at the base of the cauldron")
+	elseif not BrewRules.heating(brew) then
+		say(session, "Turn the heat dial up first: open the cauldron and set it")
 	elseif id and id ~= (BrewRules.current(brew) :: Types.RecipeStep).ingredientId then
 		say(session, "Finish this recipe card first")
 	else
@@ -1553,7 +1529,6 @@ end
 
 local STATION_PROMPTS: { { key: StationKey, object: string, action: string } } = {
 	{ key = "cauldron", object = "Cauldron", action = "Start brewing" },
-	{ key = "fire", object = "Fire switch", action = "Fire on" },
 	{ key = "cupboard", object = "Cupboard", action = "Open" },
 	{ key = "chop", object = "Chopping board", action = "Prepare" },
 	{ key = "grind", object = "Mortar", action = "Crush" },
@@ -1575,8 +1550,6 @@ local function onStation(session: Session, key: StationKey)
 	end
 	if key == "cauldron" then
 		interactCauldron(session)
-	elseif key == "fire" then
-		interactFire(session)
 	elseif key == "cupboard" then
 		interactCupboard(session)
 	elseif key == "chop" then
@@ -1652,11 +1625,6 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 	elseif verb == "closeCupboard" then
 		session.cupboardOpen = false
 		session.dirty = true
-	elseif verb == "fire" then
-		-- Flip the fire switch from the cauldron screen (same as the base switch).
-		if session.mode == "stir" and near(session, "cauldron") then
-			interactFire(session)
-		end
 	elseif verb == "dial" then
 		local brew = session.brew
 		if
@@ -1667,7 +1635,11 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 			and session.mode == "stir"
 			and near(session, "cauldron")
 		then
+			local wasHeating = BrewRules.heating(brew)
 			BrewRules.setDial(brew, arg)
+			if not wasHeating and BrewRules.heating(brew) then
+				cue(session, "Ignite")
+			end
 			session.dirty = true
 		end
 	elseif verb == "selectRecipe" then
@@ -1746,13 +1718,6 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		newBrew.stirLeeway = UpgradeService.getEffect(player, "stirLeeway")
 		newBrew.prepTempo = UpgradeService.getEffect(player, "prepTempo")
 		session.brew = newBrew
-		if order(player) == 0 then
-			newBrew.lit = true
-			local band = tuned.steps[1].heat
-			newBrew.heat = (band[1] + band[2]) / 2
-			newBrew.dial = newBrew.heat
-			cue(session, "Ignite")
-		end
 		session.recipeMenuOpen = false
 		session.lastResult = nil
 		session.message = nil

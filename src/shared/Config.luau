@@ -71,9 +71,6 @@ return table.freeze({
 			ChoppingStation = table.freeze({ Mount = Vector3.new(8, 0, 21), YawDegrees = 0 }),
 			GrindingStation = table.freeze({ Mount = Vector3.new(-8, 0, 21), YawDegrees = 0 }),
 		}),
-		-- The fire switch sits at the foot of the cauldron, on the hub side, this
-		-- many studs (unscaled) beyond the cauldron's hearth mouth.
-		FireSwitchGap = 0.8,
 		-- The herb cupboard stands at the back of the camp between the two stairs,
 		-- facing the cauldron. Mount is in unscaled template space (x, z);
 		-- Scale is relative to the template's cupboard.
@@ -200,15 +197,15 @@ return table.freeze({
 		-- Seconds between server simulation steps, and the largest step allowed.
 		TickInterval = 0.15,
 		MaxTickDelta = 0.35,
-		-- Fire and heat. The pot starts cold. The fire switch at the cauldron base
-		-- turns the fire on or off; while it is on, the heat dial on the cauldron
-		-- screen sets where the pot warms to. The pot follows the dial (and cools
-		-- towards AmbientHeat when the fire is off) with a time constant of about
+		-- Fire and heat. The pot starts cold with the heat dial at 0. Turning the
+		-- dial up on the cauldron screen lights the fire and sets where the pot
+		-- warms to. The pot follows the dial (and cools towards AmbientHeat when
+		-- the dial is at 0) with a time constant of about
 		-- 1 / HeatFollowPerSecond seconds.
 		AmbientHeat = 15,
 		HeatFollowPerSecond = 0.4,
 		-- Where the dial rests when a brew starts.
-		DialStart = 30,
+		DialStart = 0,
 		-- The heat band a step asks for slides by up to this much (heat points)
 		-- over the step as the brew progresses. Which way it slides is fixed per
 		-- recipe step, so an experienced player knows where to turn the dial.

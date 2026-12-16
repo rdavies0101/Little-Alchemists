@@ -17,8 +17,6 @@ local Config = require(ReplicatedStorage.Shared.Config)
 
 export type Markers = {
 	cauldron: BasePart,
-	fire: BasePart, -- the fire switch at the foot of the cauldron
-	lever: BasePart, -- its moving lever (tilts with the fire's state)
 	cupboard: BasePart,
 	chop: BasePart,
 	grind: BasePart,
@@ -268,95 +266,6 @@ local function buildBin(model: Model, offset: Vector3, scale: number): BasePart
 	return marker
 end
 
--- The fire switch: a stone plate with a lever at the foot of the cauldron, on
--- the hub side. Flipping it turns the fire on or off (BrewingService tilts the
--- lever to match). Built after the stations are placed and scaled, in the
--- template's local space, from the cauldron's own fuel-input point.
-local function buildFireSwitch(model: Model, gap: number): (BasePart, BasePart)
-	local equipment = model:FindFirstChild("Equipment")
-	assert(equipment, "camp template is missing Equipment")
-	local cauldron = equipment:FindFirstChild("Cauldron")
-	local input = cauldron and cauldron:FindFirstChild("FuelInput")
-	assert(input and input:IsA("BasePart"), "camp template is missing Cauldron.FuelInput")
-	local center = Vector3.new(input.Position.X, 0, input.Position.Z - gap)
-	local switch = Instance.new("Model")
-	switch.Name = "FireSwitch"
-
-	local function part(
-		name: string,
-		size: Vector3,
-		cframe: CFrame,
-		color: Color3,
-		material: Enum.Material,
-		shape: Enum.PartType?
-	): Part
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Shape = shape or Enum.PartType.Block
-		p.Size = size
-		p.CFrame = cframe
-		p.Color = color
-		p.Material = material
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanTouch = false
-		p.CanQuery = true
-		p.Parent = switch
-		return p
-	end
-	local plate = part(
-		"Plate",
-		Vector3.new(2.6, 0.5, 2),
-		CFrame.new(center + Vector3.new(0, 0.25, 0)),
-		Color3.fromRGB(122, 118, 126),
-		Enum.Material.Slate
-	)
-	plate.Name = "Interact"
-	local hinge = plate.CFrame * CFrame.new(0, 0.25, 0)
-	part(
-		"Slot",
-		Vector3.new(0.5, 0.12, 1.5),
-		hinge * CFrame.new(0, 0.02, 0),
-		Color3.fromRGB(40, 36, 44),
-		Enum.Material.Slate
-	)
-	local lever = part(
-		"Lever",
-		Vector3.new(0.35, 2, 0.35),
-		hinge * CFrame.Angles(math.rad(-35), 0, 0) * CFrame.new(0, 1, 0),
-		Color3.fromRGB(120, 84, 52),
-		Enum.Material.Wood
-	)
-	part(
-		"Knob",
-		Vector3.new(0.9, 0.9, 0.9),
-		lever.CFrame * CFrame.new(0, 1, 0),
-		Color3.fromRGB(240, 147, 69),
-		Enum.Material.Neon,
-		Enum.PartType.Ball
-	)
-
-	local tag = Instance.new("BillboardGui")
-	tag.Name = "Label"
-	tag.Size = UDim2.fromOffset(110, 26)
-	tag.StudsOffset = Vector3.new(0, 3.6, 0)
-	tag.MaxDistance = 70
-	tag.Adornee = plate
-	tag.Parent = switch
-	local text = Instance.new("TextLabel")
-	text.Size = UDim2.fromScale(1, 1)
-	text.BackgroundTransparency = 1
-	text.Font = Enum.Font.FredokaOne
-	text.TextSize = 20
-	text.Text = "Fire switch"
-	text.TextColor3 = Color3.fromRGB(255, 248, 232)
-	text.TextStrokeTransparency = 0.3
-	text.Parent = tag
-
-	switch.Parent = equipment
-	return plate, lever
-end
-
 -- The steeping jar for infusing: a glass jar on a small stool. Its "Liquid"
 -- part is recoloured by BrewingService while something steeps.
 local function buildInfuser(model: Model, offset: Vector3, scale: number): BasePart
@@ -447,24 +356,6 @@ local function buildInfuser(model: Model, offset: Vector3, scale: number): BaseP
 	return marker
 end
 
--- Tilt the fire switch lever to show whether the fire is on.
-function CampService.setFireSwitch(camp: Camp, on: boolean)
-	local lever = camp.markers.lever
-	if lever:GetAttribute("On") == on then
-		return
-	end
-	lever:SetAttribute("On", on)
-	local plate = camp.markers.fire
-	local hinge = plate.CFrame
-		* CFrame.new(0, 0.25, 0)
-		* CFrame.Angles(math.rad(if on then 35 else -35), 0, 0)
-	lever.CFrame = hinge * CFrame.new(0, 1, 0)
-	local knob = lever.Parent and lever.Parent:FindFirstChild("Knob")
-	if knob and knob:IsA("BasePart") then
-		knob.CFrame = lever.CFrame * CFrame.new(0, 1, 0)
-	end
-end
-
 function CampService.onClaimed(listener: (Camp) -> ())
 	table.insert(claimedListeners, listener)
 	for _, camp in campsBySlot do
@@ -530,10 +421,14 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 	local equipment = model:FindFirstChild("Equipment")
 	if equipment then
 		ArenaStationAppearance.fitPreparation(equipment)
-		-- No woodpile any more: the fire is a switch at the cauldron.
+		-- No woodpile or fire switch: the heat dial on the cauldron screen is the fire.
 		local woodRack = equipment:FindFirstChild("WoodRack")
 		if woodRack then
 			woodRack:Destroy()
+		end
+		local oldSwitch = equipment:FindFirstChild("FireSwitch")
+		if oldSwitch then
+			oldSwitch:Destroy()
 		end
 	end
 	local binMarker = buildBin(model, Config.Camps.BinOffset, Config.Camps.ArenaScale)
@@ -547,8 +442,6 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 			end
 		end
 	end
-	local fireMarker, leverPart =
-		buildFireSwitch(model, Config.Camps.FireSwitchGap * Config.Camps.ArenaScale)
 	local profile = if owner then DataService.get(owner) else nil
 	CampDressing.apply(
 		model,
@@ -572,8 +465,6 @@ local function build(slot: number, owner: Player?, ownerName: string): Camp
 		cframe = cframe,
 		markers = {
 			cauldron = findPart(model, { "Equipment", "Cauldron", "Interact" }),
-			fire = fireMarker,
-			lever = leverPart,
 			cupboard = findPart(model, { "Equipment", "HerbCupboard", "Interact" }),
 			chop = findPart(model, { "Equipment", "ChoppingStation", "Interact" }),
 			grind = findPart(model, { "Equipment", "GrindingStation", "Interact" }),
