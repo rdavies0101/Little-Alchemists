@@ -154,7 +154,9 @@ local function updateRoute(player: Player, run: Run)
 			warn(`[Granny] route failed: {points}`)
 			return
 		end
-		if not points then
+		if points then
+			print(`[Granny] route for {player.Name}: {#points} points to {to}`)
+		else
 			warn(`[Granny] no walkable route for {player.Name} to {to}`)
 		end
 		remote:FireClient(player, {
@@ -188,6 +190,7 @@ function GrannyService.begin(player: Player, from: Vector3)
 		pathAt = 0,
 	}
 	runs[player] = run
+	print(`[Granny] {player.Name}: order in {order.districtName}, spot {order.spot}`)
 	send(player, run)
 end
 
@@ -209,6 +212,7 @@ function GrannyService.init()
 		local run = runs[player]
 		if run and run.districtId == districtId and run.stage == "board" then
 			run.stage = "deliver"
+			print(`[Granny] {player.Name}: accepted, stage deliver`)
 			send(player, run)
 		end
 	end)
@@ -221,11 +225,19 @@ function GrannyService.init()
 		end
 	end)
 	-- A client that (re)starts its guide asks where it stands.
-	remote.OnServerEvent:Connect(function(player: Player)
+	remote.OnServerEvent:Connect(function(player: Player, what: unknown)
 		if not RateLimiter.allow(player, "GrannyState", 1, 2) then
 			return
 		end
 		local run = runs[player]
+		if what == "portrait" then
+			-- The client could not find her model: build it again.
+			if run then
+				RequestService.ensureGrannyPortrait(player)
+				print(`[Granny] rebuilt portrait for {player.Name}`)
+			end
+			return
+		end
 		if run and DataService.get(player) then
 			send(player, run)
 		end

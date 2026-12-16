@@ -414,6 +414,11 @@ local function ensurePortrait(player: Player, request: RequestRules.Request)
 		return
 	end
 	holder.Parent = folder
+	if request.seed == GRANNY.GrannySeed then
+		-- Granny is never evicted by the cache: the guide stands her in the town
+		-- from this copy, and opening other districts' cards must not remove it.
+		return
+	end
 	local order = portraitOrder[player] or {}
 	portraitOrder[player] = order
 	table.insert(order, name)

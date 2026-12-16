@@ -46,6 +46,8 @@ local grannyModel: Model? = nil
 local grannyFor: Vector3? = nil
 local glowStroke: UIStroke? = nil
 local finishing = false
+local lastPortraitAsk = -10
+local remote: RemoteEvent
 
 local function make(className: string, props: { [string]: any }, parent: Instance?): any
 	local inst: any = Instance.new(className)
@@ -97,6 +99,12 @@ local function placeGranny(spot: Vector3)
 	local portraits = player:WaitForChild("PlayerGui"):FindFirstChild("RequestPortraits")
 	local source = portraits and portraits:FindFirstChild(tostring(GRANNY.GrannySeed))
 	if not source or not source:IsA("Model") then
+		-- Her model is missing: ask the server to build it again (at most every 3s).
+		if os.clock() - lastPortraitAsk > 3 then
+			lastPortraitAsk = os.clock()
+			warn("[Granny] her model is missing from RequestPortraits; asking the server")
+			remote:FireServer("portrait")
+		end
 		return
 	end
 	local clone = source:Clone()
@@ -120,9 +128,41 @@ local function placeGranny(spot: Vector3)
 	clone:PivotTo(CFrame.lookAt(at, lookTo))
 	local box, size = clone:GetBoundingBox()
 	clone:PivotTo(clone:GetPivot() + Vector3.new(0, groundY - (box.Y - size.Y / 2), 0))
+	local topBox, topSize = clone:GetBoundingBox()
+	-- A name tag so she stands out from the townsfolk (and shows through walls).
+	local tagAnchor = make("Part", {
+		Name = "TagAnchor",
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Transparency = 1,
+		Size = Vector3.one,
+		Position = Vector3.new(
+			topBox.Position.X,
+			topBox.Position.Y + topSize.Y / 2 + 1.5,
+			topBox.Position.Z
+		),
+	}, clone)
+	local tag = make("BillboardGui", {
+		Size = UDim2.fromOffset(110, 30),
+		AlwaysOnTop = true,
+		MaxDistance = 400,
+		Adornee = tagAnchor,
+	}, tagAnchor)
+	make("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = COLORS.paper,
+		Font = Enum.Font.GothamBold,
+		TextSize = 16,
+		TextColor3 = COLORS.ink,
+		Text = "👵 Granny",
+	}, tag)
+	make("UICorner", { CornerRadius = UDim.new(0, 8) }, tag:FindFirstChildOfClass("TextLabel"))
 	clone.Parent = Workspace
 	grannyModel = clone
 	grannyFor = spot
+	print(`[Granny] stands at {at}`)
 end
 
 local function setMarker(position: Vector3?, icon: string, lift: number)
@@ -198,6 +238,15 @@ local function pointArrow(here: Vector3?, active: boolean)
 	arrow.Visible = true
 end
 
+local lastNote = ""
+local function note(...)
+	local text = table.concat({ ... }, " ")
+	if text ~= lastNote then
+		lastNote = text
+		print("[Granny]", text)
+	end
+end
+
 local function stepInner()
 	if not state then
 		return
@@ -252,6 +301,7 @@ local function stepInner()
 		end
 		setMarker(state.spot, "👵", 11)
 	end
+	note(`stage={stage} map={mapOpen} trail={arrowOn} granny={grannyModel ~= nil}`)
 	pointArrow(here, arrowOn)
 end
 
@@ -466,7 +516,7 @@ function GrannyGuideController.init()
 end
 
 function GrannyGuideController.start()
-	local remote = Net.waitFor("GrannyState")
+	remote = Net.waitFor("GrannyState")
 	remote.OnClientEvent:Connect(onState)
 	RunService.Heartbeat:Connect(step)
 	remote:FireServer() -- ask where we stand (a respawned client resumes the guide)
