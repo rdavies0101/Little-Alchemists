@@ -434,6 +434,7 @@ type HudFields = {
 	cupboardTiles: ScrollingFrame,
 	heatDial: HeatDial.HeatDial,
 	recipePicker: any,
+	resultBox: Frame,
 	resultLabel: TextLabel,
 	resultArtwork: any,
 	resultPadding: UIPadding,
@@ -664,20 +665,29 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 
 	local recipePicker =
 		RecipePicker.new(playerGui, callbacks.onSelectRecipe, callbacks.onCloseRecipeMenu)
-	local resultLabel =
-		label(gui, "CollectedPotion", "", UDim2.new(0.85, 0, 0, 42), 17, COLORS.cream, true)
-	resultLabel.AnchorPoint = Vector2.new(0.5, 1)
-	resultLabel.Position = UDim2.new(0.5, 0, 1, -15)
-	resultLabel.BackgroundColor3 = COLORS.plum
-	resultLabel.BackgroundTransparency = 0.08
+	-- Collected-potion toast: a compact card, not a full-width bar. The art lives
+	-- on a Frame and the text on a child label, because a skin image drawn as a
+	-- child of a TextLabel covers that label's own text.
+	local resultBox = frame(gui, "CollectedPotion", UDim2.fromOffset(320, 46))
+	resultBox.AnchorPoint = Vector2.new(0.5, 0)
+	resultBox.Position = UDim2.fromScale(0.5, 0.2)
+	resultBox.BackgroundColor3 = COLORS.plum
+	resultBox.BackgroundTransparency = 0.08
+	resultBox.Visible = false
+	corner(resultBox, 10)
+	Skin.backdrop(resultBox, "EnchantedToast")
+	local resultLabel = label(resultBox, "Text", "", UDim2.fromScale(1, 1), 16, COLORS.cream, true)
+	resultLabel.BackgroundTransparency = 1
 	resultLabel.TextWrapped = true
-	resultLabel.Visible = false
-	corner(resultLabel, 10)
-	Skin.backdrop(resultLabel, "EnchantedToast")
+	resultLabel.TextScaled = false
+	resultLabel.ZIndex = 2
+	local resultScale = Instance.new("UIScale")
+	resultScale.Parent = resultBox
+	table.insert(scales, resultScale)
 	local resultPadding = Instance.new("UIPadding")
 	resultPadding.PaddingRight = UDim.new(0, 10)
 	resultPadding.Parent = resultLabel
-	local resultArtwork = PotionArtwork.mount(resultLabel, {
+	local resultArtwork = PotionArtwork.mount(resultBox, {
 		assets = EnchantedImages,
 		size = UDim2.fromOffset(37, 40),
 		position = UDim2.new(0, 26, 0.5, 0),
@@ -745,6 +755,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 		cupboardTiles = cupboardTiles,
 		heatDial = heatDial,
 		recipePicker = recipePicker,
+		resultBox = resultBox,
 		resultLabel = resultLabel,
 		resultArtwork = resultArtwork,
 		resultPadding = resultPadding,
@@ -787,7 +798,7 @@ function BrewHUD.setVisible(self: BrewHUD, visible: boolean)
 	self.topGui.Enabled = visible
 	if not visible then
 		self.recipePicker:render(false, {}, "")
-		self.resultLabel.Visible = false
+		self.resultBox.Visible = false
 		self.prepBillboard.Visible = false
 		self.chopLane:hide()
 		self.cutPanel:hide()
@@ -1002,14 +1013,14 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 			self.resultArtwork:Set(data)
 			local hasArt = data ~= nil and PotionArtwork.icon(EnchantedImages, data.typeId) ~= nil
 			self.resultPadding.PaddingLeft = UDim.new(0, if hasArt then 54 else 10)
-			self.resultLabel.Visible = true
+			self.resultBox.Visible = true
 			task.delay(4, function()
-				if self.resultLabel.Parent and self.lastResultKey == resultKey then
-					self.resultLabel.Visible = false
+				if self.resultBox.Parent and self.lastResultKey == resultKey then
+					self.resultBox.Visible = false
 				end
 			end)
 		else
-			self.resultLabel.Visible = false
+			self.resultBox.Visible = false
 		end
 	end
 	self.renderedOnce = true
