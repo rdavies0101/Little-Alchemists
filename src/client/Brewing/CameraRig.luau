@@ -203,6 +203,11 @@ function CameraRig.setView(newView: string)
 	view = newView
 end
 
+-- True while the player is working in their own camp (the town camera stays out).
+function CameraRig.inCamp(): boolean
+	return saved ~= nil
+end
+
 function CameraRig.enter()
 	local camera = Workspace.CurrentCamera
 	if saved or not camera then

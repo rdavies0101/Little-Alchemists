@@ -1103,6 +1103,17 @@ return table.freeze({
 		Overhead = table.freeze({
 			FieldOfView = 44,
 		}),
+		-- Camera out in the town (walking or on the broom): high and steep, looking
+		-- down from behind the player (Rob's preferred view, 2026-12-16). Players can
+		-- still turn it by dragging; pitch and distance are fixed. The camp keeps
+		-- its own camera.
+		Town = table.freeze({
+			Enabled = true,
+			PitchDegrees = 62, -- 90 = straight down
+			Distance = 44, -- studs from the player
+			FocusHeight = 2, -- studs above the player's root
+			FieldOfView = 70,
+		}),
 		-- Close view while stirring / preparing. Overhead view looks straight down;
 		-- the other views use this angled position (from the player's side).
 		Station = table.freeze({
