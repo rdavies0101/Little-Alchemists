@@ -2193,10 +2193,10 @@ function BrewingService.startTest(player: Player, kind: unknown): (boolean, stri
 	if not recipe then
 		return false, "No recipe step uses that minigame"
 	end
-	local step = recipe.steps[1]
+	local testStep = recipe.steps[1]
 	local brew = BrewRules.new(recipe, TUNING)
 	brew.lit = true
-	brew.heat = (step.heat[1] + step.heat[2]) / 2
+	brew.heat = (testStep.heat[1] + testStep.heat[2]) / 2
 	brew.dial = brew.heat
 	session.testing = true
 	session.brew = brew
@@ -2204,13 +2204,13 @@ function BrewingService.startTest(player: Player, kind: unknown): (boolean, stri
 	session.cupboardOpen = false
 	session.lastResult = nil
 	session.message = nil
-	session.carry = { kind = "ingredient", ingredientId = step.ingredientId, prepared = false }
+	session.carry = { kind = "ingredient", ingredientId = testStep.ingredientId, prepared = false }
 	refreshCarryVisual(session)
 	if kind == "stir" then
 		-- Skip prep and go straight to the cauldron with the ingredient in.
 		session.carry = nil
 		clearCarryVisual(session)
-		BrewRules.add(brew, step.ingredientId :: string, true, 1)
+		BrewRules.add(brew, testStep.ingredientId :: string, true, 1)
 		session.mode = "stir"
 	elseif kind == "infuse" then
 		interactInfuse(session)
