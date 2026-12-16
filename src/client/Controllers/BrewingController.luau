@@ -361,7 +361,7 @@ end
 -- The guided first order: one entry per stage. `step` counts from 1 of
 -- STEP_COUNT; `explain` says what is about to happen so the player is never
 -- surprised by the next screen. Stages missing here show only the arrow.
-local STEP_COUNT = 9
+local STEP_COUNT = 8
 local directions: { [string]: { step: number, title: string, explain: string } } = {
 	start = {
 		step = 1,
@@ -373,48 +373,43 @@ local directions: { [string]: { step: number, title: string, explain: string } }
 		title = "Pick the recipe",
 		explain = "Tap Healing I. It only needs one ingredient.",
 	},
-	heat = {
-		step = 2,
-		title = "Turn up the heat",
-		explain = "The cauldron starts cold. Use it, then turn the heat dial up from 0.",
-	},
 	cupboard = {
-		step = 3,
+		step = 2,
 		title = "Fetch an ingredient",
-		explain = "The fire's up! Open the cupboard to grab a Coppercarrot.",
+		explain = "Open the cupboard to grab a Coppercarrot.",
 	},
 	pick = {
-		step = 3,
+		step = 2,
 		title = "Take a Coppercarrot",
 		explain = "Tap it. You'll carry it to the chopping board next.",
 	},
 	chop = {
-		step = 4,
+		step = 3,
 		title = "Prepare it",
 		explain = "Take it to the chopping board. Chopping is a quick timing game.",
 	},
 	add = {
-		step = 5,
+		step = 4,
 		title = "Add it to the cauldron",
 		explain = "Drop the chopped Coppercarrot in. Stirring comes next.",
 	},
 	stir = {
-		step = 6,
+		step = 5,
 		title = "Stir the potion",
-		explain = "Use the cauldron again, then stir at a steady speed until it's done.",
+		explain = "Use the cauldron again. Set the heat dial to the gold, then stir at a steady speed until it's done.",
 	},
 	collect = {
-		step = 7,
+		step = 6,
 		title = "Collect your potion",
 		explain = "It's ready! Take it from the cauldron.",
 	},
 	serve = {
-		step = 8,
+		step = 7,
 		title = "Serve your customer",
 		explain = "Hand it over to earn your first gold. Better potions pay more.",
 	},
 	market = {
-		step = 9,
+		step = 8,
 		title = "Run out to the market",
 		explain = "Leave by the entrance and follow the lane out to the market, between the camps and the town wall. Townsfolk there want potions.",
 	},

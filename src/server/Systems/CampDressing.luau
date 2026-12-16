@@ -53,6 +53,47 @@ local function flatten(model: Model, origin: CFrame)
 	end
 end
 
+-- The template's purple liquid disc (with its bubbles and spoon) was sized for
+-- the old 2.9-wide body, so on the dressed cauldron it floated above and wider
+-- than the rim. Shrink and lower it to sit just inside the dressed rim.
+-- The fractions are guesses from screenshots: tune here if it still looks off.
+local LIQUID_WIDTH_FRACTION = 0.66 -- liquid diameter / cauldron mesh width
+local LIQUID_HEIGHT_FRACTION = 0.82 -- liquid surface height / cauldron mesh height
+
+local function fitLiquid(cauldron: Instance, marker: BasePart, visual: BasePart)
+	local liquidModel = cauldron:FindFirstChild("Liquid")
+	local surface = liquidModel and liquidModel:FindFirstChild("LiquidSurface")
+	if not liquidModel or not surface or not surface:IsA("BasePart") then
+		return
+	end
+	local oldCenter = surface.Position
+	local oldDiameter = math.max(surface.Size.Y, surface.Size.Z)
+	local k = visual.Size.X * LIQUID_WIDTH_FRACTION / oldDiameter
+	local newCenter = Vector3.new(
+		marker.Position.X,
+		marker.Position.Y + visual.Size.Y * LIQUID_HEIGHT_FRACTION,
+		marker.Position.Z
+	)
+	local parts: { BasePart } = {}
+	for _, root in { liquidModel, cauldron:FindFirstChild("Spoon") } do
+		if root then
+			if root:IsA("BasePart") then
+				table.insert(parts, root)
+			end
+			for _, part in root:GetDescendants() do
+				if part:IsA("BasePart") then
+					table.insert(parts, part)
+				end
+			end
+		end
+	end
+	for _, part in parts do
+		local offset = part.Position - oldCenter
+		part.Size = part.Size * k
+		part.CFrame = part.CFrame.Rotation + newCenter + offset * k
+	end
+end
+
 local function fitWorkshopCauldron(model: Model, tier: string)
 	local assets = ServerStorage:FindFirstChild("Assets")
 	local kit = assets and assets:FindFirstChild("GuildWorkshopKit")
@@ -91,6 +132,7 @@ local function fitWorkshopCauldron(model: Model, tier: string)
 		end
 	end
 	visual.Parent = cauldron
+	fitLiquid(cauldron, marker, visual)
 end
 
 function CampDressing.apply(model: Model, origin: CFrame, tier: string): boolean

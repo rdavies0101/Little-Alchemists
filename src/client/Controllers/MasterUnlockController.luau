@@ -28,7 +28,7 @@ function MasterUnlockController.start()
 	-- Under the Reset button; 44 studs-high touch target for phones.
 	local button = Instance.new("TextButton")
 	button.BackgroundColor3 = Color3.fromRGB(120, 136, 93)
-	button.Position = UDim2.fromOffset(12, 196)
+	button.Position = UDim2.fromOffset(12, 130)
 	button.Size = UDim2.fromOffset(110, 44)
 	button.Font = Enum.Font.FredokaOne
 	button.Text = "Unlock all"

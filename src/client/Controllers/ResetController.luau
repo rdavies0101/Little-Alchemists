@@ -49,7 +49,7 @@ function ResetController.start()
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	local open = makeButton(gui, "Reset", COLORS.plum, UDim2.fromOffset(76, 36))
-	open.Position = UDim2.fromOffset(12, 150)
+	open.Position = UDim2.fromOffset(12, 84)
 
 	local panel = Instance.new("Frame")
 	panel.Visible = false

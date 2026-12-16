@@ -81,7 +81,8 @@ function BrewRules.heatBand(
 	return { low + drift, high + drift }
 end
 
--- Is the heat on? The dial starts at 0 (off); turning it up lights the fire.
+-- Is the fire showing? Only the look (flames, glow): stirring never needs it.
+-- The player sets the temperature on the dial once stirring starts.
 function BrewRules.heating(state: BrewState): boolean
 	return state.dial > 0
 end
@@ -149,12 +150,7 @@ end
 -- Ingredient must match the unlocked card and be prepared if the card says so.
 function BrewRules.canAdd(state: BrewState, ingredientId: string, prepared: boolean): boolean
 	local step = BrewRules.current(state)
-	if
-		not step
-		or state.added
-		or not BrewRules.heating(state)
-		or step.ingredientId ~= ingredientId
-	then
+	if not step or state.added or step.ingredientId ~= ingredientId then
 		return false
 	end
 	if step.prep ~= nil and not prepared then

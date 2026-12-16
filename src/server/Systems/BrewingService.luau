@@ -599,9 +599,6 @@ local function hint(session: Session): string
 			return `Start steeping {ingredientName(plannedSteep.ingredientId)} from the cupboard`
 		end
 	end
-	if not BrewRules.heating(brew) then
-		return "Open the cauldron and turn the heat dial up"
-	end
 	if carry then
 		local held = ingredientName(carry.ingredientId)
 		if carry.ingredientId ~= step.ingredientId then
@@ -723,9 +720,6 @@ local function nextStation(session: Session): string?
 		and pendingInfuseStep(brew)
 	then
 		return "cupboard"
-	end
-	if not BrewRules.heating(brew) and not brew.added then
-		return "cauldron"
 	end
 	if not brew.added then
 		return "cupboard"
@@ -900,7 +894,6 @@ local function guidance(session: Session): (string?, Vector3?, string?)
 		stage = if session.potionReady
 			then "collect"
 			elseif not brewLocked(session) then "start"
-			elseif session.brew and not BrewRules.heating(session.brew) then "heat"
 			elseif session.carry then "add"
 			else "stir"
 	end
@@ -1149,9 +1142,7 @@ local function interactCauldron(session: Session)
 		session.carry = nil
 		clearCarryVisual(session)
 		cue(session, "Add")
-		say(session, "Added! Stir at the right pace to brew")
-	elseif not BrewRules.heating(brew) then
-		say(session, "Turn the heat dial up first: open the cauldron and set it")
+		say(session, "Added! Stir, and set the heat dial as you start")
 	elseif id and id ~= (BrewRules.current(brew) :: Types.RecipeStep).ingredientId then
 		say(session, "Finish this recipe card first")
 	else
@@ -2120,9 +2111,13 @@ function endTest(session: Session, message: string?)
 end
 
 -- A one-step recipe using the first catalog step of the wanted kind.
-local function testRecipe(kind: TestKind): Types.Recipe?
+-- With an ingredient id, the step must use that ingredient.
+local function testRecipe(kind: TestKind, ingredientId: string?): Types.Recipe?
 	for _, recipe in Recipes.list do
 		for _, s in recipe.steps do
+			if ingredientId ~= nil and s.ingredientId ~= ingredientId then
+				continue
+			end
 			if (s.prep == nil and kind == "stir") or (s.prep == kind) then
 				local test = table.clone(recipe)
 				test.id = "test_" .. kind
@@ -2137,7 +2132,11 @@ local function testRecipe(kind: TestKind): Types.Recipe?
 end
 
 -- Returns ok, message for the test menu.
-function BrewingService.startTest(player: Player, kind: unknown): (boolean, string)
+function BrewingService.startTest(
+	player: Player,
+	kind: unknown,
+	ingredient: unknown?
+): (boolean, string)
 	local session = sessions[player]
 	if typeof(kind) ~= "string" or not TEST_KINDS[kind] then
 		return false, "Unknown minigame"
@@ -2154,7 +2153,12 @@ function BrewingService.startTest(player: Player, kind: unknown): (boolean, stri
 	if brewLocked(session) or session.mode ~= "arena" then
 		return false, "Finish your current brew first"
 	end
-	local recipe = testRecipe(kind :: TestKind)
+	if
+		ingredient ~= nil and (typeof(ingredient) ~= "string" or not Ingredients.byId[ingredient])
+	then
+		return false, "Unknown ingredient"
+	end
+	local recipe = testRecipe(kind :: TestKind, ingredient :: string?)
 	if not recipe then
 		return false, "No recipe step uses that minigame"
 	end
