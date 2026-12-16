@@ -23,6 +23,25 @@ export type Snapshot = {
 	best: { [string]: number }, -- recipeId -> best stars brewed (1-3)
 	satchel: number,
 	capacity: number,
+	requests: { Request }?, -- delivery requests (accepted first)
+}
+
+export type Request = {
+	districtId: string,
+	districtName: string,
+	accepted: boolean,
+	potionName: string,
+	count: number,
+	wish: string,
+	message: string,
+	customerRole: string?,
+	customerHome: string?,
+	rarityName: string,
+	gold: number,
+	xp: number,
+	ingredientName: string?,
+	ingredientCount: number,
+	recipeName: string?,
 }
 
 export type Row = {
@@ -34,6 +53,7 @@ export type Row = {
 
 export type Page = {
 	skill: string?,
+	districtId: string?, -- shows a "Show on map" button for this district
 	title: string,
 	recipeId: string?,
 	subtitle: string?,
@@ -145,6 +165,65 @@ local function alchemist(snap: Snapshot): Chapter
 	return { id = "alchemist", title = "My Alchemist", pages = { overview, potions } }
 end
 
+local function requests(snap: Snapshot): Chapter
+	local list = snap.requests or {}
+	local pages: { Page } = {}
+	local waiting: { Row } = {}
+	local acceptedCount = 0
+	for _, r in list do
+		if r.accepted then
+			acceptedCount += 1
+			local who = r.customerRole or "Customer"
+			local rows: { Row } = {
+				{ label = "Customer", value = `{who} ({r.rarityName})` },
+				{ label = "District", value = r.districtName },
+				{ label = "Potion", value = `{r.count} x {r.potionName}` },
+				{ label = "Quality", value = r.wish },
+				{ label = "Reward", value = `{r.gold} gold, {r.xp} XP` },
+			}
+			if r.ingredientName and r.ingredientCount > 0 then
+				table.insert(
+					rows,
+					{ label = "Bonus", value = `{r.ingredientCount} x {r.ingredientName}` }
+				)
+			end
+			if r.recipeName then
+				table.insert(rows, { label = "Teaches", value = r.recipeName })
+			end
+			if r.customerHome and r.customerHome ~= "" then
+				table.insert(rows, { label = "Lives at", value = r.customerHome })
+			end
+			table.insert(pages, {
+				title = r.districtName,
+				subtitle = `To deliver: {r.count} x {r.potionName}`,
+				districtId = r.districtId,
+				rows = rows,
+				note = `"{r.message}"`,
+			})
+		else
+			table.insert(waiting, {
+				label = r.districtName,
+				value = `{r.count} x {r.potionName}`,
+			})
+		end
+	end
+	if #waiting > 0 then
+		table.insert(waiting, 1, { heading = true, label = "Waiting on the notice board" })
+	end
+	local overview: Page = {
+		title = "Delivery requests",
+		subtitle = if acceptedCount > 0
+			then "Accepted orders are on the next pages."
+			else "No accepted orders yet.",
+		rows = waiting,
+		note = if snap.ready
+			then "Use a notice board to accept an order, then deliver it to its district."
+			else "Fetching your notes…",
+	}
+	table.insert(pages, 1, overview)
+	return { id = "requests", title = "Requests", pages = pages }
+end
+
 local function recipes(snap: Snapshot): Chapter
 	local pages: { Page } = {}
 	for _, recipe in Recipes.list do
@@ -232,7 +311,7 @@ function CodexPages.build(snap: Snapshot): { Chapter }
 			{ title = "Merchant", skill = "Merchant", rows = {} },
 		},
 	}
-	return { alchemist(snap), skills, recipes(snap), ingredients() }
+	return { alchemist(snap), skills, requests(snap), recipes(snap), ingredients() }
 end
 
 return CodexPages
