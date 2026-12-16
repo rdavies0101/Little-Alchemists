@@ -96,6 +96,7 @@ type Session = {
 	lastPrepGrade: Types.PrepGrade?, -- shown in the snapshot after a prep
 	recipeMenuOpen: boolean,
 	lastInside: Vector3?, -- last position seen inside the camp
+	testing: boolean, -- a minigame test (Config.Testing.MinigameTest) is running
 }
 
 local BrewingService = {}
@@ -144,7 +145,13 @@ local function rootOf(player: Player): BasePart?
 	return nil
 end
 
+-- Ends a minigame test without paying out anything (defined with the test API).
+local endTest: (Session, string?) -> ()
+
 local function near(session: Session, key: StationKey): boolean
+	if session.testing then
+		return true -- test minigames run from anywhere in the camp
+	end
 	local root = rootOf(session.player)
 	if not root then
 		return false
@@ -494,7 +501,7 @@ end
 -- Put the held item back. Ingredients return to stock.
 local function returnCarry(session: Session)
 	local carry = session.carry
-	if carry and carry.kind == "ingredient" and carry.ingredientId then
+	if carry and carry.kind == "ingredient" and carry.ingredientId and not session.testing then
 		InventoryService.refund(session.player, carry.ingredientId)
 	end
 	session.carry = nil
@@ -503,6 +510,9 @@ local function returnCarry(session: Session)
 end
 
 local function deactivate(session: Session)
+	if session.testing then
+		endTest(session, nil)
+	end
 	if session.mode == "prep" and session.carry then
 		-- Leaving mid-prep keeps the raw ingredient in hand; returnCarry restocks it.
 		session.carry.prepared = false
@@ -1183,6 +1193,14 @@ local function finishPrep(session: Session, score: number)
 		carry.prepGrade = grade
 	end
 	session.lastPrepGrade = grade
+	if session.testing then
+		cue(session, "Prepared")
+		endTest(
+			session,
+			`Test done: {PrepRules.GRADE_LABEL[grade]} ({math.floor(score * 100 + 0.5)}%)`
+		)
+		return
+	end
 	toArena(session)
 	refreshCarryVisual(session)
 	cue(session, "Prepared")
@@ -1419,7 +1437,9 @@ local function clearInfusion(session: Session)
 	if not infusion then
 		return
 	end
-	InventoryService.refund(session.player, infusion.ingredientId)
+	if not session.testing then
+		InventoryService.refund(session.player, infusion.ingredientId)
+	end
 	session.infusion = nil
 	session.readyInfusion = nil
 	setJarColor(session, nil)
@@ -1617,6 +1637,10 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		return
 	end
 	if verb == "back" then
+		if session.testing then
+			endTest(session, "Test stopped")
+			return
+		end
 		if session.mode == "prep" and session.carry then
 			session.carry.prepared = false
 			refreshCarryVisual(session)
@@ -1912,6 +1936,7 @@ local function onCampClaimed(camp: Camp)
 		lastPrepGrade = nil,
 		recipeMenuOpen = false,
 		lastInside = nil,
+		testing = false,
 	}
 	sessions[player] = session
 	camp.model:SetAttribute("LiquidColor", BrewRules.BASE_COLOR)
@@ -2015,6 +2040,13 @@ local function step(session: Session, dt: number)
 		if result == "completed" then
 			local quality = BrewRules.quality(brew, TUNING)
 			local label, stars = qualityBand(quality)
+			if session.testing then
+				cue(session, "Complete")
+				endTest(session, `Test done: {label} ({quality}%)`)
+				publishEffects(session)
+				send(session)
+				return
+			end
 			-- The potion waits at the cauldron until the owner collects it.
 			session.finished = {
 				recipeId = brew.recipe.id,
@@ -2087,6 +2119,128 @@ function BrewingService.allowsMove(player: Player, destination: Vector3?): boole
 		return false
 	end
 	return true
+end
+
+-- Minigame tests (Config.Testing.MinigameTest) ---------------------------------
+-- The test menu launches one minigame straight away with a throwaway one-step
+-- brew. While `session.testing` is set, station distance is ignored, no
+-- ingredient is taken from stock and no potion, XP or gold is paid out.
+
+type TestKind = "chop" | "grind" | "pluck" | "infuse" | "stir"
+
+local TEST_KINDS: { [string]: boolean } = {
+	chop = true,
+	grind = true,
+	pluck = true,
+	infuse = true,
+	stir = true,
+}
+
+function endTest(session: Session, message: string?)
+	if not session.testing then
+		return
+	end
+	session.testing = false
+	session.infusion = nil
+	session.readyInfusion = nil
+	setJarColor(session, nil)
+	session.brew = nil
+	session.carry = nil
+	clearCarryVisual(session)
+	toArena(session)
+	if message then
+		say(session, message)
+	end
+	session.dirty = true
+end
+
+-- A one-step recipe using the first catalog step of the wanted kind.
+local function testRecipe(kind: TestKind): Types.Recipe?
+	for _, recipe in Recipes.list do
+		for _, s in recipe.steps do
+			if (s.prep == nil and kind == "stir") or (s.prep == kind) then
+				local test = table.clone(recipe)
+				test.id = "test_" .. kind
+				test.name = "Test"
+				test.batch = 1
+				test.steps = { table.clone(s) }
+				return test
+			end
+		end
+	end
+	return nil
+end
+
+-- Returns ok, message for the test menu.
+function BrewingService.startTest(player: Player, kind: unknown): (boolean, string)
+	local session = sessions[player]
+	if typeof(kind) ~= "string" or not TEST_KINDS[kind] then
+		return false, "Unknown minigame"
+	end
+	if not session or not session.active or not rootOf(player) then
+		return false, "Stand in your own camp first"
+	end
+	if order(player) >= 0 then
+		return false, "Finish or skip the intro tour first"
+	end
+	if session.testing then
+		endTest(session, nil)
+	end
+	if brewLocked(session) or session.mode ~= "arena" then
+		return false, "Finish your current brew first"
+	end
+	local recipe = testRecipe(kind :: TestKind)
+	if not recipe then
+		return false, "No recipe step uses that minigame"
+	end
+	local step = recipe.steps[1]
+	local brew = BrewRules.new(recipe, TUNING)
+	brew.lit = true
+	brew.heat = (step.heat[1] + step.heat[2]) / 2
+	brew.dial = brew.heat
+	session.testing = true
+	session.brew = brew
+	session.recipeMenuOpen = false
+	session.cupboardOpen = false
+	session.lastResult = nil
+	session.message = nil
+	session.carry = { kind = "ingredient", ingredientId = step.ingredientId, prepared = false }
+	refreshCarryVisual(session)
+	if kind == "stir" then
+		-- Skip prep and go straight to the cauldron with the ingredient in.
+		session.carry = nil
+		clearCarryVisual(session)
+		BrewRules.add(brew, step.ingredientId :: string, true, 1)
+		session.mode = "stir"
+	elseif kind == "infuse" then
+		interactInfuse(session)
+	else
+		interactPrep(session, kind :: Types.PrepKind)
+	end
+	session.dirty = true
+	return true, "Test started"
+end
+
+-- Infuse tests: pull the jar (the same as the Steeping jar prompt).
+function BrewingService.pullTest(player: Player): (boolean, string)
+	local session = sessions[player]
+	if not session or not session.testing or not (session.infusion or session.readyInfusion) then
+		return false, "No steeping test running"
+	end
+	interactInfuse(session)
+	local carry = session.carry
+	if carry and carry.prepared then
+		local grade: Types.PrepGrade = carry.prepGrade or PrepRules.scoreGrade(carry.prepScore or 0)
+		endTest(session, `Test done: {PrepRules.GRADE_LABEL[grade]}`)
+	end
+	return true, "Pulled"
+end
+
+function BrewingService.stopTest(player: Player)
+	local session = sessions[player]
+	if session then
+		endTest(session, "Test stopped")
+	end
 end
 
 function BrewingService.init()
