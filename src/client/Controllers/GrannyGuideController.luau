@@ -41,6 +41,9 @@ local trail
 local marker: BillboardGui
 local markerHalo: Frame
 local markerIcon: TextLabel
+local markerName: TextLabel
+local showChip: TextButton
+local panelHidden = false
 local markerAnchor: Part
 local grannyModel: Model? = nil
 local grannyFor: Vector3? = nil
@@ -75,6 +78,9 @@ local function clear()
 	gui.Enabled = false
 	marker.Enabled = false
 	arrow.Visible = false
+	panelHidden = false
+	panel.Visible = true
+	showChip.Visible = false
 	if grannyModel then
 		grannyModel:Destroy()
 		grannyModel = nil
@@ -165,7 +171,7 @@ local function placeGranny(spot: Vector3)
 	print(`[Granny] stands at {at}`)
 end
 
-local function setMarker(position: Vector3?, icon: string, lift: number)
+local function setMarker(position: Vector3?, icon: string, lift: number, name: string?)
 	if not position then
 		marker.Enabled = false
 		return
@@ -173,7 +179,17 @@ local function setMarker(position: Vector3?, icon: string, lift: number)
 	markerAnchor.Position = position
 	marker.StudsOffsetWorldSpace = Vector3.new(0, lift, 0)
 	markerIcon.Text = icon
+	markerName.Text = name or ""
+	markerName.Visible = name ~= nil
 	marker.Enabled = true
+end
+
+-- Hide or show the guide's text bubble. The light trail, arrow, glowing marker and
+-- Granny's name tag never depend on it: they stay on whether it is open or not.
+local function setPanelHidden(hidden: boolean)
+	panelHidden = hidden
+	panel.Visible = not hidden
+	showChip.Visible = hidden
 end
 
 local function setText(text: string)
@@ -234,6 +250,7 @@ local function pointArrow(here: Vector3?, active: boolean)
 	-- Screen up = camera forward; screen right = camera right (right = forward rotated -90).
 	local right = Vector2.new(-forward.Y, forward.X)
 	local angle = math.deg(math.atan2(wanted:Dot(right), wanted:Dot(forward)))
+	arrow.Position = UDim2.new(0.5, 0, 0, if panelHidden then 104 else 112)
 	arrow.Rotation = angle - 90 -- the glyph points right at 0; screen-up is -90
 	arrow.Visible = true
 end
@@ -252,7 +269,7 @@ local function stepInner()
 		return
 	end
 	local beat = math.sin(os.clock() * 4)
-	markerHalo.Size = UDim2.fromScale(0.86 + 0.14 * beat, 0.86 + 0.14 * beat)
+	markerHalo.Size = UDim2.fromOffset(76 + 12 * beat, 76 + 12 * beat)
 	markerHalo.BackgroundTransparency = 0.55 + 0.15 * beat
 	local here = rootPosition()
 	local stage = state.stage
@@ -279,7 +296,7 @@ local function stepInner()
 				"Granny's order is on the notice board. Follow the light there, then use the board."
 			)
 			trail:setTarget(state.board)
-			setMarker(state.board, "📜", 9)
+			setMarker(state.board, "📜", 9, "Notice board")
 			arrowOn = true
 		end
 	elseif stage == "deliver" then
@@ -299,7 +316,7 @@ local function stepInner()
 			trail:setTarget(nil)
 			arrowOn = false
 		end
-		setMarker(state.spot, "👵", 11)
+		setMarker(state.spot, "👵", 11, "Granny")
 	end
 	note(`stage={stage} map={mapOpen} trail={arrowOn} granny={grannyModel ~= nil}`)
 	pointArrow(here, arrowOn)
@@ -323,6 +340,7 @@ local function showDone(payload)
 	end
 	glowPlate(nil)
 	finishing = true
+	setPanelHidden(false)
 	setText(
 		"Thank you, {name}! That potion is just what I needed. I've put "
 			.. payload.ingredientCount
@@ -359,6 +377,9 @@ local function onState(payload)
 	end
 	finishing = false
 	okButton.Visible = false
+	if not state or state.stage ~= payload.stage then
+		setPanelHidden(false) -- a new step shows its bubble again
+	end
 	state = payload
 	gui.Enabled = true
 end
@@ -410,7 +431,7 @@ local function build()
 	arrow = make("TextLabel", {
 		Name = "Way",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 1, 6),
+		Position = UDim2.new(0.5, 0, 0, 112),
 		Size = UDim2.fromOffset(46, 46),
 		BackgroundColor3 = COLORS.paper,
 		Font = Enum.Font.GothamBold,
@@ -418,7 +439,7 @@ local function build()
 		TextColor3 = COLORS.ink,
 		Text = "➤",
 		Visible = false,
-	}, panel)
+	}, gui)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, arrow)
 	make("UIStroke", { Color = COLORS.gold, Thickness = 3 }, arrow)
 
@@ -468,8 +489,25 @@ local function build()
 	}, panel)
 	skip.Activated:Connect(function()
 		if not finishing then
-			clear()
+			setPanelHidden(true)
 		end
+	end)
+	showChip = make("TextButton", {
+		Name = "ShowGuide",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 62),
+		Size = UDim2.fromOffset(120, 36),
+		BackgroundColor3 = COLORS.paper,
+		Font = Enum.Font.GothamBold,
+		TextSize = 15,
+		TextColor3 = COLORS.ink,
+		Text = "Show guide",
+		Visible = false,
+	}, gui)
+	make("UICorner", { CornerRadius = UDim.new(0, 10) }, showChip)
+	make("UIStroke", { Color = COLORS.gold, Thickness = 2 }, showChip)
+	showChip.Activated:Connect(function()
+		setPanelHidden(false)
 	end)
 
 	-- The glowing icon over the notice board / Granny's door.
@@ -484,7 +522,7 @@ local function build()
 	}, Workspace)
 	marker = make("BillboardGui", {
 		Name = "GrannyMarker",
-		Size = UDim2.fromOffset(88, 88),
+		Size = UDim2.fromOffset(130, 124),
 		AlwaysOnTop = true,
 		MaxDistance = 1200,
 		Adornee = markerAnchor,
@@ -492,22 +530,36 @@ local function build()
 	}, playerGui)
 	markerHalo = make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
+		Position = UDim2.new(0.5, 0, 0, 44),
+		Size = UDim2.fromOffset(88, 88),
 		BackgroundColor3 = COLORS.gold,
 		BackgroundTransparency = 0.55,
 	}, marker)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, markerHalo)
 	markerIcon = make("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.68, 0.68),
+		Position = UDim2.new(0.5, 0, 0, 44),
+		Size = UDim2.fromOffset(60, 60),
 		BackgroundColor3 = COLORS.paper,
 		TextSize = 30,
 		Text = "",
 	}, marker)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, markerIcon)
 	make("UIStroke", { Color = COLORS.gold, Thickness = 3 }, markerIcon)
+	-- The name plate under the icon ("Granny", "Notice board"): shows through walls.
+	markerName = make("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 92),
+		Size = UDim2.fromOffset(120, 26),
+		BackgroundColor3 = COLORS.paper,
+		Font = Enum.Font.GothamBold,
+		TextSize = 17,
+		TextColor3 = COLORS.ink,
+		Text = "",
+		Visible = false,
+	}, marker)
+	make("UICorner", { CornerRadius = UDim.new(0, 8) }, markerName)
+	make("UIStroke", { Color = COLORS.gold, Thickness = 2 }, markerName)
 end
 
 function GrannyGuideController.init()
