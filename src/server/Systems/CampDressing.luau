@@ -153,6 +153,19 @@ local function fitWorkshopCauldron(model: Model, tier: string)
 	if previous then
 		previous:Destroy()
 	end
+	-- The old pot's side pipe (Outlet) is a tan cylinder that lay on the floor
+	-- beside the dressed cauldron, pointing at the player. Nothing uses it.
+	local outlet = cauldron:FindFirstChild("Outlet")
+	if outlet then
+		for _, part in outlet:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.Transparency = 1
+				part.CanCollide = false
+				part.CanQuery = false
+				part.CanTouch = false
+			end
+		end
+	end
 	for _, name in { "Hearth", "Body" } do
 		local legacy = cauldron:FindFirstChild(name)
 		if legacy then
