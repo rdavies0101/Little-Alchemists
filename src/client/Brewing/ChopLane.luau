@@ -48,6 +48,9 @@ type Fields = {
 	root: Frame,
 	track: TextButton,
 	notes: { Frame },
+	rings: { UIStroke },
+	clockOffset: number,
+	lastSync: number,
 	popup: TextLabel,
 	popupArt: ImageLabel,
 	popupScale: UIScale,
@@ -199,6 +202,9 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 		root = root,
 		track = track,
 		notes = {},
+		rings = {},
+		clockOffset = 0,
+		lastSync = 0,
 		popup = popup,
 		popupArt = popupArt,
 		popupScale = popupScale,
@@ -300,6 +306,7 @@ function ChopLane.show(
 			note:Destroy()
 		end
 		self.notes = {}
+		self.rings = {}
 		for i = 1, #self.times do
 			local note = Instance.new("Frame")
 			note.Name = `Note{i}`
@@ -316,6 +323,7 @@ function ChopLane.show(
 			ring.Color = if accent then Color3.fromRGB(255, 218, 149) else COLORS.gold
 			ring.Thickness = if accent then 4 else 2
 			ring.Parent = note
+			self.rings[i] = ring
 			Skin.backdrop(note, "LA_Chop_NoteRound")
 			self.notes[i] = note
 		end
@@ -330,6 +338,8 @@ function ChopLane.show(
 	self.server = table.clone(results)
 	if not self.root.Visible then
 		self.root.Visible = true
+		self.clockOffset = Workspace:GetServerTimeNow() - os.clock()
+		self.lastSync = os.clock()
 		self.connection = RunService.RenderStepped:Connect(function()
 			self:_draw()
 		end)
@@ -368,7 +378,15 @@ function ChopLane.tap(self: ChopLane, now: number)
 end
 
 function ChopLane._draw(self: ChopLane)
-	local t = Workspace:GetServerTimeNow() - self.start
+	-- Drive the notes from the local clock plus a slowly corrected offset to
+	-- server time, so a server-time re-sync never makes the notes jump.
+	local clock = os.clock()
+	if clock - self.lastSync >= 1 then
+		self.lastSync = clock
+		local target = Workspace:GetServerTimeNow() - clock
+		self.clockOffset += (target - self.clockOffset) * 0.2
+	end
+	local t = clock + self.clockOffset - self.start
 	local laneSeconds = PrepRules.chopTravelSeconds(self.pattern, self.timeScale)
 	local missWindow = PrepRules.chopMissSeconds(self.pattern, self.timeScale)
 	local played, good = 0, 0
@@ -387,13 +405,22 @@ function ChopLane._draw(self: ChopLane)
 			note.Visible = true
 			local x = BLADE_X + (FAR_X - BLADE_X) * (ahead / laneSeconds)
 			note.Position = UDim2.new(0, x, 0.5, 0)
-			-- Notes brighten as they near the blade.
+			-- Notes are dim far away and brighten near the blade. They fade in
+			-- at the far end and fade out after the blade instead of popping.
 			local fade = math.clamp(ahead / laneSeconds, 0, 0.6)
+			local appear = math.clamp((laneSeconds - ahead) / (laneSeconds * 0.12), 0, 1)
+			local vanish = if ahead < 0 then math.clamp(-ahead / missWindow, 0, 1) else 0
+			local transparency = fade + (1 - fade) * (1 - appear)
+			transparency += (1 - transparency) * vanish
 			local art = Skin.of(note)
 			if art then
-				art.ImageTransparency = fade
+				art.ImageTransparency = transparency
 			else
-				note.BackgroundTransparency = fade
+				note.BackgroundTransparency = transparency
+			end
+			local ring = self.rings[i]
+			if ring then
+				ring.Transparency = transparency
 			end
 		end
 	end
