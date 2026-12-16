@@ -302,7 +302,18 @@ return table.freeze({
 
 	-- TEST SETTINGS for playtesting the selling loop. Turn both off before any
 	-- real economy balancing: they hand out free potions and fill the hub.
-	FirstOrder = table.freeze({ Recipe = "coppercarrot_tonic", Gold = 30 }),
+	-- The guided first order (Granny's delivery): brew one Healing I at your own
+	-- camp, collect it, take Granny's request at the notice board and carry it
+	-- to her. Gold and the ingredient come from her request at hand-in.
+	FirstOrder = table.freeze({
+		Recipe = "coppercarrot_tonic",
+		Gold = 30,
+		Ingredient = "coppercarrot", -- gift on hand-in, so the next brew is possible
+		IngredientCount = 4,
+		GrannySeed = 1999, -- portrait key for Granny (above Requests.Portraits)
+		GrannyName = "Granny",
+		TrailRange = 22, -- studs from Granny at which the light trail stops
+	}),
 	RecipeShop = table.freeze({
 		Prices = table.freeze({ 60, 180, 450 }),
 		Starters = table.freeze(
@@ -792,6 +803,9 @@ return table.freeze({
 	}),
 
 	Selling = table.freeze({
+		-- Customer rushes (waves of market customers on the plaza routes). Off
+		-- while deliveries are the focus of the early game.
+		RushesEnabled = false,
 		-- Grey-box customers who buy potions from any player's satchel. All numbers
 		-- are playtest starting points. Customers stand at map markers tagged
 		-- "CustomerSpot" (CollectionService). If the map has none, these fallback

@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local IntroSteps = require(ReplicatedStorage.Shared.Intro.IntroSteps)
 local Net = require(ReplicatedStorage.Shared.Net)
 local ScreenScale = require(script.Parent.Parent.Ui.ScreenScale)
+local GrannyPortrait = require(script.Parent.Parent.Ui.GrannyPortrait)
 
 local player = Players.LocalPlayer
 
@@ -36,9 +37,11 @@ local bodyLabel: TextLabel
 local dotsLabel: TextLabel
 local backButton: TextButton
 local nextButton: TextButton
+local grannyBox: Frame
 local index = 1
--- A new player gets just the opening line, then the guided first order
--- takes over; the "?" button replays the whole tour.
+-- A new player gets just Granny's message, then the guided first order takes
+-- over; the "?" button replays the tour (without Granny's greeting).
+local firstStep = 1
 local lastStep = #IntroSteps
 local isOpen = false
 local reportedDone = false
@@ -70,16 +73,25 @@ end
 
 local function render()
 	local step = IntroSteps[index]
+	local withGranny = step.granny == true
+	grannyBox.Visible = withGranny
+	-- Granny peeks over the left edge of the box, so the text moves right for her.
+	local left = if withGranny then 104 else 70
+	iconLabel.Visible = not withGranny
 	iconLabel.Text = step.icon
+	titleLabel.Position = UDim2.fromOffset(left, 8)
+	titleLabel.Size = UDim2.new(1, -left - 80, 0, 30)
+	bodyLabel.Position = UDim2.fromOffset(left, 38)
+	bodyLabel.Size = UDim2.new(1, -left - 12, 0, 64)
 	titleLabel.Text = step.title
-	bodyLabel.Text = step.body
+	bodyLabel.Text = string.gsub(step.body, "{name}", player.DisplayName)
 	local dots = {}
-	for i = 1, lastStep do
+	for i = firstStep, lastStep do
 		table.insert(dots, if i == index then "●" else "○")
 	end
-	dotsLabel.Text = table.concat(dots, " ")
-	backButton.Visible = index > 1
-	nextButton.Text = if lastStep == 1
+	dotsLabel.Text = if lastStep == firstStep then "" else table.concat(dots, " ")
+	backButton.Visible = index > firstStep
+	nextButton.Text = if lastStep == firstStep
 		then "Let's brew!"
 		elseif index == lastStep then "Got it!"
 		else "Next"
@@ -97,7 +109,8 @@ local function close()
 end
 
 local function open(onlyOpening: boolean?)
-	index = 1
+	firstStep = if onlyOpening then 1 else 2
+	index = firstStep
 	lastStep = if onlyOpening then 1 else #IntroSteps
 	isOpen = true
 	render()
@@ -131,6 +144,32 @@ local function build()
 		card
 	)
 	make("UISizeConstraint", { MaxSize = Vector2.new(560, 200) }, card)
+
+	-- Granny's face, standing on the left edge of the box and rising above it.
+	grannyBox = make("Frame", {
+		Name = "GrannyBox",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 8, 1, -8),
+		Size = UDim2.fromOffset(88, 164),
+		BackgroundColor3 = COLORS.cream,
+		Visible = false,
+		ZIndex = 2,
+	}, card)
+	make("UICorner", { CornerRadius = UDim.new(0, 14) }, grannyBox)
+	make(
+		"UIStroke",
+		{ Color = COLORS.gold, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border },
+		grannyBox
+	)
+	local grannyFace = GrannyPortrait.attach(grannyBox, function()
+		make("TextLabel", {
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			TextSize = 56,
+			Text = "👵",
+		}, grannyBox)
+	end)
+	grannyFace.ZIndex = 3
 
 	iconLabel = make("TextLabel", {
 		BackgroundTransparency = 1,

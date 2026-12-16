@@ -1016,11 +1016,8 @@ function BrewHUD.render(self: BrewHUD, snap: Types.BrewSnapshot)
 		self.lastResultKey = resultKey
 		if result and self.renderedOnce then
 			Feedback.play("PotionReveal")
-			self.resultLabel.Text = if snap.guide == "serve"
-				then "One bottle set aside for your customer"
-				else `Collected {result.name} ×{result.doses}  ·  {QualityStars.text(
-					result.quality
-				)}`
+			self.resultLabel.Text =
+				`Collected {result.name} ×{result.doses}  ·  {QualityStars.text(result.quality)}`
 			local data = result.recipeId
 				and PotionArtwork.fromRecipe(result.recipeId, result.quality)
 			self.resultArtwork:Set(data)

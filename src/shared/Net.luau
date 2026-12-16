@@ -24,6 +24,7 @@ export type RemoteName =
 	| "MasterUnlock"
 	| "MinigameTest"
 	| "PremiumShop"
+	| "GrannyState"
 
 local Net = {}
 
@@ -50,6 +51,7 @@ local names: { RemoteName } = {
 	"MasterUnlock",
 	"MinigameTest",
 	"PremiumShop",
+	"GrannyState",
 }
 Net.NAMES = table.freeze(names)
 

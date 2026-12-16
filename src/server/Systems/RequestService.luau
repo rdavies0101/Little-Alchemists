@@ -83,6 +83,9 @@ local recipeTier: { [string]: number } = {}
 local tracked: { [Player]: string? } = {}
 local rng = Random.new()
 local stateRemote: RemoteEvent
+local trackedListeners: { (Player, string) -> () } = {}
+local deliveredListeners: { (Player, string) -> () } = {}
+local GRANNY = Config.FirstOrder
 
 -- Look up ---------------------------------------------------------------------------
 
@@ -398,7 +401,9 @@ local function ensurePortrait(player: Player, request: RequestRules.Request)
 		seed, height = request.seed, 4.8 + (request.seed % 51) / 100
 	end
 	local mounted: number?
-	if request.tier >= CFG.RareTier then
+	if request.seed == GRANNY.GrannySeed then
+		mounted = CustomerLooks.mountGranny(holder, CFrame.new(), 5)
+	elseif request.tier >= CFG.RareTier then
 		mounted = RareLooks.mount(holder, CFrame.new(), seed, height)
 	end
 	if not mounted then
@@ -429,7 +434,8 @@ end
 local function viewOf(
 	profile: Types.PlayerProfile,
 	request: RequestRules.Request?,
-	rerolls: number
+	rerolls: number,
+	player: Player
 ): RequestView?
 	if not request then
 		return nil
@@ -443,7 +449,9 @@ local function viewOf(
 		color = colour or Color3.fromRGB(190, 120, 220),
 		count = request.count,
 		wish = QualityStars.wish(request.minQuality),
-		message = CFG.Messages[request.message] or CFG.Messages[1],
+		message = if request.seed == GRANNY.GrannySeed
+			then `Hi {player.DisplayName}, it's Granny. I am so pleased you opened your shop! I could really do with a healing potion, can you bring me one?`
+			else CFG.Messages[request.message] or CFG.Messages[1],
 		seed = request.seed,
 		gold = request.gold,
 		xp = request.xp,
@@ -478,7 +486,9 @@ local function send(player: Player, open: boolean?)
 			name = district.name,
 			x = district.centre.X,
 			z = district.centre.Z,
-			request = if saved then viewOf(profile, saved.request, saved.rerolls or 0) else nil,
+			request = if saved
+				then viewOf(profile, saved.request, saved.rerolls or 0, player)
+				else nil,
 			tracked = tracked[player] == district.id,
 			nextIn = if saved and not saved.request then math.max(0, saved.readyAt - now) else 0,
 		})
@@ -594,6 +604,9 @@ local function deliver(player: Player, district: District)
 	end
 	toast(player, `{district.name}: +{request.gold} coins, +{request.xp} XP{extra}`)
 	send(player)
+	for _, listener in deliveredListeners do
+		listener(player, district.id)
+	end
 end
 
 -- Actions ---------------------------------------------------------------------------
@@ -613,6 +626,9 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		if districtsById[arg] and saved and saved.request then
 			tracked[player] = arg
 			send(player)
+			for _, listener in trackedListeners do
+				listener(player, arg)
+			end
 		end
 	elseif verb == "reroll" then
 		local profile = DataService.get(player)
@@ -622,6 +638,10 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		local saved = profile.requests[arg]
 		local request = if saved then saved.request else nil
 		if not saved or not request then
+			return
+		end
+		if request.seed == GRANNY.GrannySeed then
+			toast(player, "Granny is not going anywhere. Bring her that potion!")
 			return
 		end
 		local cost = rerollCost(request, saved.rerolls or 0)
@@ -650,6 +670,91 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		tracked[player] = nil
 		send(player)
 	end
+end
+
+-- Granny's delivery (the guided first order) -------------------------------------------
+
+export type GrannyOrder = { districtId: string, districtName: string, spot: Vector3 }
+
+-- Listeners for the guided first order: a request was accepted (tracked) /
+-- handed in. Both get the player and the sub-district id.
+function RequestService.onTracked(listener: (Player, string) -> ())
+	table.insert(trackedListeners, listener)
+end
+
+function RequestService.onDelivered(listener: (Player, string) -> ())
+	table.insert(deliveredListeners, listener)
+end
+
+-- Put Granny's request (one Healing I, any quality) on the board in the district
+-- whose delivery spot is nearest `from`. Returns where she waits, or nil when the
+-- town has no delivery spots yet. Replaces whatever request that district held.
+function RequestService.giveGranny(player: Player, from: Vector3): GrannyOrder?
+	local profile = DataService.get(player)
+	if not profile or #districts == 0 then
+		return nil
+	end
+	local bestDistrict: District? = nil
+	local bestSpot: BasePart? = nil
+	local bestGap = math.huge
+	for _, district in districts do
+		for _, spot in district.spots do
+			if spot.Parent then
+				local gap = (spot.Position - from).Magnitude
+				if gap < bestGap then
+					bestGap, bestDistrict, bestSpot = gap, district, spot
+				end
+			end
+		end
+	end
+	if not bestDistrict or not bestSpot then
+		return nil
+	end
+	local saved = savedOf(profile, bestDistrict.id)
+	if saved.request then
+		dropPortrait(player, saved.request.seed)
+	end
+	saved.request = {
+		effect = "healing",
+		tier = 1,
+		count = 1,
+		minQuality = 0,
+		seed = GRANNY.GrannySeed,
+		customer = "granny",
+		role = GRANNY.GrannyName,
+		home = bestDistrict.name,
+		message = 1,
+		gold = GRANNY.Gold,
+		xp = Config.Upgrades.XP.First,
+		ingredient = GRANNY.Ingredient,
+		ingredientCount = GRANNY.IngredientCount,
+		recipe = nil,
+	}
+	saved.readyAt = 0
+	saved.rerolls = 0
+	send(player)
+	return {
+		districtId = bestDistrict.id,
+		districtName = bestDistrict.name,
+		spot = (bestSpot :: BasePart).Position,
+	}
+end
+
+-- Build Granny's face model in this player's portrait folder (the same place
+-- request cards read from), so the intro and the tour can show her.
+function RequestService.ensureGrannyPortrait(player: Player)
+	ensurePortrait(player, {
+		effect = "healing",
+		tier = 1,
+		count = 1,
+		minQuality = 0,
+		seed = GRANNY.GrannySeed,
+		customer = "granny",
+		message = 1,
+		gold = 0,
+		xp = 0,
+		ingredientCount = 0,
+	})
 end
 
 -- Called by the notice board: show this player the map.

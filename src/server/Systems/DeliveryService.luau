@@ -283,6 +283,11 @@ local function send(player: Player, open: boolean?)
 	stateRemote:FireClient(player, "state", view)
 end
 
+-- Where the hub notice board stands (the guided first order points players to it).
+function DeliveryService.boardPosition(): Vector3
+	return hubCenter() + CFG.BoardOffset
+end
+
 local function sendAll()
 	for _, player in Players:GetPlayers() do
 		send(player)
