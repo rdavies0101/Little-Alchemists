@@ -47,6 +47,7 @@ ChopLane.__index = ChopLane
 type Fields = {
 	root: Frame,
 	track: TextButton,
+	noteLayer: Frame,
 	notes: { Frame },
 	rings: { UIStroke },
 	clockOffset: number,
@@ -127,6 +128,15 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 	if Skin.backdrop(zone, "LA_Chop_HitGlow") then
 		zone.Size = UDim2.fromOffset(NOTE + 24, NOTE + 24)
 	end
+	-- Notes live in their own clipped layer so none can show outside the lane.
+	local noteLayer = Instance.new("Frame")
+	noteLayer.Name = "Notes"
+	noteLayer.Size = UDim2.fromScale(1, 1)
+	noteLayer.BackgroundTransparency = 1
+	noteLayer.ClipsDescendants = true
+	noteLayer.ZIndex = 2
+	noteLayer.Active = false
+	noteLayer.Parent = track
 	local blade = Instance.new("Frame")
 	blade.Name = "Blade"
 	blade.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -201,6 +211,7 @@ function ChopLane.new(parent: Instance, scales: { UIScale }, onTap: () -> ()): C
 	local self = setmetatable({
 		root = root,
 		track = track,
+		noteLayer = noteLayer,
 		notes = {},
 		rings = {},
 		clockOffset = 0,
@@ -314,9 +325,12 @@ function ChopLane.show(
 			note.Size = UDim2.fromOffset(NOTE, NOTE)
 			note.BackgroundColor3 = COLORS.cream
 			note.BorderSizePixel = 0
+			-- Parked off the lane until the draw loop places it: a new frame's default
+			-- position is the lane's top-left corner, where it flashed as a stray disc.
+			note.Position = UDim2.new(0, -100, 0.5, 0)
 			note.Visible = false
 			note.ZIndex = 2
-			note.Parent = self.track
+			note.Parent = self.noteLayer
 			round(note, NOTE // 2)
 			local ring = Instance.new("UIStroke")
 			local accent = PrepRules.chopAccent(pattern, i)
@@ -402,9 +416,9 @@ function ChopLane._draw(self: ChopLane)
 		elseif ahead > laneSeconds or ahead < -missWindow then
 			note.Visible = false
 		else
-			note.Visible = true
 			local x = BLADE_X + (FAR_X - BLADE_X) * (ahead / laneSeconds)
 			note.Position = UDim2.new(0, x, 0.5, 0)
+			note.Visible = true
 			-- Notes are dim far away and brighten near the blade. They fade in
 			-- at the far end and fade out after the blade instead of popping.
 			local fade = math.clamp(ahead / laneSeconds, 0, 0.6)
