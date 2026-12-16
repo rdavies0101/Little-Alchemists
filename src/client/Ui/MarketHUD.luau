@@ -277,9 +277,10 @@ return {
 				w,
 				54,
 				function()
-					local r = RS:FindFirstChild("CloakChoice")
-					if r then
-						r:FireServer(v)
+					-- The six dyes go through the robe service (the older
+					-- CloakChoice script is switched off). Starstill has no look yet.
+					if v ~= "Starstill" then
+						moveRemote:FireServer("robe", v)
 					end
 				end
 			)
@@ -290,12 +291,12 @@ return {
 			choiceTitle.TextStrokeTransparency = 0.1
 			local function mark()
 				local locked = final and player:GetAttribute("StarstillUnlocked") ~= true
-				choiceTitle.Text = (player:GetAttribute("CloakChoice") == v and "V " or "")
+				choiceTitle.Text = (player:GetAttribute("RobeColour") == v and "V " or "")
 					.. v
 					.. (locked and "  �  Locked" or "")
 				bg.ImageTransparency = locked and 0.65 or 0
 			end
-			player:GetAttributeChangedSignal("CloakChoice"):Connect(mark)
+			player:GetAttributeChangedSignal("RobeColour"):Connect(mark)
 			player:GetAttributeChangedSignal("StarstillUnlocked"):Connect(mark)
 			mark()
 		end

@@ -351,6 +351,13 @@ function RequestMapController.start()
 			ContentProvider:PreloadAsync(ids, function(id, status)
 				if status ~= Enum.AssetFetchStatus.Success then
 					warn(`[RequestMap] picture did not load: {id} ({status.Name})`)
+					-- A district's name picture that fails shows its name as text,
+					-- so the button is never an invisible tap area.
+					for districtId, entry in Layout.Districts do
+						if entry.image == id and buttons[districtId] then
+							buttons[districtId].fallback.Visible = true
+						end
+					end
 				end
 			end)
 		end)
