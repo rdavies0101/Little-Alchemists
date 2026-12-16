@@ -670,7 +670,7 @@ function BrewHUD.new(playerGui: PlayerGui, callbacks: Callbacks): BrewHUD
 	-- child of a TextLabel covers that label's own text.
 	local resultBox = frame(gui, "CollectedPotion", UDim2.fromOffset(320, 46))
 	resultBox.AnchorPoint = Vector2.new(0.5, 0)
-	resultBox.Position = UDim2.new(0.5, 0, 0.2, 0)
+	resultBox.Position = UDim2.fromScale(0.5, 0.2)
 	resultBox.BackgroundColor3 = COLORS.plum
 	resultBox.BackgroundTransparency = 0.08
 	resultBox.Visible = false
