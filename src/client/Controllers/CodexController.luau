@@ -624,6 +624,28 @@ local function drawPage(parent: Frame, page: CodexPages.Page?)
 	if page.recipeId then
 		recipeButton(scroll, page.recipeId, body)
 	end
+	if page.districtId then
+		local districtId = page.districtId
+		local mapButton = make("TextButton", {
+			Name = "ShowOnMap",
+			Size = UDim2.new(1, 0, 0, 48),
+			LayoutOrder = 5,
+			BorderSizePixel = 0,
+			BackgroundColor3 = Color3.fromHex("593671"),
+			Text = "Show on map",
+			TextSize = math.min(body, 18),
+			Font = FONT_BODY,
+			TextColor3 = COLORS.cream,
+		}, scroll)
+		corner(mapButton, UDim.new(0, 10))
+		stroke(mapButton, COLORS.gold, 1.6)
+		mapButton.Activated:Connect(function()
+			local action = Net.waitFor("RequestAction")
+			CodexController.close()
+			-- The server opens the town map; the gold pin marks the tracked district.
+			action:FireServer("map", districtId)
+		end)
+	end
 	if page.progress then
 		local track = make("Frame", {
 			Size = UDim2.new(1, 0, 0, math.floor(body * 0.7)),

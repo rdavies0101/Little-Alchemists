@@ -669,6 +669,9 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 	elseif verb == "untrack" then
 		tracked[player] = nil
 		send(player)
+	elseif verb == "map" then
+		-- The Codex "Show on map" button: open the town map with the pin on.
+		send(player, true)
 	end
 end
 
@@ -764,6 +767,64 @@ function RequestService.open(player: Player)
 		fill(profile)
 	end
 	send(player, true)
+end
+
+-- For the Codex: the player's accepted (tracked) request and the other open
+-- ones waiting on the board, as plain data.
+export type CodexRequest = {
+	districtId: string,
+	districtName: string,
+	accepted: boolean,
+	potionName: string,
+	count: number,
+	wish: string,
+	message: string,
+	customerRole: string?,
+	customerHome: string?,
+	rarityName: string,
+	gold: number,
+	xp: number,
+	ingredientName: string?,
+	ingredientCount: number,
+	recipeName: string?,
+}
+
+function RequestService.listFor(player: Player): { CodexRequest }
+	local profile = DataService.get(player)
+	local out: { CodexRequest } = {}
+	if not profile or not CFG.Enabled then
+		return out
+	end
+	for _, district in districts do
+		local saved = profile.requests[district.id]
+		local view = if saved then viewOf(profile, saved.request, 0, player) else nil
+		if view then
+			table.insert(out, {
+				districtId = district.id,
+				districtName = district.name,
+				accepted = tracked[player] == district.id,
+				potionName = view.potionName,
+				count = view.count,
+				wish = view.wish,
+				message = view.message,
+				customerRole = view.customerRole,
+				customerHome = view.customerHome,
+				rarityName = view.rarityName,
+				gold = view.gold,
+				xp = view.xp,
+				ingredientName = view.ingredientName,
+				ingredientCount = view.ingredientCount,
+				recipeName = view.recipeName,
+			})
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.accepted ~= b.accepted then
+			return a.accepted
+		end
+		return a.districtName < b.districtName
+	end)
+	return out
 end
 
 function RequestService.enabled(): boolean

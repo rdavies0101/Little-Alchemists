@@ -8,6 +8,7 @@ local QualityStars = require(ReplicatedStorage.Shared.Util.QualityStars)
 local DataService = require(script.Parent.DataService)
 local Network = require(script.Parent.Network)
 local PotionService = require(script.Parent.PotionService)
+local RequestService = require(script.Parent.RequestService)
 local RateLimiter = require(script.Parent.Parent.Lib.RateLimiter)
 
 local CodexService = {}
@@ -33,6 +34,7 @@ local function snapshot(player: Player): CodexPages.Snapshot
 	for recipeId, quality in profile.stats.bestQuality do
 		snap.best[recipeId] = QualityStars.count(quality)
 	end
+	snap.requests = RequestService.listFor(player)
 	return snap
 end
 
