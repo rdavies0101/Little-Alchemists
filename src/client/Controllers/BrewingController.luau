@@ -345,60 +345,59 @@ local function enterCamp(camp: Model)
 	end
 end
 
--- The guided first order: one entry per stage. `step` counts from 1 of
--- STEP_COUNT; `explain` says what is about to happen so the player is never
--- surprised by the next screen. Stages missing here show only the arrow.
-local STEP_COUNT = 8
-local directions: { [string]: { step: number, title: string, explain: string } } = {
+-- The guided first order (Granny's potion): one entry per stage. `step` counts
+-- from 1 of STEP_COUNT; `explain` says what is about to happen so the player is
+-- never surprised by the next screen. `icon` sits in the glow over the target.
+-- Stages missing here show only the arrow (the minigames explain themselves).
+local STEP_COUNT = 6
+local directions: { [string]: { step: number, title: string, explain: string, icon: string } } = {
 	start = {
 		step = 1,
-		title = "Start your first order",
-		explain = "A customer wants Healing I. Use the cauldron to begin the brew.",
+		title = "Brew Granny's potion",
+		explain = "Tap the glowing cauldron and choose Healing I.",
+		icon = "🧪",
 	},
 	choose = {
 		step = 1,
-		title = "Pick the recipe",
-		explain = "Tap Healing I. It only needs one ingredient.",
+		title = "Choose Healing I",
+		explain = "Tap it. This potion needs just one ingredient.",
+		icon = "🧪",
 	},
 	cupboard = {
 		step = 2,
 		title = "Fetch an ingredient",
-		explain = "Open the cupboard to grab a Coppercarrot.",
+		explain = "Open the glowing cupboard and take a Coppercarrot.",
+		icon = "🥕",
 	},
 	pick = {
 		step = 2,
 		title = "Take a Coppercarrot",
-		explain = "Tap it. You'll carry it to the chopping board next.",
+		explain = "Tap it. You carry it to the chopping board next.",
+		icon = "🥕",
 	},
 	chop = {
 		step = 3,
 		title = "Prepare it",
-		explain = "Take it to the chopping board. Chopping is a quick timing game.",
+		explain = "Take it to the glowing chopping board. Cut in time with the beat: neat cuts make a better potion.",
+		icon = "🔪",
 	},
 	add = {
 		step = 4,
-		title = "Add it to the cauldron",
-		explain = "Drop the chopped Coppercarrot in. Stirring comes next.",
+		title = "Into the cauldron",
+		explain = "Drop the prepared Coppercarrot into the glowing cauldron.",
+		icon = "🥘",
 	},
 	stir = {
 		step = 5,
-		title = "Stir the potion",
-		explain = "Use the cauldron again. Set the heat dial to the gold, then stir at a steady speed until it's done.",
+		title = "Stir and watch the heat",
+		explain = "Use the cauldron, then stir steadily. Set the heat dial into the gold zone and keep it there.",
+		icon = "🥄",
 	},
 	collect = {
 		step = 6,
-		title = "Collect your potion",
-		explain = "It's ready! Take it from the cauldron.",
-	},
-	serve = {
-		step = 7,
-		title = "Serve your customer",
-		explain = "Hand it over to earn your first gold. Better potions pay more.",
-	},
-	market = {
-		step = 8,
-		title = "Run out to the market",
-		explain = "Leave by the entrance and follow the lane out to the market, between the camps and the town wall. Townsfolk there want potions.",
+		title = "Bottle it up",
+		explain = "It's ready! Tap the glowing cauldron to collect your potion. More stars, more gold.",
+		icon = "🍶",
 	},
 }
 local function guideUI(parent: PlayerGui)
@@ -462,38 +461,89 @@ local function guideUI(parent: PlayerGui)
 		border.Color = plum
 		border.Thickness = 1.7
 	end
+	-- A glowing icon over the station to use next, with a chat bubble from Granny.
+	-- Client-only: an invisible anchor part carries both billboards.
+	local anchor = Instance.new("Part")
+	anchor.Name = "GuideAnchor"
+	anchor.Anchored = true
+	anchor.CanCollide, anchor.CanQuery, anchor.CanTouch = false, false, false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.one
+	anchor.Parent = workspace
+	local glowGui = Instance.new("BillboardGui")
+	glowGui.Name = "GuideGlow"
+	glowGui.Size = UDim2.fromOffset(96, 96)
+	glowGui.AlwaysOnTop = true
+	glowGui.MaxDistance = 400
+	glowGui.StudsOffsetWorldSpace = Vector3.new(0, 4, 0)
+	glowGui.Adornee = anchor
+	glowGui.Enabled = false
+	glowGui.Parent = parent
+	local halo = Instance.new("Frame")
+	halo.AnchorPoint = Vector2.new(0.5, 0.5)
+	halo.Position = UDim2.fromScale(0.5, 0.5)
+	halo.Size = UDim2.fromScale(1, 1)
+	halo.BackgroundColor3 = gold
+	halo.BackgroundTransparency = 0.55
+	halo.Parent = glowGui
+	Instance.new("UICorner", halo).CornerRadius = UDim.new(1, 0)
+	local core = Instance.new("TextLabel")
+	core.AnchorPoint = Vector2.new(0.5, 0.5)
+	core.Position = UDim2.fromScale(0.5, 0.5)
+	core.Size = UDim2.fromScale(0.68, 0.68)
+	core.BackgroundColor3 = Color3.fromRGB(255, 241, 203)
+	core.TextSize = 32
+	core.Text = ""
+	core.Parent = glowGui
+	Instance.new("UICorner", core).CornerRadius = UDim.new(1, 0)
+	local coreRim = Instance.new("UIStroke")
+	coreRim.Color = gold
+	coreRim.Thickness = 3
+	coreRim.Parent = core
 	local bubble = Instance.new("BillboardGui")
-	bubble.Name = "CustomerRequest"
-	bubble.Size = UDim2.fromOffset(166, 38)
-	bubble.StudsOffsetWorldSpace = Vector3.new(0, 3.35, 0)
-	bubble.MaxDistance = 30
+	bubble.Name = "GuideBubble"
+	bubble.Size = UDim2.fromOffset(250, 112)
+	bubble.StudsOffsetWorldSpace = Vector3.new(0, 9.5, 0)
+	bubble.MaxDistance = 400
 	bubble.AlwaysOnTop = true
+	bubble.Adornee = anchor
 	bubble.Enabled = false
 	bubble.Parent = parent
-	local speech = label:Clone()
-	speech:ClearAllChildren()
-	speech.Size = UDim2.new(1, -6, 1, -6)
-	speech.Position = UDim2.new(0.5, 0, 1, -3)
+	local speech = Instance.new("TextLabel")
+	speech.AnchorPoint = Vector2.new(0.5, 0)
+	speech.Position = UDim2.fromScale(0.5, 0)
+	speech.Size = UDim2.new(1, 0, 1, -14)
 	speech.BackgroundColor3 = Color3.fromRGB(255, 241, 203)
 	speech.TextColor3 = plum
+	speech.Font = Enum.Font.GothamBold
+	speech.TextSize = 15
+	speech.TextWrapped = true
+	speech.RichText = true
+	speech.Parent = bubble
+	local speechPad = Instance.new("UIPadding")
+	speechPad.PaddingLeft, speechPad.PaddingRight = UDim.new(0, 10), UDim.new(0, 10)
+	speechPad.Parent = speech
 	rim:Clone().Parent = speech
 	Instance.new("UICorner", speech).CornerRadius = UDim.new(0, 13)
-	speech.Parent = bubble
+	local tail = Instance.new("TextLabel")
+	tail.AnchorPoint = Vector2.new(0.5, 1)
+	tail.Position = UDim2.fromScale(0.5, 1)
+	tail.Size = UDim2.fromOffset(24, 18)
+	tail.BackgroundTransparency = 1
+	tail.Text = "▼"
+	tail.TextSize = 20
+	tail.TextColor3 = Color3.fromRGB(255, 241, 203)
+	tail.Parent = bubble
 	return function()
 		local snap = last
-		local guest = snap and snap.camp and snap.camp:FindFirstChild("FirstCustomer")
-		local marker = guest and guest:FindFirstChild("Handoff")
-		bubble.Enabled = marker ~= nil and snap ~= nil and snap.active and snap.guide == "start"
-		if bubble.Enabled then
-			bubble.Adornee = marker
-			speech.Text = "Healing I, please!"
-		end
 		local stage = snap and snap.guide
 		local camera = workspace.CurrentCamera
 		if not snap or not stage or not camera then
 			if layer.Enabled then
 				layer.Enabled = false
 			end
+			glowGui.Enabled = false
+			bubble.Enabled = false
 			return
 		end
 		local size = layer.AbsoluteSize
@@ -502,7 +552,31 @@ local function guideUI(parent: PlayerGui)
 		end
 		layer.Enabled = true
 		local message = directions[stage]
-		label.Visible = message ~= nil
+		-- The glow and Granny's chat bubble stand over a station in the camp; the
+		-- bottom label covers screens with no station (the recipe list, the cupboard)
+		-- and stations that are off screen.
+		local worldShown = false
+		if message and snap.guideAt and stage ~= "choose" and stage ~= "pick" and snap.active then
+			local _, inView = camera:WorldToViewportPoint(snap.guideAt)
+			worldShown = inView
+		end
+		glowGui.Enabled = worldShown
+		bubble.Enabled = worldShown
+		if worldShown and message and snap.guideAt then
+			anchor.Position = snap.guideAt
+			core.Text = message.icon
+			speech.Text = string.format(
+				'<font color="#9a6a10">Step %d of %d</font>\n%s\n%s',
+				message.step,
+				STEP_COUNT,
+				message.title,
+				message.explain
+			)
+			local beat = math.sin(os.clock() * 4)
+			halo.Size = UDim2.fromScale(0.86 + 0.14 * beat, 0.86 + 0.14 * beat)
+			halo.BackgroundTransparency = 0.55 + 0.15 * beat
+		end
+		label.Visible = message ~= nil and (not worldShown or stage == "start")
 		if message then
 			label.RichText = true
 			label.Text = string.format(

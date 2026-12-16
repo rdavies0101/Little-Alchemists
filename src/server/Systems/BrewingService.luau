@@ -72,8 +72,6 @@ type Session = {
 	carryVisual: Model?,
 	prepVisual: Model?,
 	connections: { RBXScriptConnection },
-	guest: Model?,
-	arrival: number?,
 	dirty: boolean,
 	lastSent: number,
 	stirSpeed: StirSpeed.StirSpeed,
@@ -728,153 +726,44 @@ local function nextStation(session: Session): string?
 end
 
 local DataService = require(script.Parent.DataService)
-local Looks = require(script.Parent.Parent.Lib.CustomerLooks)
--- After the first order is served the guide points out of the camp to the
--- market square in front of it for a while. Weak-keyed so leavers are forgotten.
-local MARKET_HINT_SECONDS = 90
-local marketUntil: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+local GrannyService = require(script.Parent.GrannyService)
 
+-- The guided first order is Granny's delivery: brew one Healing I here, then
+-- GrannyService takes over (notice board, light trail, hand-in at her door).
 local intro = Config.FirstOrder
 local function order(player: Player): number
 	local profile = DataService.get(player)
 	return if profile then profile.firstOrder else -1
 end
 
-local function serveFirst(session: Session, who: Player, marker: BasePart)
-	if who ~= session.player or sessions[who] ~= session or marker.Parent ~= session.guest then
-		return
-	end
+-- Move one dose of the intro potion from stock into the satchel, so the player
+-- can carry it to Granny, and start her delivery. Used when the first potion is
+-- collected, and once for saves made before Granny existed (a reserved dose).
+local function startGranny(session: Session)
+	local who = session.player
 	local root = rootOf(who)
+	PotionService.pickup(who, intro.Recipe)
+	GrannyService.begin(who, if root then root.Position else session.camp.cframe.Position)
+end
+
+local function settleLegacyOrder(session: Session)
+	local who = session.player
 	local p = DataService.get(who)
-	if
-		not root
-		or (root.Position - marker.Position).Magnitude > 9
-		or not p
-		or p.firstOrder <= 0
-	then
+	if not p or p.firstOrder <= 0 or not session.active or not PotionService.isReady(who) then
 		return
 	end
 	local quality = p.firstOrder
-	p.firstOrder = -1
-	marketUntil[who] = os.clock() + MARKET_HINT_SECONDS
-	session.message = nil
-	local prompt = marker:FindFirstChildOfClass("ProximityPrompt")
-	if prompt then
-		prompt.Enabled = false
+	if PotionService.addToStock(who, intro.Recipe, 1, quality) > 0 then
+		p.firstOrder = -1
+		session.dirty = true
+		startGranny(session)
 	end
-	session.dirty = true
-	local xp = Config.Upgrades.XP
-	DataService.addCoins(who, intro.Gold)
-	UpgradeService.award(
-		who,
-		math.max(xp.First, xp.Batch + xp.Sale) + (if quality == 100 then xp.Perfect else 0)
-	)
-	InventoryService.toast(
-		who,
-		"Thank you!   +" .. intro.Gold .. " gold  ·  First order served!",
-		"good"
-	)
-	cue(session, "Collect")
-end
-
-local function updateGuest(session: Session, dt: number)
-	local who = session.player
-	local status = order(who)
-	local guest = session.guest
-	if status < 0 and not guest then
-		return
-	end
-	local origin = session.camp.cframe * CFrame.new(4, 0, 20)
-	if not guest then
-		if not session.active or not rootOf(who) then
-			return
-		end
-		guest = Instance.new("Model")
-		guest.Name = "FirstCustomer"
-		local start = origin * CFrame.new(0, 0, 16)
-		guest.WorldPivot = start
-		local marker = Instance.new("Part")
-		marker.Name = "Handoff"
-		marker.Size = Vector3.one
-		marker.Anchored = true
-		marker.CanTouch, marker.CanQuery, marker.CanCollide = false, false, false
-		marker.Transparency = 1
-		marker.CFrame = start * CFrame.new(0, 1.6, 0)
-		marker.Parent = guest
-		if not Looks.mount(guest, start, who.UserId) then
-			marker.Transparency = 0
-			marker.Shape = Enum.PartType.Ball
-			marker.Material = Enum.Material.Neon
-			marker.Color = Color3.fromRGB(255, 190, 73)
-		end
-		guest.Parent = session.camp.model
-		session.guest, session.arrival, session.dirty = guest, 0, true
-	end
-	local t = session.arrival or 0
-	if status < 0 then
-		if t < 1 then
-			t = 1
-		end
-		t += dt / 1.5
-		if t >= 2 then
-			guest:Destroy()
-			session.guest = nil
-			return
-		end
-	elseif t < 1 then
-		t = math.min(1, t + dt / 1.65)
-	else
-		local marker = guest:FindFirstChild("Handoff") :: BasePart
-		if status > 0 and not marker:FindFirstChild("FirstSale") then
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.Name = "FirstSale"
-			prompt.ActionText = "Serve"
-			prompt.ObjectText = "Healing I"
-			prompt.RequiresLineOfSight = false
-			prompt.MaxActivationDistance = 8
-			prompt:SetAttribute("OwnerUserId", who.UserId)
-			table.insert(
-				session.connections,
-				prompt.Triggered:Connect(function(p)
-					serveFirst(session, p, marker)
-				end)
-			)
-			prompt.Parent = marker
-		end
-		return
-	end
-	session.arrival = t
-	local phase = t * math.pi * 8
-	local walk = math.abs(1 - t)
-	guest:PivotTo(
-		origin
-			* CFrame.new(0, 0.23 * math.abs(math.sin(phase)), 16 * walk)
-			* CFrame.Angles(0, if t > 1 then math.pi else math.clamp((t - 0.8) * 5, 0, 1) * 1.22, 0)
-			* CFrame.Angles(0, 0, 0.09 * math.sin(phase))
-	)
 end
 
 local function guidance(session: Session): (string?, Vector3?, string?)
 	local n = order(session.player)
-	if n < 0 then
-		local until_ = marketUntil[session.player]
-		if until_ and session.active and os.clock() < until_ then
-			-- The market ring: open ground between the camp backs and the town
-			-- wall (Config.Map.Hub.OuterWalkInnerRadius out to the plaza edge).
-			-- Aim at the lane beside this camp so the arrow leads out of the
-			-- entrance and round, not through the camp's back wall.
-			local hub = Config.Camps.HubCenter
-			local out = session.camp.cframe.Position - hub
-			local flat = Vector3.new(out.X, 0, out.Z).Unit
-			local lane = CFrame.Angles(0, math.rad(30), 0) * flat
-			local square = hub + lane * Config.Map.Hub.MarketRadius + Vector3.new(0, 1, 0)
-			return "market", square, "exit"
-		end
-		marketUntil[session.player] = nil
+	if n ~= 0 then
 		return nil, nil, nil
-	end
-	if n > 0 then
-		return "serve", session.camp.cframe:PointToWorldSpace(Vector3.new(4, 2, 20)), nil
 	end
 	if session.recipeMenuOpen then
 		return "choose", nil, nil
@@ -1053,15 +942,15 @@ local function collectPotion(session: Session)
 	end
 	local profile = DataService.get(session.player)
 	local first = profile ~= nil and profile.firstOrder == 0 and brew.recipe.id == intro.Recipe
-	local stored = result.doses - (if first then 1 else 0)
+	local stored = result.doses
 	if PotionService.stockRoom(session.player, brew.recipe.id) < stored then
 		say(session, `Your {brew.recipe.name} stock is full: take some from its dispenser`)
 		return
 	end
 	local added = PotionService.addToStock(session.player, brew.recipe.id, stored, result.quality)
-	if first and profile then
-		profile.firstOrder = math.max(1, result.quality)
-		profile.stats.brewed += 1
+	if first and profile and added > 0 then
+		profile.firstOrder = -1
+		startGranny(session)
 	end
 	session.lastResult = result
 	session.finished = nil
@@ -1093,7 +982,8 @@ local function collectPotion(session: Session)
 		InventoryService.toast(session.player, `Your camp is now {tier}!`, "good")
 	end
 	if first then
-		say(session, "One bottle for your customer!")
+		say(session, "Granny's potion is in your satchel. Off to the notice board!")
+		session.dirty = true
 		return
 	end
 	say(session, "Potion collected! It is waiting at the dispenser in the hub")
@@ -1913,9 +1803,6 @@ local function onCampReleased(camp: Camp)
 	if not player or not session or session.camp ~= camp then
 		return
 	end
-	if session.guest then
-		session.guest:Destroy()
-	end
 	sessions[player] = nil
 	for _, connection in session.connections do
 		connection:Disconnect()
@@ -1952,7 +1839,7 @@ local function step(session: Session, dt: number)
 		end
 	end
 
-	updateGuest(session, dt)
+	settleLegacyOrder(session)
 	if session.active then
 		if session.mode == "stir" and not near(session, "cauldron") then
 			toArena(session)

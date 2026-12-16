@@ -866,7 +866,9 @@ function CustomerService.start()
 	task.wait(2)
 	collectSpots()
 	CustomerLooks.refresh()
-	makeRushSpots()
+	if Config.Selling.RushesEnabled then
+		makeRushSpots()
+	end
 	nextRushAt = os.clock()
 		+ MarketRush.secondsUntilNext(Config.Day.LengthSeconds, Config.Day.StartHour)
 

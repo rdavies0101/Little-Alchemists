@@ -31,12 +31,27 @@ function Looks.refresh()
 	end
 	ready = true
 end
-function Looks.mount(parent, floorCFrame, seed, preferredHeight)
+-- Granny: the elderly regular who opens the game. A fixed human look with
+-- white hair, a muted plum robe and a herbalist's kit (Appearance names only).
+local GRANNY = {
+	species = "Human",
+	role = "Herbalist",
+	seed = 1999,
+	variant = 2,
+	palette = 8,
+	kit = 1,
+	face = 2,
+	hair = 4,
+	hairColor = 7,
+	beard = 0,
+}
+
+function Looks.mount(parent, floorCFrame, seed, preferredHeight, lookOverride: any?)
 	if not ready then
 		return legacy.mount(parent, floorCFrame, seed, preferredHeight)
 	end
 	local role = A.Roles[A.hash("job/" .. tostring(seed)) % #A.Roles + 1]
-	local look = A.choose(role, seed, script:GetAttribute("AnimalPercent"))
+	local look = lookOverride or A.choose(role, seed, script:GetAttribute("AnimalPercent"))
 
 	local model = Instance.new("Model")
 	model.Name = "Appearance"
@@ -81,4 +96,21 @@ function Looks.mount(parent, floorCFrame, seed, preferredHeight)
 	parent:SetAttribute("VisualVariant", A.key(look))
 	return size.Y
 end
+-- Granny, a little shorter than other folk and leaning forward on her toes. Falls
+-- back to an ordinary look until the Guild Folk modules are loaded.
+function Looks.mountGranny(parent: Instance, floorCFrame: CFrame, preferredHeight: number?): number?
+	local height = if preferredHeight then preferredHeight * 0.9 else 4.4
+	local made: number? = Looks.mount(
+		parent,
+		floorCFrame * CFrame.Angles(math.rad(-6), 0, 0),
+		GRANNY.seed,
+		height,
+		if ready then GRANNY else nil
+	)
+	if made then
+		parent:SetAttribute("Granny", true)
+	end
+	return made
+end
+
 return Looks
