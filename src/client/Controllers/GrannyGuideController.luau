@@ -341,7 +341,7 @@ local function build()
 	local skip = make("TextButton", {
 		Name = "Skip",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 1, 0),
+		Position = UDim2.fromScale(1, 1),
 		Size = UDim2.fromOffset(110, 44),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamBold,
