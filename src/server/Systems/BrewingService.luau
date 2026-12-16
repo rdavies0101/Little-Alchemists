@@ -1694,8 +1694,6 @@ local function onAction(player: Player, verb: unknown, arg: unknown)
 		newBrew.stirLeeway = UpgradeService.getEffect(player, "stirLeeway")
 		newBrew.prepTempo = UpgradeService.getEffect(player, "prepTempo")
 		session.brew = newBrew
-		if order(player) == 0 then
-		end
 		session.recipeMenuOpen = false
 		session.lastResult = nil
 		session.message = nil
