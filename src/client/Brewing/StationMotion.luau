@@ -184,6 +184,78 @@ function Motion.crush(camp)
 	return update, stop
 end
 
+-- One pestle strike per crush tap, started from wherever the pestle is now, so
+-- rapid taps flow into each other with no snapping back to rest in between.
+-- The pestle reaches the mortar CRUSH_HIT seconds after the tap (the tap is
+-- graded at the instant the finger lands), then eases back to rest.
+local CRUSH_HIT, CRUSH_RETURN = 0.07, 0.28
+local crushStates: { [Instance]: any } = setmetatable({}, { __mode = "k" }) :: any
+
+function Motion.crushTap(camp, grade)
+	local station = equipment(camp, "GrindingStation")
+	local pestle = station and station:FindFirstChild("Pestle")
+	local socket = station and station:FindFirstChild("IngredientSocket")
+	if not pestle or not pestle:IsA("Model") or not socket or not socket:IsA("BasePart") then
+		return
+	end
+	local state = crushStates[pestle]
+	if not state then
+		state = { rest = pestle:GetPivot() }
+		crushStates[pestle] = state
+	end
+	local point = socket.Position + Vector3.new(0, 0.09, 0)
+	local toward = socket.CFrame.RightVector
+	local contact = if station:FindFirstChild("ArenaStoneMortar")
+		then CFrame.fromMatrix(
+			point + Vector3.new(0, 0.1, 0),
+			(toward - Vector3.yAxis * 0.3).Unit,
+			(Vector3.yAxis + toward * 0.3).Unit
+		)
+		else CFrame.fromMatrix(
+			point + toward * 0.13 + Vector3.new(0, 0.43, 0),
+			(toward * 0.3 + Vector3.yAxis).Unit,
+			(-toward + Vector3.yAxis * 0.3).Unit
+		)
+	local miss = grade == "miss"
+	state.from = pestle:GetPivot()
+	-- A miss only dips towards the mortar.
+	state.target = if miss then state.from:Lerp(contact, 0.5) else contact
+	state.t0 = os.clock()
+	state.hit = false
+	state.station, state.point, state.miss = station, point, miss
+	if state.connection then
+		return
+	end
+	state.connection = RunService.Heartbeat:Connect(function()
+		if not pestle.Parent then
+			state.connection:Disconnect()
+			state.connection = nil
+			return
+		end
+		local e = os.clock() - state.t0
+		if e < CRUSH_HIT then
+			local k = e / CRUSH_HIT
+			pestle:PivotTo(state.from:Lerp(state.target, 1 - (1 - k) ^ 3))
+			return
+		end
+		if not state.hit then
+			state.hit = true
+			pestle:PivotTo(state.target)
+			if not state.miss then
+				Infusion.EmitDust(state.station, state.point, { count = 5 })
+			end
+		end
+		local k = (e - CRUSH_HIT) / CRUSH_RETURN
+		if k >= 1 then
+			pestle:PivotTo(state.rest)
+			state.connection:Disconnect()
+			state.connection = nil
+			return
+		end
+		pestle:PivotTo(state.target:Lerp(state.rest, k * k * (3 - 2 * k)))
+	end)
+end
+
 function Motion.clearSteep()
 	local state = steep
 	steep = nil
