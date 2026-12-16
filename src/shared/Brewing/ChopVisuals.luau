@@ -13,6 +13,15 @@ local function poseCF(p)
 		* CFrame.Angles(0, math.rad(p.yaw), 0)
 		* CFrame.Angles(math.rad(p.pitch), 0, 0)
 end
+-- These ingredients' meshes load turned half a turn about Y, so the pieces
+-- come apart wrongly. Each piece keeps its position; only its facing is turned.
+local MESH_FLIPPED = {
+	Moonberry = true,
+	Coppercarrot = true,
+	LanternSquash = true,
+	Swiftreed = true,
+}
+local FLIP = CFrame.Angles(0, math.pi, 0)
 local function ease(t)
 	return 1 - (1 - t) ^ 3
 end
@@ -53,6 +62,7 @@ function Visuals.new(ingredient, templates, boardCF, parent, overlayParent, came
 		camera = camera,
 		overlayParent = overlayParent,
 		scars = {},
+		meshRot = if MESH_FLIPPED[ingredient] then FLIP else CFrame.identity,
 	}, Visuals)
 	self.model = Instance.new("Model")
 	self.model.Name = "LA_PhysicalChop_" .. ingredient
@@ -63,7 +73,7 @@ function Visuals.new(ingredient, templates, boardCF, parent, overlayParent, came
 		local template = assert(templates:FindFirstChild(desc.name), "Missing mesh: " .. desc.name)
 		if template:IsA("Model") then
 			local m = template:Clone()
-			m:PivotTo(boardCF * self.pose * CFrame.new(vec(desc.position)))
+			m:PivotTo(boardCF * self.pose * CFrame.new(vec(desc.position)) * self.meshRot)
 			m.Parent = self.model
 			self.parts[desc.name] = m
 			self.offsets[desc.name] = Vector3.zero
@@ -76,7 +86,7 @@ function Visuals.new(ingredient, templates, boardCF, parent, overlayParent, came
 		part.CanTouch = false
 		part.CanQuery = false
 		part.Size = vec(desc.size)
-		part.CFrame = boardCF * self.pose * CFrame.new(vec(desc.position))
+		part.CFrame = boardCF * self.pose * CFrame.new(vec(desc.position)) * self.meshRot
 		part.Parent = self.model
 		self.parts[desc.name] = part
 		self.offsets[desc.name] = Vector3.zero
@@ -96,7 +106,10 @@ function Visuals:_place()
 	for _, desc in ipairs(self.data.pieces) do
 		if not self.released[desc.name] then
 			self.parts[desc.name]:PivotTo(
-				self.board * self.pose * CFrame.new(vec(desc.position) + self.offsets[desc.name])
+				self.board
+				* self.pose
+				* CFrame.new(vec(desc.position) + self.offsets[desc.name])
+				* self.meshRot
 			)
 		end
 	end
@@ -252,7 +265,11 @@ function Visuals:ApplyCut(index)
 		if not self.released[name] then
 			self.offsets[name] += vec(delta)
 			local part = self.parts[name]
-			local dest = part:GetPivot() * CFrame.new(vec(delta))
+			-- The offset is in board-pose space, so undo the mesh turn around it.
+			local dest = part:GetPivot()
+				* self.meshRot:Inverse()
+				* CFrame.new(vec(delta))
+				* self.meshRot
 			if part:IsA("Model") then
 				local value = Instance.new("CFrameValue")
 				value.Value = part:GetPivot()
@@ -304,7 +321,7 @@ function Visuals:ApplyCut(index)
 			else
 				dest = self.board * CFrame.new(-1.35, part.Size.Y / 2 + 0.06, -1.04)
 			end
-			animatePart(part, dest, 0.32)
+			animatePart(part, dest * self.meshRot, 0.32)
 		end
 	end
 	if step.cutSeam then
