@@ -17,7 +17,6 @@ export type RemoteName =
 	| "EconomyAction"
 	| "UpgradeAction"
 	| "UpgradeState"
-	| "WildTrail"
 	| "IntroState"
 	| "ResetProfile"
 	| "RequestState"
@@ -44,7 +43,6 @@ local names: { RemoteName } = {
 	"EconomyAction",
 	"UpgradeAction",
 	"UpgradeState",
-	"WildTrail",
 	"IntroState",
 	"ResetProfile",
 	"RequestState",
