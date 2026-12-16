@@ -72,20 +72,7 @@ local function chop()
 	end
 	local grade = hud:chopTap(now)
 	if activeCamp and grade then
-		if stopKnife then
-			stopKnife()
-		end
-		local update, stop = StationMotion.crush(activeCamp)
-		if update and stop then
-			update(true, grade == "miss", 1)
-			stopKnife = stop
-			task.delay(0.29, function()
-				if stopKnife == stop then
-					stop()
-					stopKnife = nil
-				end
-			end)
-		end
+		StationMotion.crushTap(activeCamp, grade)
 	end
 	fire("crush", now)
 end
